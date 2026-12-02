@@ -432,7 +432,9 @@ test("generic and subscription writers compete for one shared atomic schedule ca
         operation: "schedule_create",
         kind: "reminder",
         content: "Other",
-        schedule: "2026-12-01T09:00:00+08:00",
+        // The parser here uses the real clock and refuses a past time, so a fixed date
+        // made this test fail from the day it named (1 December 2026).
+        schedule: new Date(Date.now() + 24 * 3600_000).toISOString(),
         includeEmail: false,
         includeCalendar: false,
       }),
