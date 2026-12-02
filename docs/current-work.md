@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 0: helpers and direct lookups — tested, not yet released, 2 December 2026
+
+Branch `feat/helpers-and-web`. Items 0.8 to 0.10 of [the upgrade plan](chief-computer-plan.md): helpers work within the parent's remaining allocation, the coordinator searches and reads the web itself, a long page is read to its end, calendar reads take any range, and an over-long message is told so ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)).
+
+Next: independent review and release; then host hygiene (0.11), which needs the owner on the host, and the shell (Phase 1).
+
 # Chief upgrade plan, Phase 0: older conversation reaches the model — tested, not yet released, 2 December 2026
 
 Branch `feat/history-allowance`. Item 0.7 of [the upgrade plan](chief-computer-plan.md): older history gets its own 200,000-character allowance in place of the 48,000-character budget that left it a 6,000-character floor ([journal 211](journey/211-older-conversation-reaches-the-model.md)).
@@ -11,6 +17,8 @@ Branch `fix/failed-writes-reach-model`. [The upgrade plan](chief-computer-plan.m
 This first change is Phase 0, items 0.1 to 0.6 ([journal 209](journey/209-failed-writes-reach-the-model.md)): schedule rejections are validation errors; a failed tool returns its own reason to the model and the turn continues; only writes to another service can be uncertain; an uncertain call holds back only its own operation; an operator command lists and settles uncertain calls. The one uncertain call on production was settled by hand on 2 December.
 
 Next: independent review and release; then the rest of Phase 0 (conversation history budget, helper allocations and direct web tools, calendar read range, host hygiene).
+
+> **Update, 2 December 2026:** live in `495a2cc2` (PR 537, reviewed head `2b9f8ae6`); the gateway is healthy on it and the operator command reports no uncertain calls.
 
 # Three expired tests — tested, not yet released, 2 December 2026
 

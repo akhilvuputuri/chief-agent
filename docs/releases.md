@@ -1,3 +1,11 @@
+## Helpers work within the parent's allocation; Chief looks things up itself (2 December 2026)
+
+- **Code.** `src/agents.ts`: a helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls; the per-agent limits in plugin manifests are no longer applied. `plugins/registry.json`: `web_search` and `web_read` are no longer delegated, so the coordinator has them. `src/providers.ts`, `src/tools.ts`: `web_read` stores the whole page and returns its first 24,000 characters with `nextOffset`; `source_read` reads the rest. `src/calendar.ts`: any range with an end after its start, as a validation error otherwise, and up to five pages of 100 events on every read. `src/agent.ts`, `src/telegram.ts`: a message over 20,000 characters is told so.
+- **Why.** Web helpers ran out of their 90 seconds or 6 model calls in every weekly review and on 30 November; a one-page lookup cost a delegation; a long page could not be read past its cut; a calendar read over 31 days was refused with no reason and an interview was missed. See [journal 212](journey/212-helpers-work-within-the-parents-allocation.md).
+- **Unchanged.** The run allocation (15 minutes, 40 model calls, 100 tool calls), the watch pipeline's own limits, the web and research agents. No database or Compose change.
+- **Not measured.** Helper outcomes and direct lookups in production.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## Older conversation reaches the model (2 December 2026)
 
 - **Code.** `src/context.ts`: `historyAllowanceChars` (200,000 characters, no cap on turns) replaces the 48,000-character soft budget and the 6,000-character history floor; older history is dropped for the rest of a turn only when what was admitted no longer fits. `src/history.ts`: `recent` reads up to 1,200,000 raw characters, turns large tool results in older exchanges into excerpts with their read references, and starts the window on a multiple of 40 message ordinals. The `context.over_budget` event and log line are removed.
@@ -18,6 +26,8 @@
 - **Code.** Tests only: `tests/memory-repair.test.ts` and `tests/subscriptions.test.ts` take a judge mark and a reminder time from the current time.
 - **Why.** They compared fixed dates with the real clock and began to fail on 28 November and 1 December, so `checks` failed on an unchanged `main` and nothing could be released. See [journal 210](journey/210-tests-that-expired.md).
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+> **Update, 2 December 2026: live.** [PR 537](https://github.com/akhilvuputuri/chief-agent/pull/537) merged as `495a2cc2` after an independent review (Claude Opus 5.5) approved head `6fd35158` with two should-fix items and then the corrected head `2b9f8ae6`. `checks` run 46907189076 and `release` run 46908116583 succeeded; the host reports `495a2cc2`, a healthy gateway and no uncertain calls. After review, the list of writes that can be uncertain no longer includes the Sheet syncs, `coding_cancel`, `coding_model_set` or `gather_capture`.
 
 > **Update, 2 December 2026: live.** [PR 536](https://github.com/akhilvuputuri/chief-agent/pull/536) merged as `6e4c5c20` after an independent review (Claude Opus 5.5) approved its exact head `506b7536` in one round. `checks` run 46898800997 and `release` run 46899604828 succeeded; the host reports `6e4c5c20` and a healthy gateway.
 
