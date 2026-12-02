@@ -354,12 +354,21 @@ export function context(
   // one prefix shift instead of a shrink on every call.
   const wanted =
     request.historyAllowance ?? Math.min(historyAllowanceChars, headroom);
-  const historyAllowance = wanted <= headroom ? wanted : 0;
-  const bounded = boundHistory(
+  const admitted = boundHistory(
     earlier.map(withoutReasoning),
     Number.MAX_SAFE_INTEGER,
-    historyAllowance,
+    wanted,
   );
+  // What decides is the history actually admitted, not the cap it was admitted under: a
+  // cap equal to the first call's headroom would otherwise drop a small history the
+  // moment this turn's results grew at all.
+  const admittedSize = admitted.messages.length
+    ? JSON.stringify(admitted.messages).length
+    : 0;
+  const historyAllowance = admittedSize <= headroom ? wanted : 0;
+  const bounded = historyAllowance
+    ? admitted
+    : { messages: [] as Message[], omitted: earlier.length };
   const current: ModelMessage[] = [
     ...bounded.messages,
     ...exchange,

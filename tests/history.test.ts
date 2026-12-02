@@ -317,7 +317,9 @@ test("many turns read bounded state, append only new conversation events, retrie
     assert.ok(
       (
         await f.db.query("SELECT data FROM events WHERE type='history.loaded'")
-      ).rows.every((r) => r.data.omitted > 0),
+      )// Every stored message is loaded: thirty short exchanges fit the allowance.
+      .rows
+        .every((r) => r.data.omitted === 0),
     );
   } finally {
     await f.pg.close();
