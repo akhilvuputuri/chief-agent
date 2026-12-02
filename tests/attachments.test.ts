@@ -11,7 +11,6 @@ import {
 } from "../src/attachments.js";
 import {
   context,
-  contextBudget,
   contextHardLimit,
   ContextLimitError,
 } from "../src/context.js";
@@ -284,7 +283,6 @@ test("an oversized fixed prompt keeps the recent exchange and current turn, up t
   ];
   const base = { runId: "r", capability: "c", history, memories: [] };
   const normal = context({ ...base, message }, history);
-  assert.equal(normal.overBudget, false);
   assert.equal(normal.omitted, 0);
   assert.deepEqual(
     normal.messages.map((m) => m.role),
@@ -295,12 +293,11 @@ test("an oversized fixed prompt keeps the recent exchange and current turn, up t
     {
       ...base,
       message,
-      runtime: { context: "x".repeat(contextBudget), tools: [] },
+      runtime: { context: "x".repeat(60000), tools: [] },
     },
     history,
   );
-  assert.equal(heavy.overBudget, true);
-  assert.ok(heavy.fixedSize > contextBudget);
+  assert.ok(heavy.fixedSize > 60000);
   assert.equal(heavy.omitted, 0);
   assert.deepEqual(
     heavy.messages.map((m) => m.role),
@@ -310,7 +307,7 @@ test("an oversized fixed prompt keeps the recent exchange and current turn, up t
   assert.equal(heavy.messages[5]!.content, toolResult.content);
   assert.match(
     String(heavy.messages.at(-1)!.content),
-    /0 older messages or tool results omitted; protected recent conversation/,
+    /0 older messages or tool results omitted\. /,
   );
   // Without the current message in history (specialist path), it is still supplied exactly once.
   const fresh = context({ ...base, message: "hello", history: [] }, []);

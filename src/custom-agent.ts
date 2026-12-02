@@ -10,7 +10,7 @@ import { projectObservation } from "./observations.js";
 import { action } from "./protocol.js";
 import type { AgentRequest, AgentResponse } from "./protocol.js";
 import type { Agent } from "./agent.js";
-import { context, contextBudget, ContextLimitError } from "./context.js";
+import { context, ContextLimitError } from "./context.js";
 import {
   CHIEF_MAX_OUTPUT_TOKENS,
   ModelError,
@@ -342,8 +342,6 @@ export class CustomAgent implements Agent {
       return false;
     };
     await execution.checkpoint(messages);
-    // context.over_budget is reported once per turn, not on every model call.
-    let overBudgetReported = false;
     // Older history stays the same for the whole turn, so the cached prefix does not shift.
     let historyAllowance: number | undefined;
     // The low-allocation notices a child has already been given (see budgetNotice).
@@ -481,18 +479,6 @@ export class CustomAgent implements Agent {
               await execution.trace("context.omitted", {
                 messages: input.omitted,
               });
-            if (input.overBudget && !overBudgetReported) {
-              overBudgetReported = true;
-              await execution.trace("context.over_budget", {
-                fixedSize: input.fixedSize,
-                reservedSize: input.reservedSize,
-                exchangeSize: input.exchangeSize,
-                workingSize: input.workingSize,
-                budget: contextBudget,
-                reason:
-                  input.fixedSize >= contextBudget ? "fixed" : "protected",
-              });
-            }
             if (req.specialist)
               await execution.trace("research.model_input", {
                 version: 1,
@@ -551,7 +537,7 @@ export class CustomAgent implements Agent {
               ...(error instanceof ModelError
                 ? { diagnostics: error.diagnostics, transient: error.transient }
                 : error instanceof ContextLimitError
-                  ? { contextSizes: error.sizes, budget: contextBudget }
+                  ? { contextSizes: error.sizes }
                   : {
                       // Bounded error identity; no user content is parsed on this path.
                       error:

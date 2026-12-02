@@ -5,7 +5,6 @@ import { migratedPGlite } from "./helpers/pglite.js";
 import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
-import { contextBudget } from "../src/context.js";
 import type { Database } from "../src/db.js";
 import type { ModelAdapter } from "../src/model.js";
 const call = (name: string, args: unknown) => ({
@@ -21,7 +20,7 @@ const call = (name: string, args: unknown) => ({
     ],
   },
 });
-test("an over-budget turn keeps the preceding exchange and its own tool results", async () => {
+test("a turn with a very large message keeps the preceding exchange and its own tool results", async () => {
   const pg = await migratedPGlite();
   const db = pg as unknown as Database;
   await db.query("INSERT INTO users(id) VALUES('owner')");
@@ -75,17 +74,16 @@ test("an over-budget turn keeps the preceding exchange and its own tool results"
     ]);
     assert.equal(inputs[1]!.messages[1].content, "earlier turn");
     assert.equal(inputs[1]!.messages[5].content, message);
-    const events = (
-      await db.query(
-        "SELECT data FROM events WHERE type='context.over_budget' ORDER BY id",
-      )
-    ).rows as any[];
-    // Reported once per turn, with the part that exceeded the soft budget.
-    assert.equal(events.length, 1);
-    assert.ok(events[0].data.fixedSize > contextBudget);
-    assert.equal(events[0].data.budget, contextBudget);
-    assert.equal(events[0].data.reservedSize, 0);
-    assert.equal(events[0].data.reason, "fixed");
+    // The 48,000-character soft budget and its per-turn event are gone (journal 211): a
+    // large fixed part is ordinary and is no longer reported.
+    assert.equal(
+      (
+        await db.query(
+          "SELECT count(*)::int n FROM events WHERE type='context.over_budget'",
+        )
+      ).rows[0].n,
+      0,
+    );
     assert.equal(
       (
         await db.query(

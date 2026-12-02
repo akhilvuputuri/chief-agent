@@ -128,8 +128,7 @@ test("a fixed context of the incident's size preserves the actual invitation que
   req.historyOmitted = 469;
   const input = context(req, [...history, user(message)]);
   assert.equal(input.fixedSize, FIXED_SIZE);
-  assert.equal(input.overBudget, true);
-  // The history floor keeps a few older messages even with a full fixed envelope.
+  // Older messages are kept whatever the size of the fixed envelope (journal 211).
   assert.equal(input.omitted, 469);
   const text = JSON.stringify(input.messages);
   assert.match(text, /Mira and Dev/);
@@ -1099,9 +1098,12 @@ test("older history stays the same across a turn's calls as its results grow", (
   );
   assert.equal(first.historyMessages, admitted);
   assert.equal(first.historySize, JSON.stringify(olderSent).length);
-  // Without the frozen allowance, history would shrink as this turn's results grow.
-  assert.ok(earlier(call(4)) <= admitted - 4, String(earlier(call(4))));
-  // With it, every later call sends the same older history.
+  // All of it is admitted: the allowance is far larger than this history (journal 211).
+  // (The final "Thanks" exchange is the preceding exchange, which is always kept.)
+  assert.equal(admitted, 24);
+  // This turn's results do not take room from older history while there is headroom.
+  assert.equal(earlier(call(4)), admitted);
+  // The first call's allowance is reused, so every later call sends the same older history.
   assert.equal(earlier(call(4, first.historyAllowance)), admitted);
 });
 
