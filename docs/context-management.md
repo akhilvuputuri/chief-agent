@@ -10,6 +10,8 @@ Status (21 October 2026): compaction starts at about 1.08M characters and the ha
 - The per-turn summary has its own system message after the stable instructions and memories.
 - `context.over_budget` is logged once per turn, at info level, with `kind` (`fixed` or `protected`), `fixedChars` and `protectedHistoryChars`.
 
+> **Update, 2 December 2026 ([journal 211](journey/211-older-conversation-reaches-the-model.md)):** the 48,000-character soft budget, the 6,000-character `historyFloor` and the `context.over_budget` event are removed. Older history has its own allowance, `historyAllowanceChars` (200,000 characters, no cap on turns). `HistoryStore.recent` turns large tool results in older exchanges into excerpts with their read references, and starts the window on a multiple of 40 message ordinals so the cached prefix covers it across several turns. Older history is dropped for the rest of a turn only when the history actually admitted no longer fits the compaction headroom.
+
 **In-turn reasoning (journal 108).** For `anthropic/` models, earlier steps of the current turn keep `reasoning_details`, so each call extends the previous one exactly and stays cacheable. Other models still lose reasoning on all but the latest step.
 
 ## Why the current projection fails
