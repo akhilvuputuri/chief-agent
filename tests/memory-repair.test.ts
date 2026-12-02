@@ -1006,11 +1006,7 @@ test("facts with no messages left do not hold the queue, and only the current ju
   // The judge reads those faults again under the current prompt, beside anything new.
   const rows = await (
     learner(db, model(() => []).adapter) as any
-  ).judgeFactRows(
-    "owner",
-    { at: pastEveryRow(), id: seat.id },
-    100,
-  );
+  ).judgeFactRows("owner", { at: pastEveryRow(), id: seat.id }, 100);
   assert.equal(rows.length, orphans.length + 1);
   // Faulted again by the current judge, with a record that passes the gate.
   await judged(db, [
@@ -1041,11 +1037,7 @@ test("facts with no messages left do not hold the queue, and only the current ju
   // Once the current judge's verdict on a fact is "supported", the older fault is spent.
   const rejudged = await (
     learner(db, model(() => []).adapter) as any
-  ).judgeFactRows(
-    "owner",
-    { at: pastEveryRow(), id: seat.id },
-    100,
-  );
+  ).judgeFactRows("owner", { at: pastEveryRow(), id: seat.id }, 100);
   assert.equal(rejudged.length, 0);
 });
 
