@@ -6,6 +6,8 @@
 
 **Owner direction this plan follows (30 November 2026):** treat Chief as owning the always-on machine it runs on; it should be able to run anything there. Coding boxes are extra compute for coding jobs, not an isolation layer. Scheduled agents polling endpoints with command-line tools is a basic capability Chief must have.
 
+> **Update, 2 December 2026 ([journal 211](journey/211-older-conversation-reaches-the-model.md)):** item 0.7 is implemented and tested, not yet released, at the 200,000 characters recommended for decision D3. Beyond the table in Phase 0, old tool results in older history become excerpts and the window moves in blocks of 40 messages so prompt caching still covers it.
+
 ## 1. Why now
 
 ### 1.1 The incident that exposed the gap (30 November)

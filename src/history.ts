@@ -380,16 +380,25 @@ export class HistoryStore {
       compact.forEach((m, i) => ordinals.set(m, ordinals.get(group[i]!)!));
       return compact;
     });
-    let earlier = boundHistory(
+    const bounded = boundHistory(
       older,
       Number.MAX_SAFE_INTEGER,
       historyAllowanceChars,
-    ).messages;
-    // When older messages exist than the first one kept, the window starts on a block
-    // boundary of message ordinals, so it moves once every several turns and not on every
-    // turn: the provider's cached prefix then covers this history in between.
-    const first = earlier.length ? ordinals.get(earlier[0]!)! : startOrdinal;
-    if (first > startOrdinal) {
+    );
+    let earlier = bounded.messages;
+    // The window was cut when the allowance left something out, when the query's own
+    // bounds did (a row returned without its payload), or when the 1,000-message read
+    // did not reach the start. Only then is its start aligned: a conversation that fits
+    // whole is sent whole.
+    const cut =
+      bounded.omitted > 0 ||
+      rows.length >= 1000 ||
+      rows.some((row) => row.ordinal < start && row.payload === null);
+    // A cut window starts on a block boundary of message ordinals, so it moves once every
+    // several turns and not on every turn: the provider's cached prefix then covers this
+    // history in between.
+    if (cut && earlier.length) {
+      const first = ordinals.get(earlier[0]!)!;
       const boundary = Math.ceil(first / HISTORY_BLOCK) * HISTORY_BLOCK;
       const aligned = earlier.findIndex(
         (m) => m.role === "user" && ordinals.get(m)! >= boundary,

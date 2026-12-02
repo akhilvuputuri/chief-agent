@@ -317,8 +317,7 @@ test("many turns read bounded state, append only new conversation events, retrie
     assert.ok(
       (
         await f.db.query("SELECT data FROM events WHERE type='history.loaded'")
-      )// Every stored message is loaded: thirty short exchanges fit the allowance.
-      .rows
+      ).rows // Every stored message is loaded: thirty short exchanges fit the allowance.
         .every((r) => r.data.omitted === 0),
     );
   } finally {
@@ -816,6 +815,22 @@ test("the older-history window starts at the same message for several turns, the
       numbers,
       [...numbers].sort((a, b) => a - b),
     );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a conversation that fits the allowance is read whole, from its first message", async () => {
+  const f = await fixture();
+  try {
+    const messages: Message[] = [];
+    for (let i = 0; i < 60; i++)
+      messages.push(user(`short question ${i}`), answer(`short answer ${i}`));
+    await f.store.append("owner", null, 0, messages);
+    const recent = await f.store.recent("owner");
+    // 120 messages span three 40-message blocks; nothing was cut, so nothing is aligned away.
+    assert.equal(recent.omitted, 0);
+    assert.deepEqual(recent.messages, messages);
   } finally {
     await f.pg.close();
   }
