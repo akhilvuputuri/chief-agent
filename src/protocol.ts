@@ -895,6 +895,8 @@ export interface AgentResponse extends Answer {
   interrupted?: boolean;
   undeliveredMessageIndices?: number[];
   stopReason?: import("./execution.js").StopReason;
+  /** finish_turn's silent, as the model gave it; the host decides whether it applies. */
+  silent?: boolean;
 }
 export const agentResponse = z.object({
   interrupted: z.boolean().optional(),

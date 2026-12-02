@@ -1,7 +1,7 @@
 # 212 — Why do helpers stop before they finish, and why can't Chief look something up itself?
 
 Work date(s): 2026-12-02. Written/revised: 2026-12-02.
-Status: tested; not yet reviewed or released. Phase 0, items 0.8 to 0.10 of [the upgrade plan](../chief-computer-plan.md). The owner's decision D2 there (helper allocations, which `AGENTS.md` says to keep unless asked) was taken as recommended when Phase 0 was approved.
+Status: released 2 December 2026 in `2927a00b` (PR 539). Phase 0, items 0.8 to 0.10 of [the upgrade plan](../chief-computer-plan.md). The owner's decision D2 there (helper allocations, which `AGENTS.md` says to keep unless asked) was taken as recommended when Phase 0 was approved.
 
 ## User-visible problem and preceding iteration
 
@@ -56,6 +56,12 @@ The corrected head was reviewed again; see the release closure.
 - **Tested:** see the release closure once recorded.
 - **Not measured:** helper outcomes in production after release (the next weekly review counts `budget_exhausted` by agent type); how often the coordinator now looks things up directly; whether a helper with more room spends it usefully.
 - **Unchanged:** the run allocation; the responsibility (watch) pipeline, which has its own limits and tool scope and is dealt with in a later phase; `web_read` still goes through the reader service, so sites that block it still fail.
+
+### Release closure — 2026-12-02
+
+[PR 539](https://github.com/akhilvuputuri/chief-agent/pull/539) merged as `2927a00b`. An independent review (Claude Opus 5.5) approved head `023f3a69` with one should-fix, then approved the corrected head `2ad13233`. All 12 PR checks passed on that head. On main, `checks` run 46915101996 and `release` run 46915983537 succeeded.
+
+Measured on the host over SSH, 2 December: `RELEASE_SHA` is `2927a00b` and the gateway is healthy. One Telegram connection reset was logged as a warning while the gateway restarted; nothing else. No owner message arrived before the next release, so no helper run or direct lookup was measured on it.
 
 ## Follow-up and next iteration
 

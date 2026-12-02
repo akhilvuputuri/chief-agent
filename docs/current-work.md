@@ -1,14 +1,24 @@
+# Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
+
+Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a paused run no longer blocks later ones; three background turns run at once.
+
+Next: independent review and release; then ask Chief for a real check every few minutes and read its runs. Still waiting for the owner: host hygiene (plan item 0.11), and one operator rollout for the database and Compose changes of Phases 2 and 3 (scheduled commands with no model turn, a persistent home).
+
 # Chief upgrade plan, Phase 1: the shell — tested, not yet released, 2 December 2026
 
 Branch `feat/shell-tool`. The coordinator gets a `shell` tool that runs commands in the gateway container, by the owner's decision of 30 November ([journal 213](journey/213-chief-gets-a-shell.md), [the shell](shell.md)). The image gains `curl`, `jq`, `git` and Python; there is no Compose change.
 
 Next: independent review and release; then check the tool in the production container and try one real request. After that, Phase 2 (silent runs, intervals under an hour, scheduled commands with no model turn) and Phase 3 (a persistent home), which need one operator rollout together. Host hygiene (plan item 0.11) waits for the owner: it deletes images and changes the backup on the host.
 
+> **Update, 3 December 2026:** live in `baa8f5e2` (PR 540, reviewed head `17e19262`); the gateway is healthy on it and the installed tools run in the container. The model has not called the tool in production yet.
+
 # Chief upgrade plan, Phase 0: helpers and direct lookups — tested, not yet released, 2 December 2026
 
 Branch `feat/helpers-and-web`. Items 0.8 to 0.10 of [the upgrade plan](chief-computer-plan.md): helpers work within the parent's remaining allocation, the coordinator searches and reads the web itself, a long page is read to its end, calendar reads take any range, and an over-long message is told so ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)).
 
 Next: independent review and release; then host hygiene (0.11), which needs the owner on the host, and the shell (Phase 1).
+
+> **Update, 2 December 2026:** live in `2927a00b` (PR 539, reviewed head `2ad13233`); the gateway was healthy on it. No helper run was measured before the next release.
 
 # Chief upgrade plan, Phase 0: older conversation reaches the model — tested, not yet released, 2 December 2026
 

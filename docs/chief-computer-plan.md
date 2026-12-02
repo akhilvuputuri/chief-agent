@@ -152,6 +152,8 @@ Release: database change, so operator rollout. Bundle with Phase 3 to do one rol
 
 Owner decisions: D4.
 
+> **Update, 3 December 2026:** items 2.1, 2.2, 2.4 and 2.5 need no database change and are built as an ordinary release ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)). 2.1 is a `silent` flag on `finish_turn`, not a new finish reason. A routine's run may also change or cancel its own routine, which the table above did not list and the flight request needs. Items 2.3 (script routines) and 2.7 (pruning) wait for the operator rollout with Phase 3; 2.6 (one view of all scheduled work) moves to Phase 5.
+
 ### Phase 3: a home directory
 
 Goal: files, scripts and notes survive restarts and releases.

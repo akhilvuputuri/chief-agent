@@ -1,7 +1,7 @@
 # 213 — Why could Chief not run a command, and what does it take to let it?
 
 Work date(s): 2026-11-30 to 2026-12-02. Written/revised: 2026-12-02.
-Status: tested; not yet reviewed or released. Phase 1 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 (Singapore time) in `baa8f5e2` (PR 540); no real request has used it yet. Phase 1 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -65,6 +65,18 @@ The corrected head was reviewed again; see the release closure.
 - **Measured (host, read-only, 2 December):** in the production gateway container bash is at `/usr/bin/bash`, the user is `node`, and `/tmp` is a 954 MB tmpfs mounted `noexec`.
 - **Not measured:** the tool itself in the production container (the installed tools arrive with this release); a real Telegram turn that answers from a public endpoint; memory used by a large download into the memory-backed scratch directory on the 2 GB host.
 - **Known limits of this step:** nothing in the scratch home survives a release, it is memory, and files there cannot be executed (see the design note); a scheduled check is still a routine (a full model turn, hourly at most, always replying) until Phase 2.
+
+### Release closure — 2026-12-03
+
+[PR 540](https://github.com/akhilvuputuri/chief-agent/pull/540) merged as `baa8f5e2`. An independent review (Claude Opus 5.5) requested changes on heads `789af967` and `d0822920` and approved head `17e19262`, with two notes it did not ask to be fixed. One of them, an error listener on the command's output pipes, was added in the next change ([journal 214](214-quiet-frequent-scheduled-runs.md)). All 12 PR checks passed on `17e19262`. On main, `checks` run 46921227041 and `release` run 46922567878 succeeded.
+
+Measured on the host over SSH, just after the release:
+
+- `RELEASE_SHA` is `baa8f5e2`, the gateway is healthy and logged no warning or error in its first minutes.
+- In the gateway container: curl 7.88.1, jq 1.6, Python 3.11.2, git 2.39.5 and ripgrep 13.0.0 run as user `node`.
+- `/tmp` is still mounted `noexec`, as the design note says.
+
+Not measured: the `shell` tool called by the model in production. No owner message arrived in that window, and the tool was not exercised by hand on the host.
 
 ## Follow-up and next iteration
 

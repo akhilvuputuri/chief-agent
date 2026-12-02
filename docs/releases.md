@@ -1,3 +1,12 @@
+## Quiet, frequent scheduled runs (3 December 2026)
+
+- **Code.** `src/schedule.ts`: no hourly minimum; any interval of a minute or more and any five-field cron expression, for routines, reminders and watch schedules. `src/answer.ts`, `src/agent.ts`, `src/routines.ts`: `finish_turn` takes `silent`, which the host honours only for a routine's run that ended with an answer and has no approval waiting; nothing is then saved for sending and the task is done. `src/routines.ts`: a routine's run may change or cancel its own routine; only a queued or running earlier run counts as an overlap; the scheduler records the routine on the task it creates. `src/main.ts`: no typing indicator or progress messages for a routine's run. `src/work-worker.ts`: three background turns at once in place of one. `src/shell-tool.ts`: the command's output pipes have an error listener.
+- **Why.** With the shell a run can read a public endpoint, but "check every few minutes and tell me when it changes" still could not be a routine. See [journal 214](journey/214-quiet-frequent-scheduled-runs.md) and the update in [scheduled routines](scheduled-routines.md).
+- **Unchanged.** A routine cannot be created or changed from a background run other than its own; approvals; the run allocation. No database or Compose change.
+- **Not built.** Scheduled commands with no model turn, a stored note for a quiet run and pruning of old occurrence rows, which need a database change.
+- **Not measured.** A real routine in production that polls and stays quiet; the token cost of a quiet run; three background turns at once on the host.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## Chief gets a shell (2 December 2026)
 
 - **Code.** New `shell` tool for the coordinator (`src/shell-tool.ts`): `bash -c` in the gateway container, in its own process group, with a model-chosen timeout (120 s by default, 600 at most); exit code, stdout and stderr returned, a non-zero exit being a result; long output saved to a file (up to 20 MiB of each stream) with its start and end shown; a failure to write that file is reported and never thrown. It is a core tool, outside the uncertain-write lock, never retried by the host and never granted to a plugin agent. The command's environment omits secret-named variables and `DATABASE_URL`, and returned output has the host's secret values and credential shapes removed. "No shell" is removed from the coordinator's instructions.
@@ -7,6 +16,8 @@
 - **Not measured.** The tool in the production container; a real request answered from a public endpoint; memory used by a large download into the memory-backed scratch directory.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
 
+> **Update, 3 December 2026: live.** [PR 540](https://github.com/akhilvuputuri/chief-agent/pull/540) merged as `baa8f5e2` after an independent review (Claude Opus 5.5) requested changes twice (heads `789af967`, `d0822920`) and approved head `17e19262`. `checks` run 46921227041 and `release` run 46922567878 succeeded; the host reports `baa8f5e2`, a healthy gateway and the installed tools (curl 7.88.1, jq 1.6, Python 3.11.2, git 2.39.5, ripgrep 13.0.0). After review: a background job is no longer killed when the call returns, and saved outputs are removed after an hour. The model has not called the tool in production yet.
+
 ## Helpers work within the parent's allocation; Chief looks things up itself (2 December 2026)
 
 - **Code.** `src/execution.ts` (`lendable`), used by `src/agents.ts`, `src/research.ts`, `src/media.ts` and `src/alignment.ts`: every helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls; the per-agent limits in plugin manifests and the fixed media and job-alignment figures are no longer applied. `plugins/registry.json`: `web_search` and `web_read` are no longer delegated, so the coordinator has them. `src/providers.ts`, `src/tools.ts`: `web_read` stores the whole page and returns its first 24,000 characters with `nextOffset`; `source_read` reads the rest. `src/calendar.ts`: any range with an end after its start, as a validation error otherwise, and up to five pages of 100 events on every read. `src/agent.ts`, `src/telegram.ts`: a message over 20,000 characters is told so.
@@ -14,6 +25,8 @@
 - **Unchanged.** The run allocation (15 minutes, 40 model calls, 100 tool calls), the watch pipeline's own limits, the web and research agents. No database or Compose change.
 - **Not measured.** Helper outcomes and direct lookups in production.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+> **Update, 2 December 2026: live.** [PR 539](https://github.com/akhilvuputuri/chief-agent/pull/539) merged as `2927a00b` after an independent review (Claude Opus 5.5) approved head `023f3a69` with one should-fix and then the corrected head `2ad13233`. `checks` run 46915101996 and `release` run 46915983537 succeeded; the host reported `2927a00b` and a healthy gateway. After review, the research, media and job-alignment helpers use the same rule as the others. No helper run was measured on it before the next release.
 
 ## Older conversation reaches the model (2 December 2026)
 

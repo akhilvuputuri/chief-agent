@@ -39,9 +39,21 @@ export class RoutineTools {
         [run, user],
       )
     ).rows[0];
-    if (!turn || turn.background)
+    // A routine's own run may change or cancel that routine: a check that has found what it
+    // was looking for stops itself, or slows down (journal 214). Every other change still
+    // needs the owner's request in conversation.
+    const own =
+      !!turn?.background &&
+      a.operation === "routine_update" &&
+      (
+        await this.db.query(
+          "SELECT 1 FROM work_turns w JOIN routine_occurrences o ON o.task_id=w.task_id AND o.user_id=w.user_id WHERE w.run_id=$1 AND w.user_id=$2 AND o.routine_id=$3",
+          [run, user, a.id],
+        )
+      ).rows.length > 0;
+    if (!turn || (turn.background && !own))
       throw new ToolValidationError(
-        "Only a foreground user request may change routines",
+        "Only a foreground user request may change routines; a scheduled run may change only its own routine",
       );
     let old: any;
     if (a.operation === "routine_update") {
@@ -184,6 +196,9 @@ export class RoutineScheduler {
       const missed =
         r.missed_policy === "skip" && now.getTime() - due.getTime() > 300000;
       const task = randomUUID();
+      // An occurrence overlaps only a run that is waiting to start or running. A run that
+      // paused or failed is finished as far as the schedule goes: before journal 214 one
+      // such run stopped every later occurrence of its routine until someone cancelled it.
       // The locked CAS, occurrence, task and schedule advancement commit together.
       const result = await this.db.query(
         `WITH selected AS (
@@ -191,16 +206,16 @@ export class RoutineScheduler {
       ), classified AS (
         SELECT s.*, CASE WHEN $6::boolean THEN 'missed' WHEN EXISTS(
           SELECT 1 FROM routine_occurrences o JOIN work_tasks t ON t.id=o.task_id
-          WHERE o.routine_id=s.id AND t.status NOT IN ('done','cancelled')) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
+          WHERE o.routine_id=s.id AND t.status IN ('queued','running')) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
       ), occurrence AS (
         INSERT INTO routine_occurrences(id,routine_id,user_id,revision,scheduled_at,instruction,disposition,task_id)
         SELECT $4,id,user_id,revision,$5,instruction,disposition,CASE WHEN disposition='launched' THEN $7::uuid ELSE NULL END
         FROM classified ON CONFLICT DO NOTHING RETURNING *
       ), task AS (
-        INSERT INTO work_tasks(id,user_id,objective,request,status)
+        INSERT INTO work_tasks(id,user_id,objective,request,status,delivery_context)
         SELECT $7,o.user_id,'Scheduled: '||s.name,
           'Scheduled routine: '||s.name||E'\nOccurrence: '||$5::text||E' (Asia/Singapore display timezone).\n'||o.instruction,
-          'queued' FROM occurrence o JOIN selected s ON s.id=o.routine_id WHERE o.disposition='launched' RETURNING id
+          'queued',jsonb_build_object('routineId',s.id) FROM occurrence o JOIN selected s ON s.id=o.routine_id WHERE o.disposition='launched' RETURNING id
       ), revision AS (
         INSERT INTO work_revisions(task_id,revision,request,objective)
         SELECT $7,1,'Scheduled routine: '||s.name||E'\n'||s.instruction,'Scheduled: '||s.name FROM selected s,task
@@ -242,6 +257,21 @@ export class RoutineDelivery {
         [task, user],
       )
     ).rows[0];
+    if (o && payload.silent) {
+      // Nothing to report: the run is finished and nothing is saved for sending. The same
+      // conditions as a delivered run decide whether the task is done.
+      await this.db.query(
+        `UPDATE work_tasks SET status='done',pause_reason=NULL WHERE id=$1 AND user_id=$2
+      AND status NOT IN ('cancelled','done') AND pause_reason IS NULL AND NOT EXISTS(SELECT 1 FROM work_steps WHERE task_id=$1)
+      AND EXISTS(SELECT 1 FROM runtime_runs WHERE id=$3 AND user_id=$2 AND task_id=$1 AND stop_reason='answer')`,
+        [task, user, payload.runId ?? null],
+      );
+      opsLog("routine.silent", "info", {
+        ref: o.id,
+        runId: payload.runId ?? undefined,
+      });
+      return true;
+    }
     payload = await this.resolve(
       user,
       await taskDelivery(this.db, user, task, payload),
