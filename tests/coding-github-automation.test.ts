@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { GitHubAutomation } from "../src/coding/github-automation.js";
 import type { MergeTarget } from "../src/coding/merge-policy.js";
 const repo = "akhilvuputuri/chief-agent",
@@ -177,6 +177,52 @@ test("comments edited after a prior review get a new feedback identity; oversize
   assert.notEqual((await f.gh.inspect(f.t)).feedback[0].id, first);
   f.comments[0].body = "x".repeat(8000);
   await assert.rejects(f.gh.inspect(f.t), /bounds/);
+});
+test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 215)", async () => {
+  const f = fixture();
+  // As GitHub returned one of Devin's findings before and after the coder's next push.
+  const finding = {
+    id: 4001,
+    user: { login: "devin-ai-integration[bot]", type: "Bot" },
+    path: "src/fixture.ts",
+    line: 195 as number | null,
+    original_line: 195,
+    position: 1 as number | null,
+    original_position: 1,
+    commit_id: "e".repeat(40),
+    original_commit_id: "e".repeat(40),
+    created_at: "2026-11-27T12:59:55Z",
+    updated_at: "2026-11-27T12:59:58Z",
+    body: "The fallback is read before it is set.\n<!-- BUG_fixture_0001 -->",
+  };
+  f.inline.push(finding);
+  const [current] = (await f.gh.inspect(f.t)).feedback;
+  assert.match(current.text, /"line":195/);
+  // A comment delivered before this change, while it was current, keeps the identity it had
+  // then (the hash of its id, last edit and delivered text), so no open PR sees it again.
+  assert.equal(
+    current.id,
+    createHash("sha256")
+      .update(`4001:2026-11-27T12:59:58Z:${current.text}`)
+      .digest("hex"),
+  );
+  finding.line = null;
+  finding.position = null;
+  finding.commit_id = "f".repeat(40);
+  const [outdated] = (await f.gh.inspect(f.t)).feedback;
+  // The coder is still told where the comment points now; only the identity ignores it.
+  assert.match(outdated.text, /"line":null/);
+  assert.equal(outdated.id, current.id);
+  // The same words on another line are another comment.
+  f.inline.push({ ...finding, id: 4002, original_line: 224 });
+  const both = (await f.gh.inspect(f.t)).feedback.map((i) => i.id);
+  assert.equal(both.length, 2);
+  assert.equal(both[0], current.id);
+  assert.notEqual(both[1], current.id);
+  // An edit by its author is new feedback, outdated or not.
+  finding.body = "The fallback is still read before it is set.";
+  finding.updated_at = "2026-11-27T13:30:00Z";
+  assert.notEqual((await f.gh.inspect(f.t)).feedback[0].id, current.id);
 });
 test("a Pi PR's rounds are driven only by the owner, collaborators, Devin and CI, and their text is whole (journal 193)", async () => {
   const f = fixture();

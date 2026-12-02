@@ -1,3 +1,11 @@
+## A review comment keeps its identity when a push makes it outdated (3 December 2026)
+
+- **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`. The text delivered to the coder is unchanged.
+- **Why.** GitHub sets a review comment's `line` to null when a later push makes it outdated, so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 215](journey/215-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was current keeps its id, so open PRs are not sent their handled comments again. No cap, wait or round count was added. No database or Compose change.
+- **Not measured.** A production job after the fix; what the three repeat rounds cost.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## Quiet, frequent scheduled runs (3 December 2026)
 
 - **Code.** `src/schedule.ts`: no hourly minimum; any interval of a minute or more and any five-field cron expression, for routines, reminders and watch schedules. `src/answer.ts`, `src/agent.ts`, `src/routines.ts`: `finish_turn` takes `silent`, which the host honours only for a routine's run that ended with an answer and has no approval waiting; nothing is then saved for sending and the task is done. `src/routines.ts`: a routine's run may change or cancel its own routine; an earlier run that failed no longer blocks the next one and is cancelled as it launches, while one that is queued, running or waiting for the owner still does; a routine that keeps failing reports it once; the scheduler records the routine on the task it creates. `plugins/registry.json`: the routine tools are no longer delegated, so the coordinator has them. `src/main.ts`: no typing indicator or progress messages for a routine's run. `src/work-worker.ts`: three background turns at once in place of one. `src/shell-tool.ts`: the command's output pipes have an error listener.

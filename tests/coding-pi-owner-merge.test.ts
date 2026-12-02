@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { closeAfter, migratedPGlite } from "./helpers/pglite.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { CodingAutomation } from "../src/coding/automation.js";
+import { GitHubAutomation } from "../src/coding/github-automation.js";
 import { CodingMergeApprovals } from "../src/coding/merge-approvals.js";
 import { requirementScope } from "../src/coding/requirements.js";
 import { CodingController, type CodingJob } from "../src/coding/controller.js";
@@ -444,6 +445,130 @@ test("MR feedback becomes labelled inbox items for the same coder session, with 
     ["inbox:gh:devin-9"],
   );
   assert.equal(later.counts().merges, 0);
+});
+
+test("a comment the coder's own push made outdated is not delivered again; a new or edited one is (journal 215)", async (t) => {
+  const f = await fixture(t);
+  const published = await f.job();
+  const repo = settings.repository;
+  // One of Devin's findings, as GitHub returns it while it applies to the PR's head.
+  const finding = {
+    id: 4001,
+    user: { login: "devin-ai-integration[bot]", type: "Bot" },
+    path: "src/fixture.ts",
+    line: 195 as number | null,
+    original_line: 195,
+    created_at: "2026-11-27T12:59:55Z",
+    updated_at: "2026-11-27T12:59:58Z",
+    body: "The fallback is read before it is set.\n<!-- BUG_fixture_0001 -->",
+  };
+  const inline: any[] = [finding];
+  // The real reader of the PR, over a GitHub that holds only these review comments.
+  const gh = new GitHubAutomation(
+    repo,
+    async (path: string) => {
+      if (path === "pulls/7")
+        return {
+          head: {
+            sha: head,
+            ref: `chief/coding-${f.id}-r1`,
+            repo: { full_name: repo },
+          },
+          base: { sha: base, ref: "main", repo: { full_name: repo } },
+          draft: false,
+          state: "open",
+          merged: false,
+          mergeable: true,
+        };
+      if (path === "git/ref/heads/main") return { object: { sha: base } };
+      if (path.startsWith("git/commits/")) return { tree: { sha: tree } };
+      if (path.startsWith("actions/runs?"))
+        return { total_count: 0, workflow_runs: [] };
+      if (path === "pulls/7/comments?per_page=100") return inline;
+      return [];
+    },
+    async () => ({
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            pageInfo: { hasNextPage: false },
+            nodes: inline.map((c) => ({
+              isResolved: false,
+              comments: {
+                pageInfo: { hasNextPage: false },
+                nodes: [{ databaseId: c.id }],
+              },
+            })),
+          },
+        },
+      },
+    }),
+  );
+  /** One look at the PR by the automation, reading GitHub as it is now. */
+  const tick = async () => {
+    f.setInspection(
+      await gh.inspect({
+        id: f.id,
+        revision: (await f.job()).revision,
+        head,
+        tree,
+        url: `https://github.com/${repo}/pull/7`,
+        trustedFeedback: true,
+      }),
+    );
+    await f.auto.tick();
+    return f.job();
+  };
+  /** The coder's round ends in a published candidate, as the first one did. */
+  const republish = async () => {
+    const { revision } = await f.job();
+    await f.db.query(
+      "UPDATE coding_jobs SET state='pr_ready',stage='pr_ready',result=$2::jsonb WHERE id=$1",
+      [f.id, JSON.stringify(published.result)],
+    );
+    await f.db.query(
+      "INSERT INTO coding_events(job_id,event_key,payload,delivery) SELECT job_id,$2,payload,'suppressed' FROM coding_events WHERE job_id=$1 AND event_key='automation:1'",
+      [f.id, `automation:${revision}`],
+    );
+  };
+  const texts = async () => (await inbox(f)).map((i) => i.text as string);
+
+  assert.equal((await tick()).state, "queued");
+  assert.equal((await texts()).length, 1);
+  assert.match((await texts())[0]!, /"line":195/);
+
+  // The coder pushes its fix. Until Devin resolves the thread, GitHub returns the same
+  // comment as outdated: no current line.
+  await republish();
+  finding.line = null;
+  const waiting = await tick();
+  assert.equal(waiting.state, "pr_ready");
+  assert.equal(waiting.revision, 2);
+  assert.equal((await texts()).length, 1);
+
+  // A second finding on the new head is a new item.
+  inline.push({
+    ...finding,
+    id: 4002,
+    line: 224,
+    original_line: 224,
+    body: "The retry never ends.\n<!-- BUG_fixture_0002 -->",
+  });
+  const second = await tick();
+  assert.equal(second.state, "queued");
+  assert.equal(second.revision, 3);
+  assert.equal((await texts()).length, 2);
+  assert.match((await texts())[1]!, /The retry never ends/);
+
+  // Devin rewrites its first, outdated comment: the new words reach the coder.
+  await republish();
+  finding.body = "The fallback is still read before it is set.";
+  finding.updated_at = "2026-11-27T13:30:00Z";
+  const third = await tick();
+  assert.equal(third.state, "queued");
+  assert.equal(third.revision, 4);
+  assert.equal((await texts()).length, 3);
+  assert.match((await texts())[2]!, /still read before/);
 });
 
 test("every feedback item is delivered whole, however long or however many (journal 193)", async (t) => {

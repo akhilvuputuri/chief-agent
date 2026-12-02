@@ -1,3 +1,9 @@
+# Outdated review comments are not redelivered — tested, not yet released, 3 December 2026
+
+Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub sets to null when a push makes the comment outdated; it uses `original_line` ([journal 215](journey/215-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
+
+Next: independent review and release; then read the inbox items of the next job whose coder fixes a Devin finding, where each comment should appear once.
+
 # Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
 
 Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a failed run no longer blocks later ones; Chief has the routine tools itself; three background turns run at once.
