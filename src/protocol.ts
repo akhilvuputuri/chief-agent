@@ -340,6 +340,8 @@ export const action = z.discriminatedUnion("operation", [
       instruction: z.string().trim().min(1).max(12000),
       schedule: z.string().trim().min(1).max(150),
       missedPolicy: z.enum(["latest", "skip"]).default("latest"),
+      command: z.string().min(1).max(20000).optional(),
+      onOutput: z.enum(["send", "wake"]).default("wake"),
     })
     .strict(),
   z.object({ operation: z.literal("routine_list") }).strict(),
@@ -353,6 +355,9 @@ export const action = z.discriminatedUnion("operation", [
       schedule: z.string().trim().min(1).max(150).optional(),
       status: z.enum(["scheduled", "paused", "cancelled"]).optional(),
       missedPolicy: z.enum(["latest", "skip"]).optional(),
+      // An empty string removes the command: the routine is a model turn again.
+      command: z.string().max(20000).optional(),
+      onOutput: z.enum(["send", "wake"]).optional(),
     })
     .strict(),
   z.object({ operation: z.literal("schedule_list") }).strict(),

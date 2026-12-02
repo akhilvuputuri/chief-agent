@@ -76,3 +76,24 @@ Rollback restores the previous application/Compose/source, retaining the additiv
 - **Each run has the shell** ([the shell](shell.md)), since a routine's run is a coordinator turn.
 
 Not built yet: a scheduled command that runs with no model turn, a stored note for a quiet run (today `routine_history` shows a finished task with no delivery), and pruning of old occurrence rows. They need a database change.
+
+## Update, 3 December 2026: scheduled commands
+
+[Journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md). Built and tested; it takes effect with the operator rollout described there (migration 038).
+
+A routine may carry a `command`. The host then runs it with bash in Chief's home at each occurrence, and no task or model turn exists unless the result calls for one. `on_output` says what a printed result does.
+
+| The command...                                | `on_output: wake` (default)                                    | `on_output: send`                         |
+| --------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------- |
+| exits 0 and prints nothing                    | Nothing more happens                                           | Nothing more happens                      |
+| exits 0 and prints                            | A run of the routine starts, with the output in its request    | The output is sent to the owner as it is  |
+| fails, runs past 120 seconds, or cannot start | A run of the routine starts, with the exit code and the output | The same: a failed command needs a reader |
+
+- **The occurrence keeps the result**: the command as it was, its exit code, up to 12,000 characters of output and when it finished. `routine_history` shows them.
+- **A woken run is the routine's own run.** `instruction` says what to do with the output. The run can stay quiet, change the command or cancel the routine.
+- **Overlap.** A command still running makes the next slot an `overlap`. A command cut off by a restart is closed at startup and is not run again; the next occurrence runs it.
+- **Not a model's message.** What `send` posts was produced by no run, so it is not in Chief's conversation memory. Use `wake` when the owner may reply to it.
+- **A quiet run leaves its line.** A routine's run that finishes with `silent` now stores its one-line reply on the occurrence, which the update above said was not possible yet.
+- **Needs a shell.** `routine_create` refuses a command where bash cannot start.
+
+Not built: a per-routine time limit, and pruning of occurrence rows.

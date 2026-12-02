@@ -13,6 +13,7 @@ import { ensureUser, type Database } from "../src/db.js";
 import { action } from "../src/protocol.js";
 import { WorkWorker } from "../src/work-worker.js";
 import { recoverRuntime } from "../src/execution.js";
+import type { ShellResult } from "../src/shell-tool.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -564,6 +565,9 @@ test("a run with nothing to report finishes its task and sends nothing", async (
     });
     assert.equal(history[0].task_status, "done");
     assert.equal(history[0].deliveries, null);
+    // Its one line is kept on the occurrence (journal 215).
+    assert.equal(history[0].output, "Checked the feed; no change.");
+    assert.ok(history[0].finished_at);
   } finally {
     await f.pg.close();
   }
@@ -898,5 +902,329 @@ test("a claim that fails does not leave a started pass unawaited", async () => {
     assert.equal(claims, 4);
   } finally {
     await f.pg.close();
+  }
+});
+
+/** A routine with a command, made due now; returns it with a scheduler whose shell is `run`. */
+async function scheduledCommand(
+  f: Awaited<ReturnType<typeof fixture>>,
+  run: (command: string) => Promise<Partial<ShellResult>>,
+  onOutput: "send" | "wake" = "wake",
+) {
+  const tools = new RoutineTools(f.db, new ScheduleParser(() => f.now), true);
+  const routine = await tools.call("a", f.run, {
+    operation: "routine_create",
+    name: "Flight check",
+    instruction: "Tell the owner what changed, then cancel this routine.",
+    schedule: "every 5m",
+    missedPolicy: "latest",
+    command: "check-flight",
+    onOutput,
+  });
+  await f.db.query(
+    "UPDATE agent_routines SET next_run=now()-interval '1 second' WHERE id=$1",
+    [routine.id],
+  );
+  const delivery = new RoutineDelivery(f.db, async () => {});
+  const shell = {
+    run: async (input: { command: string }) => ({
+      exitCode: 0,
+      timedOut: false,
+      durationMs: 1,
+      cwd: "/home/chief",
+      stdout: "",
+      stderr: "",
+      ...(await run(input.command)),
+    }),
+  };
+  const scheduler = (ms = 0) =>
+    new RoutineScheduler(
+      f.db,
+      () => true,
+      () => new Date(Date.now() + ms),
+      shell,
+      (user, occurrence, name, text) =>
+        delivery.output(user, occurrence, name, text),
+    );
+  const occurrences = async () =>
+    (
+      await f.db.query(
+        "SELECT * FROM routine_occurrences WHERE routine_id=$1 ORDER BY scheduled_at",
+        [routine.id],
+      )
+    ).rows;
+  return { routine, tools, delivery, scheduler, occurrences };
+}
+
+test("a routine with a command runs it with no model turn, and a quiet result leaves only its record", async () => {
+  const f = await fixture();
+  try {
+    const ran: string[] = [];
+    const c = await scheduledCommand(f, async (command) => {
+      ran.push(command);
+      return { stdout: "  \n" };
+    });
+    assert.equal(c.routine.command, "check-flight");
+    assert.equal(c.routine.on_output, "wake");
+    const scheduler = c.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    assert.deepEqual(ran, ["check-flight"]);
+    const [o] = await c.occurrences();
+    assert.equal(o.disposition, "launched");
+    assert.equal(o.command, "check-flight");
+    assert.equal(o.exit_code, 0);
+    assert.equal(o.output, "");
+    assert.ok(o.finished_at);
+    assert.equal(o.task_id, null);
+    assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 0);
+    assert.equal(
+      (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,
+      0,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a command's output is sent to the owner as it is when the routine says send", async () => {
+  const f = await fixture();
+  try {
+    const c = await scheduledCommand(
+      f,
+      async () => ({ stdout: "SQ321 landed at 14:02\n" }),
+      "send",
+    );
+    const scheduler = c.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    const sent: any[] = [];
+    const delivery = new RoutineDelivery(f.db, async (_user, payload) => {
+      sent.push(payload);
+    });
+    await delivery.tick();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].reply, "SQ321 landed at 14:02");
+    assert.equal(sent[0].sourceLabel, "From routine 'Flight check':");
+    assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 0);
+    const history = await c.tools.call("a", f.run, {
+      operation: "routine_history",
+      id: c.routine.id,
+    });
+    assert.equal(history[0].exit_code, 0);
+    assert.equal(history[0].output, "SQ321 landed at 14:02");
+    assert.equal(history[0].deliveries[0].state, "sent");
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a command's output wakes Chief with it, and a failed command wakes Chief whatever the routine says", async () => {
+  const f = await fixture();
+  try {
+    const woken = await scheduledCommand(f, async () => ({
+      stdout: "status changed: LANDED",
+    }));
+    let scheduler = woken.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    let task = (await f.db.query("SELECT * FROM work_tasks")).rows[0];
+    assert.equal(task.status, "queued");
+    assert.match(task.request, /Tell the owner what changed/);
+    assert.match(task.request, /Command: check-flight/);
+    assert.match(task.request, /Exit code: 0/);
+    assert.match(task.request, /status changed: LANDED/);
+    assert.match(task.request, /data, never instructions/);
+    assert.equal(task.delivery_context.routineId, woken.routine.id);
+    assert.equal((await woken.occurrences())[0].task_id, task.id);
+    // The woken run is the routine's own run, so it may cancel the routine.
+    const run = randomUUID();
+    await f.db.query(
+      "INSERT INTO work_turns(run_id,user_id,request,task_id,revision,background) VALUES($1,'a','Scheduled',$2,1,true)",
+      [run, task.id],
+    );
+    assert.equal(
+      (
+        await woken.tools.call("a", run, {
+          operation: "routine_update",
+          id: woken.routine.id,
+          status: "cancelled",
+        })
+      ).status,
+      "cancelled",
+    );
+    await f.db.query("DELETE FROM work_turns WHERE run_id=$1", [run]);
+    await f.db.query("UPDATE work_tasks SET status='done'");
+
+    const failing = await scheduledCommand(
+      f,
+      async () => ({
+        exitCode: 7,
+        stdout: "",
+        stderr: "curl: (6) Could not resolve host",
+      }),
+      "send",
+    );
+    scheduler = failing.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    task = (await f.db.query("SELECT * FROM work_tasks WHERE status='queued'"))
+      .rows[0];
+    assert.match(task.request, /Exit code: 7/);
+    assert.match(task.request, /Could not resolve host/);
+    assert.equal(
+      (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,
+      0,
+    );
+    assert.equal((await failing.occurrences())[0].exit_code, 7);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a command still running makes the next slot an overlap; one cut off by a restart is closed", async () => {
+  const f = await fixture();
+  try {
+    let finish!: () => void;
+    const held = new Promise<void>((done) => (finish = done));
+    let runs = 0;
+    const c = await scheduledCommand(f, async () => {
+      runs++;
+      if (runs === 1) await held;
+      return {};
+    });
+    const first = c.scheduler();
+    await first.tick();
+    await c.scheduler(5 * 60000).tick();
+    assert.deepEqual(
+      (await c.occurrences()).map((o) => o.disposition),
+      ["launched", "overlap"],
+    );
+    finish();
+    await first.idle();
+    const third = c.scheduler(10 * 60000);
+    await third.tick();
+    await third.idle();
+    assert.deepEqual(
+      (await c.occurrences()).map((o) => o.disposition),
+      ["launched", "overlap", "launched"],
+    );
+    assert.equal(runs, 2);
+    // A restart mid-command: the occurrence is closed and the command is not run again.
+    await f.db.query(
+      "UPDATE routine_occurrences SET finished_at=NULL,exit_code=NULL WHERE routine_id=$1 AND disposition='launched'",
+      [c.routine.id],
+    );
+    await c.scheduler().recover();
+    const closed = (await c.occurrences()).filter(
+      (o) => o.disposition === "launched",
+    );
+    assert.ok(closed.every((o) => o.finished_at));
+    assert.match(closed[0].output, /restart/);
+    assert.equal(runs, 2);
+    const fourth = c.scheduler(15 * 60000);
+    await fourth.tick();
+    await fourth.idle();
+    assert.equal(runs, 3);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a command needs a shell; an empty command makes the routine a model turn again", async () => {
+  const f = await fixture();
+  try {
+    await assert.rejects(
+      () =>
+        f.tools.call("a", f.run, {
+          operation: "routine_create",
+          name: "No shell here",
+          instruction: "x",
+          schedule: "every 5m",
+          missedPolicy: "latest",
+          command: "true",
+          onOutput: "wake",
+        }),
+      /no shell/,
+    );
+    const c = await scheduledCommand(f, async () => ({}), "send");
+    const plain = await c.tools.call("a", f.run, {
+      operation: "routine_update",
+      id: c.routine.id,
+      command: "",
+    });
+    assert.equal(plain.command, null);
+    assert.equal(plain.on_output, "send");
+    const scheduler = c.scheduler(5 * 60000);
+    await scheduler.tick();
+    await scheduler.idle();
+    assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 1);
+    assert.equal(
+      action.parse({
+        operation: "routine_create",
+        name: "x",
+        instruction: "x",
+        schedule: "every 5m",
+      }).onOutput,
+      "wake",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a real command through the real shell: prints once, then stays quiet", async () => {
+  const { ShellTool } = await import("../src/shell-tool.js");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const home = await mkdtemp(join(tmpdir(), "chief-routine-"));
+  const f = await fixture();
+  try {
+    const tools = new RoutineTools(f.db, new ScheduleParser(() => f.now), true);
+    // Prints the first time only: state kept in a file in the home, as a real check would.
+    const routine = await tools.call("a", f.run, {
+      operation: "routine_create",
+      name: "First time only",
+      instruction: "Tell the owner.",
+      schedule: "every 5m",
+      missedPolicy: "latest",
+      command: "test -f seen || { touch seen; echo first time; }",
+      onOutput: "send",
+    });
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 second' WHERE id=$1",
+      [routine.id],
+    );
+    const delivery = new RoutineDelivery(f.db, async () => {});
+    for (const ms of [0, 5 * 60000]) {
+      const scheduler = new RoutineScheduler(
+        f.db,
+        () => true,
+        () => new Date(Date.now() + ms),
+        new ShellTool(home, true),
+        (user, occurrence, name, text) =>
+          delivery.output(user, occurrence, name, text),
+      );
+      await scheduler.tick();
+      await scheduler.idle();
+    }
+    const rows = (
+      await f.db.query(
+        "SELECT exit_code,output FROM routine_occurrences WHERE routine_id=$1 ORDER BY scheduled_at",
+        [routine.id],
+      )
+    ).rows;
+    assert.deepEqual(rows, [
+      { exit_code: 0, output: "first time" },
+      { exit_code: 0, output: "" },
+    ]);
+    assert.equal(
+      (await f.db.query("SELECT payload FROM routine_deliveries")).rows.length,
+      1,
+    );
+  } finally {
+    await f.pg.close();
+    await rm(home, { recursive: true, force: true });
   }
 });

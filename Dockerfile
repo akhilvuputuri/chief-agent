@@ -22,6 +22,12 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-pip python3-venv ripgrep unzip \
  && rm -rf /var/lib/apt/lists/*
+# Chief's home (docs/shell.md). Compose mounts a volume here, and a new volume takes this
+# directory's owner, so the non-root user the gateway runs as can write to it.
+RUN mkdir -p /home/chief && chown node:node /home/chief
+# Debian marks the system Python as externally managed, and the system is read-only. With
+# this set, `pip install` falls back to the user's home, the only place it can write.
+ENV PIP_BREAK_SYSTEM_PACKAGES=1
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /out/ ./
