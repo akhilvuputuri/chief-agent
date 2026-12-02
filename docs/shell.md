@@ -12,11 +12,11 @@ This is the specific request that `AGENTS.md` requires for runtime shell access.
 
 One tool, `shell`, offered to the coordinator on every turn, live or scheduled, when bash can start in the gateway container.
 
-| Input | Meaning |
-|---|---|
-| `command` | Run as `bash -lc <command>` |
-| `cwd` | Absolute, or relative to the shell's home; the home when omitted |
-| `timeoutSeconds` | 1 to 900; 120 when omitted |
+| Input            | Meaning                                                          |
+| ---------------- | ---------------------------------------------------------------- |
+| `command`        | Run as `bash -lc <command>`                                      |
+| `cwd`            | Absolute, or relative to the shell's home; the home when omitted |
+| `timeoutSeconds` | 1 to 900; 120 when omitted                                       |
 
 The result is `exitCode`, `signal` (if any), `timedOut`, `durationMs`, `cwd`, `stdout` and `stderr`. A command that exits non-zero is a successful tool call with that exit code.
 

@@ -429,6 +429,8 @@ Historical operating snapshot, recorded 9 September 2026. Read [cloud developmen
 
 The application is a general personal assistant. Telegram text and voice are the initial interface; job preparation is one domain. Protect credentials, ownership and approvals. Keep Gmail read-only. Calendar timed-event creation requires explicit Telegram button approval; see [Calendar release procedure](docs/calendar-approval.md). No extra paid infrastructure. No automatic shell execution or self-deployment. Bounded research delegation is implemented; see [specialist handover](docs/research-specialist.md).
 
+> **Update, 2 December 2026 ([journal 213](docs/journey/213-chief-gets-a-shell.md)):** "No automatic shell execution" no longer holds for the coordinator's `shell` tool, which the owner approved on 30 November ([the shell](docs/shell.md)). Self-deployment is still not allowed.
+
 ## Locations
 
 - Source: `/Users/akhilvuputuri/Dev/hermes-companion`
