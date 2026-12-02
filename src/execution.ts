@@ -125,24 +125,26 @@ export const readOperations = new Set([
  * further calls of the same operation. Every other write changes Chief's tables alone: its
  * state can be read back with the tools the model already has, so a failure is reported to
  * the model as a failure and nothing is locked (journal 209).
+ *
+ * An operation belongs here only if repeating it could duplicate an effect outside Chief.
+ * Left out on that ground, although they reach another service or the worker: the Sheet
+ * syncs (each rewrites the Sheet from one database snapshot), coding_cancel and
+ * coding_model_set (repeating changes nothing), gather_capture (keyed by its request key)
+ * and messages sent to the owner (file_send, news_edition_now, google_connect).
  */
 export const externalWrites = new Set([
   // Reader, through the MCP connection.
   "mcp_write",
   "link_save",
   "link_move",
-  // Coding jobs: sandbox, GitHub and the worker.
+  // Coding requests that start or steer work in the sandbox and on GitHub; each settles
+  // itself by request key (settleUncertainCoding).
   "coding_start",
   "coding_reply",
   "coding_resume",
-  "coding_cancel",
   "coding_job_update",
-  "coding_model_set",
   // Settles itself (settleUncertainDrafts); kept so that path stays as it was.
   "calendar_draft",
-  // Google Sheets.
-  "daily_sync",
-  "sheet_sync",
   // IBKR.
   "portfolio_connect",
   "portfolio_disconnect",
@@ -150,7 +152,6 @@ export const externalWrites = new Set([
   "portfolio_order_draft_delete",
   // The signed-in gathering browser acts on vendor sites.
   "gather_browser",
-  "gather_capture",
 ]);
 // Operation names the host defines. A model-invented tool name is logged as
 // "unknown" so model-chosen text never reaches the operational log.

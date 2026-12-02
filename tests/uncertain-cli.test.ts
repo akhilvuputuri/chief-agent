@@ -26,7 +26,7 @@ async function fixture() {
     );
     await db.query(
       `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result)
-       VALUES($1,$2,'c','sheet_sync','{"raw":"private"}',true,$3,'{"error":{"code":"TOOL_FAILED"}}')`,
+       VALUES($1,$2,'c','portfolio_disconnect','{"raw":"private"}',true,$3,'{"error":{"code":"TOOL_FAILED"}}')`,
       [id, run, state],
     );
     return { id, run };
@@ -42,7 +42,7 @@ test("the operator command lists uncertain calls without their arguments and set
     const listed = await listUncertain(f.db);
     assert.deepEqual(
       listed.map((c) => [c.id, c.operation, c.runState, c.errorCode]),
-      [[stuck.id, "sheet_sync", "stopped", "TOOL_FAILED"]],
+      [[stuck.id, "portfolio_disconnect", "stopped", "TOOL_FAILED"]],
     );
     assert.doesNotMatch(JSON.stringify(listed), /private/);
     assert.equal(
@@ -50,7 +50,7 @@ test("the operator command lists uncertain calls without their arguments and set
         f.db,
         stuck.id,
         "failed",
-        "No row was written to the Sheet",
+        "IBKR still shows the connection",
       ),
       true,
     );
@@ -66,7 +66,7 @@ test("the operator command lists uncertain calls without their arguments and set
     assert.equal(row.result.reconciliation.by, "operator");
     assert.equal(
       row.result.reconciliation.basis,
-      "No row was written to the Sheet",
+      "IBKR still shows the connection",
     );
     const events = (
       await f.db.query(

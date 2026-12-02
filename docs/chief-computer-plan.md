@@ -2,7 +2,7 @@
 
 **Status:** proposal, 2 December 2026. Nothing in this document is built or approved. Code and `config/` remain the source of truth for how Chief works today.
 
-> **Update, 2 December 2026 ([journal 209](journey/209-failed-writes-reach-the-model.md)):** the owner approved starting Phase 0. Item 0.1 is done: the stuck call was settled on production. Items 0.2 to 0.6 are implemented and tested, not yet released. Two details differ from the table in Phase 0: the list of tools that can be uncertain is `externalWrites` in `src/execution.ts` (it does not include file sends), and a refused delegated write also stops a second delegation to the same agent type in that turn.
+> **Update, 2 December 2026 ([journal 209](journey/209-failed-writes-reach-the-model.md)):** the owner approved starting Phase 0. Item 0.1 is done: the stuck call was settled on production. Items 0.2 to 0.6 are implemented and tested, not yet released. Two details differ from the table in Phase 0: the list of tools that can be uncertain is `externalWrites` in `src/execution.ts` (it holds only operations whose repetition could duplicate an outside effect, so not file sends or Sheet syncs), and a refused delegated write also stops a second delegation to the same agent type in that turn.
 
 **Owner direction this plan follows (30 November 2026):** treat Chief as owning the always-on machine it runs on; it should be able to run anything there. Coding boxes are extra compute for coding jobs, not an isolation layer. Scheduled agents polling endpoints with command-line tools is a basic capability Chief must have.
 

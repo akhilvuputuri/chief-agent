@@ -316,7 +316,7 @@ test("restart preserves completed work and pauses uncertain writes instead of re
     await f.assistant.respond("owner", "Research");
     const run = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
     await f.db.query(
-      "INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write) VALUES($1,$2,'uncertain','sheet_sync','{}',true)",
+      "INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write) VALUES($1,$2,'uncertain','portfolio_disconnect','{}',true)",
       [randomUUID(), run],
     );
     await recoverRuntime(f.db);
@@ -496,28 +496,32 @@ test("an unclassified failure of a write to another service is uncertain, reache
       generate: async (input) => {
         n++;
         if (n > 1) seen.push(lastTool(input));
-        if (n === 1) return call("sheet_sync", {});
+        if (n === 1) return call("portfolio_disconnect", {});
         // Told the outcome is unknown, the model tries again: only that operation is refused.
-        if (n === 2) return call("sheet_sync", {});
+        if (n === 2) return call("portfolio_disconnect", {});
         if (n === 3) return call("memory_set", { key: "a", value: "1" });
-        return text("The Sheet sync needs inspection; I saved the note.");
+        // A different write to another service is not held back either.
+        if (n === 4) return call("portfolio_connect", {});
+        return text("The disconnect needs inspection; I saved the note.");
       },
     },
     undefined,
-    { preparationSheet: true },
+    { portfolio: true },
   );
   try {
     const execute = f.assistant.tools.execute.bind(f.assistant.tools);
     let dispatches = 0;
     f.assistant.tools.execute = async (user, run, input) => {
-      if ((input as { operation?: string }).operation !== "sheet_sync")
+      const operation = (input as { operation?: string }).operation;
+      if (operation === "portfolio_connect") return { result: { sent: true } };
+      if (operation !== "portfolio_disconnect")
         return execute(user, run, input);
       dispatches++;
       throw new Error("socket hang up");
     };
     assert.equal(
-      await f.assistant.respond("owner", "Sync the sheet and note it"),
-      "The Sheet sync needs inspection; I saved the note.",
+      await f.assistant.respond("owner", "Disconnect IBKR and note it"),
+      "The disconnect needs inspection; I saved the note.",
     );
     assert.equal(dispatches, 1);
     assert.equal(seen[0].error.code, "TOOL_FAILED");
@@ -533,10 +537,44 @@ test("an unclassified failure of a write to another service is uncertain, reache
     assert.deepEqual(
       calls.map((c) => [c.operation, c.state, c.result?.error?.code ?? null]),
       [
-        ["sheet_sync", "uncertain", "TOOL_FAILED"],
-        ["sheet_sync", "failed", "WRITE_BLOCKED"],
+        ["portfolio_disconnect", "uncertain", "TOOL_FAILED"],
+        ["portfolio_disconnect", "failed", "WRITE_BLOCKED"],
         ["memory_set", "success", null],
+        ["portfolio_connect", "success", null],
       ],
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a failed Sheet sync is only a failure: repeating it rewrites the same Sheet, so it can be tried again", async () => {
+  let n = 0,
+    dispatches = 0;
+  const f = await fixture(
+    {
+      generate: async () =>
+        ++n <= 2 ? call("sheet_sync", {}) : text("The Sheet is synced."),
+    },
+    undefined,
+    { preparationSheet: true },
+  );
+  try {
+    f.assistant.tools.execute = async () => {
+      if (++dispatches === 1) throw new Error("socket hang up");
+      return { result: { synced: 3 } };
+    };
+    assert.equal(
+      await f.assistant.respond("owner", "Sync the sheet"),
+      "The Sheet is synced.",
+    );
+    assert.equal(dispatches, 2);
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT state FROM runtime_calls ORDER BY started_at,id",
+        )
+      ).rows.map((r) => r.state),
+      ["failed", "success"],
     );
   } finally {
     await f.pg.close();
@@ -584,7 +622,7 @@ test("a restart leaves an interrupted write to Chief's own tables inspectable, a
     );
     for (const [call_id, operation, write] of [
       ["a", "memory_set", true],
-      ["b", "sheet_sync", true],
+      ["b", "portfolio_disconnect", true],
       ["c", "memory_list", false],
     ] as const)
       await f.db.query(
@@ -600,7 +638,7 @@ test("a restart leaves an interrupted write to Chief's own tables inspectable, a
       ).rows.map((r) => [r.operation, r.state]),
       [
         ["memory_set", "interrupted"],
-        ["sheet_sync", "uncertain"],
+        ["portfolio_disconnect", "uncertain"],
         ["memory_list", "interrupted"],
       ],
     );
@@ -1286,7 +1324,7 @@ test("an operation refused for its earlier uncertain call stays refused in the t
     {
       generate: async () => {
         n++;
-        if (n === 1) return call("sheet_sync", {});
+        if (n === 1) return call("portfolio_disconnect", {});
         if (n === 2) return call("memory_list", {});
         if (n === 3) {
           // The earlier write is now settled, so only the turn guard can refuse the next one.
@@ -1294,14 +1332,14 @@ test("an operation refused for its earlier uncertain call stays refused in the t
             "UPDATE runtime_calls SET state='failed' WHERE id=$1",
             [uncertain],
           );
-          return call("sheet_sync", {});
+          return call("portfolio_disconnect", {});
         }
         if (n === 4) return call("memory_set", { key: "b", value: "2" });
         return text("A write is waiting on inspection.");
       },
     },
     undefined,
-    { preparationSheet: true },
+    { portfolio: true },
   );
   try {
     await f.db.query(
@@ -1315,11 +1353,11 @@ test("an operation refused for its earlier uncertain call stays refused in the t
     );
     await f.db.query(
       `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result)
-       VALUES($1,$2,'c','sheet_sync','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
+       VALUES($1,$2,'c','portfolio_disconnect','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
       [uncertain, run],
     );
     assert.equal(
-      await f.assistant.respond("owner", "Sync the sheet and remember b"),
+      await f.assistant.respond("owner", "Disconnect IBKR and remember b"),
       "A write is waiting on inspection.",
     );
     const calls = (
@@ -1331,9 +1369,9 @@ test("an operation refused for its earlier uncertain call stays refused in the t
     assert.deepEqual(
       calls.map((c) => [c.operation, c.state, c.result?.error?.code ?? null]),
       [
-        ["sheet_sync", "failed", "WRITE_BLOCKED"],
+        ["portfolio_disconnect", "failed", "WRITE_BLOCKED"],
         ["memory_list", "success", null],
-        ["sheet_sync", "failed", "WRITE_BLOCKED"],
+        ["portfolio_disconnect", "failed", "WRITE_BLOCKED"],
         ["memory_set", "success", null],
       ],
     );

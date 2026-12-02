@@ -817,14 +817,15 @@ test("a delegated agent's refused write stops a second delegation to that agent 
     dailyCalls = 0,
     jobsCalls = 0;
   const behaviour = async (input: Parameters<ModelAdapter["generate"]>[0]) => {
-    if (system(input).includes("You are the daily-organisation agent")) {
+    if (system(input).includes("You are the portfolio agent")) {
       dailyCalls++;
-      if (dailyCalls === 1) return call("daily_sync", {});
+      if (dailyCalls === 1) return call("portfolio_disconnect", {});
       if (dailyCalls === 2) {
         assert.equal(lastTool(input).error.code, "WRITE_BLOCKED");
         return call("agent_report", {
           status: "blocked",
-          summary: "The sync was refused: an earlier sync needs inspection.",
+          summary:
+            "The disconnect was refused: an earlier one needs inspection.",
           findings: [],
           refs: [],
         });
@@ -842,12 +843,15 @@ test("a delegated agent's refused write stops a second delegation to that agent 
     }
     coordinatorCalls++;
     if (coordinatorCalls === 1)
-      return call("agent_run", { type: "daily", objective: "Sync the Sheet" });
+      return call("agent_run", {
+        type: "portfolio",
+        objective: "Disconnect IBKR",
+      });
     if (coordinatorCalls === 2) {
       assert.equal(lastTool(input).result.writesBlocked, true);
       return call("agent_run", {
-        type: "daily",
-        objective: "Try syncing the Sheet again",
+        type: "portfolio",
+        objective: "Try disconnecting IBKR again",
       });
     }
     if (coordinatorCalls === 3) {
@@ -856,14 +860,14 @@ test("a delegated agent's refused write stops a second delegation to that agent 
     }
     if (coordinatorCalls === 4)
       assert.equal(lastTool(input).result.status, "complete");
-    return text("The Sheet sync is waiting on inspection; no roles are saved.");
+    return text("The disconnect is waiting on inspection; no roles are saved.");
   };
   const main: ModelAdapter = { model: "main/model", generate: behaviour };
   const assistant = new Assistant(
     db,
     new CustomAgent(main, {}, (id) => ({ model: id, generate: behaviour })),
     new JobTools(db, { call: async () => ({}) }),
-    { web: true, dailySheet: true },
+    { web: true, portfolio: true },
   );
   try {
     const earlier = randomUUID();
@@ -873,18 +877,18 @@ test("a delegated agent's refused write stops a second delegation to that agent 
     );
     await db.query(
       `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result)
-       VALUES($1,$2,'c','daily_sync','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
+       VALUES($1,$2,'c','portfolio_disconnect','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
       [randomUUID(), earlier],
     );
     const response = await assistant.respondDetailed(
       "owner",
-      "sync my sheet and list my roles",
+      "disconnect ibkr and list my roles",
     );
     assert.match(response.reply, /waiting on inspection/);
     assert.equal(dailyCalls, 2);
     assert.equal(jobsCalls, 1);
     assert.equal(coordinatorCalls, 4);
-    // The daily agent ran once and the jobs agent once; the refused second daily run never started.
+    // The portfolio agent ran once and the jobs agent once; the refused second portfolio run never started.
     assert.equal(
       (
         await db.query(

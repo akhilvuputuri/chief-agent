@@ -55,7 +55,9 @@ export function registerSecretValues(
 
 /** The text with every recorded secret value replaced. */
 export function redactSecretValues(text: string) {
-  for (const value of values)
+  // Longest first: a short secret that occurs inside a longer one must not break the
+  // longer one up before it is matched.
+  for (const value of [...values].sort((a, b) => b.length - a.length))
     if (text.includes(value)) text = text.split(value).join(REDACTED);
   return text;
 }
