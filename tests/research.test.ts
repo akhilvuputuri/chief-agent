@@ -314,18 +314,25 @@ test("child model calls consume the parent's allocation and incomplete results a
           : call("agent_run", brief);
       },
     },
-    2,
+    // Four model calls: the parent's first, one lent to the helper (the remainder less a
+    // reply reserve of two, journal 212), and two more of the parent's own.
+    4,
   );
   try {
     await f.assistant.respond("owner", "Research it");
-    assert.equal(count, 2);
-    const result = (
+    assert.equal(count, 4);
+    const runs = (
       await f.db.query(
-        "SELECT result FROM runtime_calls WHERE operation='agent_run'",
+        "SELECT result FROM runtime_calls WHERE operation='agent_run' ORDER BY started_at,id",
       )
-    ).rows[0].result;
+    ).rows.map((r) => r.result);
+    // The helper ran once, on its one lent call, and its incomplete result was kept.
+    const result = runs[0];
     assert.equal(result.status, "incomplete");
     assert.equal(result.stopReason, "budget_exhausted");
+    // With only the reserve left, the parent's later delegations start no helper.
+    for (const later of runs.slice(1))
+      assert.match(later.error.message, /reserved for the coordinator's reply/);
     assert.equal(
       (
         await f.db.query(
@@ -424,55 +431,61 @@ test("public research accepts typographic and elided quotes as the source's word
   let c = 0,
     source = "",
     result: any;
-  const f = await fixture({
-    generate: async (input) => {
-      if (!child(input)) {
-        if (input.messages.some((m) => m.role === "tool")) {
-          result = observation(input).result;
-          return text("Relayed.");
+  const f = await fixture(
+    {
+      generate: async (input) => {
+        if (!child(input)) {
+          if (input.messages.some((m) => m.role === "tool")) {
+            result = observation(input).result;
+            return text("Relayed.");
+          }
+          return call("agent_run", brief);
         }
-        return call("agent_run", brief);
-      }
-      c++;
-      if (c === 1) return call("web_read", { url: assignment.urls[0] });
-      if (c === 2) {
-        source = observation(input).result.sourceId;
-        return call("research_report", {
-          targets: [
-            {
-              targetId: assignment.urls[0],
-              status: "complete",
-              summary: "Linux and Windows are supported.",
-              evidence: [
-                {
-                  sourceId: source,
-                  quote: "Supports   Linux … Detailed source text",
-                },
-                { sourceId: source, quote: "Supports Windows" },
-              ],
-            },
-          ],
-        });
-      }
-      if (c === 3) {
-        const error = observation(input).error;
-        assert.equal(error.code, "VALIDATION_FAILED");
-        assert.equal(error.retryable, true);
-        assert.match(
-          error.message,
-          /evidence 2: .*"Supports Windows" is not in source/,
-        );
-        assert.doesNotMatch(error.message, /evidence 1:/);
-      }
-      if (c === 8)
-        assert.deepEqual(
-          input.tools.map((t) => t.name),
-          ["research_report"],
-        );
-      // The specialist keeps searching instead of fixing its report.
-      return call("web_search", { query: "platforms " + c });
+        c++;
+        if (c === 1) return call("web_read", { url: assignment.urls[0] });
+        if (c === 2) {
+          source = observation(input).result.sourceId;
+          return call("research_report", {
+            targets: [
+              {
+                targetId: assignment.urls[0],
+                status: "complete",
+                summary: "Linux and Windows are supported.",
+                evidence: [
+                  {
+                    sourceId: source,
+                    quote: "Supports   Linux … Detailed source text",
+                  },
+                  { sourceId: source, quote: "Supports Windows" },
+                ],
+              },
+            ],
+          });
+        }
+        if (c === 3) {
+          const error = observation(input).error;
+          assert.equal(error.code, "VALIDATION_FAILED");
+          assert.equal(error.retryable, true);
+          assert.match(
+            error.message,
+            /evidence 2: .*"Supports Windows" is not in source/,
+          );
+          assert.doesNotMatch(error.message, /evidence 1:/);
+        }
+        if (c === 8)
+          assert.deepEqual(
+            input.tools.map((t) => t.name),
+            ["research_report"],
+          );
+        // The specialist keeps searching instead of fixing its report.
+        return call("web_search", { query: "platforms " + c });
+      },
+      // The helper works within the parent's remainder less a reply reserve of two model
+      // calls (journal 212): eleven for the parent leaves the helper eight after the
+      // parent's own first call.
     },
-  });
+    11,
+  );
   try {
     await f.assistant.respond("owner", "Research it");
     assert.equal(c, 8);

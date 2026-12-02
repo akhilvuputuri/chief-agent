@@ -11,6 +11,7 @@ import {
   type AlignmentTarget,
 } from "./alignment-schema.js";
 import { runResearchSpecialist, checkResearchQuote } from "./research.js";
+import { lendable } from "./execution.js";
 import { SkillTools } from "./skills.js";
 import { jsonSchema } from "./runtime.js";
 const fail = (message: string): never => {
@@ -220,8 +221,10 @@ export async function runAlignment(
   const found = await reports(req, scope.scopeId);
   const batch = scope.targets.filter((t) => !found.has(t.id)).slice(0, 2);
   if (!batch.length) return summary(req, scope);
-  const left = await e.remaining();
-  if (left.models <= 1 || left.tools <= 1 || left.ms <= 2000)
+  // The alignment helper works within what its parent has left, less the reply reserve;
+  // its own limits (300 s, 12 model calls, 30 tool calls) are no longer applied (journal 212).
+  const lent = lendable(await e.remaining());
+  if (!lent)
     return {
       ...(await summary(req, scope)),
       pause:
@@ -272,11 +275,7 @@ export async function runAlignment(
       role: "job_alignment",
       reportName: "job_alignment_report",
       reportSchema: alignmentReport,
-      limits: {
-        ms: Math.min(300000, left.ms - 2000),
-        models: Math.min(12, left.models - 1),
-        tools: Math.min(30, left.tools - 1),
-      },
+      limits: lent,
       metadata: {
         version: 1,
         scopeId: scope.scopeId,

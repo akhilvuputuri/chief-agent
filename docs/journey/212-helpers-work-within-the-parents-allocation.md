@@ -35,7 +35,7 @@ Each is a limit added without an incident behind it, or a delegation rule that p
 
 ## Implementation and review
 
-- **Helpers** (`src/agents.ts`): a helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls. The limits in the plugin manifests are no longer applied; they stay in the files because the manifest schema requires them. The last-call notice and the report rules are unchanged.
+- **Helpers** (`lendable` in `src/execution.ts`, used by `src/agents.ts`, `src/research.ts`, `src/media.ts` and `src/alignment.ts`): every helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls. The limits in the plugin manifests, and the fixed figures the media and job-alignment helpers carried, are no longer applied; the manifest fields stay because the schema requires them. The last-call notice and the report rules are unchanged.
 - **Web tools** (`plugins/registry.json`, `src/context.ts`): `web_search` and `web_read` are no longer delegated, so the coordinator has them. One instruction line says to use them for a quick lookup and to delegate when a question needs many sources or can run beside other work. The web and research agents are unchanged.
 - **Long pages** (`src/providers.ts`, `src/tools.ts`): the provider hands back the whole page; `web_read` stores it as the source and returns the first 24,000 characters with `totalCharacters`, `nextOffset` and a line saying to continue with `source_read`.
 - **Calendar** (`src/calendar.ts`): any range with an end after its start; the refusal is a validation error; every read follows up to five pages of 100 events and says so when more exist.
@@ -43,7 +43,13 @@ Each is a limit added without an incident behind it, or a delegation rule that p
 
 Tests: `tests/agents.test.ts` (a helper completes ten reads and a report within a roomy parent; a parent with only its reply reserve left does not start one; the existing last-call, partial and incomplete cases run with a parent sized to give the helper its old allocation), `tests/core.test.ts` (a long page read to its end through `source_read`), `tests/calendar-approval.test.ts`, `tests/telegram.test.ts`.
 
-Review: pending.
+Review (2 December, Claude Opus 5.5, head `023f3a69`): approved, with one should-fix and nits.
+
+- **Should-fix, taken:** the first version changed only the `findings/v1` helpers, while its notes said no manifest limit applied any more. The research helper (`src/research.ts`) and the media helper still used theirs, so the research helper, which the new instruction line points to for many-source questions, could still run out. The rule now lives in one function and all four helper paths use it, job alignment included.
+- **Noted, not changed:** when a helper runs to the very end of a long allocation, the parent has at most 30 seconds for its reply; up to five pages of calendar events (500) can now enter one tool result; Telegram caps a text message at 4,096 characters, so the 20,000-character reply is reached mainly by voice transcripts and forwarded bundles.
+- **Not taken:** the reviewer read journal 209's status line and index row as rewrites; the journal template asks for that update when evidence closes an entry.
+
+The corrected head was reviewed again; see the release closure.
 
 ## Verification and outcome
 
@@ -54,4 +60,4 @@ Review: pending.
 ## Follow-up and next iteration
 
 - Host hygiene (plan item 0.11), then the shell.
-- The media and job-alignment helpers have their own allocation code (`src/media.ts`, `src/alignment.ts`) and are not changed here.
+- Watch what helpers do with the larger allocation in the next weekly review (`budget_exhausted` by agent type, and model calls per helper run).

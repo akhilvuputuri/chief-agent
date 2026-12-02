@@ -17,6 +17,30 @@ export type StopReason =
   | "failed";
 export type Budget = { ms: number; models: number; tools: number };
 export const defaultBudget: Budget = { ms: 900000, models: 40, tools: 100 };
+/**
+ * What a parent keeps back from a helper so that it can still read the helper's result and
+ * answer: two model calls, two tool calls and half a minute.
+ */
+export const REPLY_RESERVE: Budget = { ms: 30000, models: 2, tools: 2 };
+/**
+ * What a parent with this much left lends a helper: all of it less the reply reserve, or
+ * undefined when no more than the reserve is left. Every helper path uses this (agents,
+ * research, media, job alignment). The per-agent limits each used to carry had no recorded
+ * reason, and helpers ran out of them in every weekly review (journal 212).
+ */
+export function lendable(left: Budget): Budget | undefined {
+  if (
+    left.ms <= REPLY_RESERVE.ms ||
+    left.models <= REPLY_RESERVE.models ||
+    left.tools <= REPLY_RESERVE.tools
+  )
+    return undefined;
+  return {
+    ms: left.ms - REPLY_RESERVE.ms,
+    models: left.models - REPLY_RESERVE.models,
+    tools: left.tools - REPLY_RESERVE.tools,
+  };
+}
 export class Stop extends Error {
   constructor(readonly reason: StopReason) {
     super(reason);
