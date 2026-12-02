@@ -59,7 +59,10 @@ test("routines validate ownership, foreground authority and schedule changes", a
       }),
       [],
     );
-    await assert.rejects(() => f.create("every 5m"), /hourly/);
+    // No hourly minimum since journal 214; one minute is the finest step.
+    assert.equal((await f.create("every 5m")).parsed.minutes, 5);
+    assert.equal((await f.create("*/5 * * * *")).parsed.kind, "cron");
+    await assert.rejects(() => f.create("every 0.5m"), /one minute/);
     await f.db.query("UPDATE work_turns SET background=true WHERE run_id=$1", [
       f.run,
     ]);
@@ -430,6 +433,469 @@ test("revoked owners cannot starve the bounded scheduler scan", async () => {
       ).rows.length,
       20,
     );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+/** A routine made due now, with its occurrence and queued task. */
+async function launched(f: Awaited<ReturnType<typeof fixture>>, name?: string) {
+  const r = await f.create("every 5m");
+  if (name)
+    await f.db.query("UPDATE agent_routines SET name=$2 WHERE id=$1", [
+      r.id,
+      name,
+    ]);
+  await f.db.query(
+    "UPDATE agent_routines SET next_run=now()-interval '1 second' WHERE id=$1",
+    [r.id],
+  );
+  await new RoutineScheduler(f.db, () => true).tick();
+  const task = (
+    await f.db.query(
+      "SELECT t.* FROM work_tasks t JOIN routine_occurrences o ON o.task_id=t.id WHERE o.routine_id=$1 ORDER BY t.created_at DESC LIMIT 1",
+      [r.id],
+    )
+  ).rows[0];
+  return { routine: r, task };
+}
+
+test("a run that failed is superseded by the next occurrence; one waiting for the owner still holds the routine", async () => {
+  // Before journal 214 any occurrence whose task was not done or cancelled counted as an
+  // overlap, so one failed run stopped a routine until someone cancelled that task.
+  const f = await fixture();
+  try {
+    const { routine } = await launched(f);
+    const later = (ms: number) =>
+      new RoutineScheduler(
+        f.db,
+        () => true,
+        () => new Date(Date.now() + ms),
+      ).tick();
+    // Still waiting to start: the next slot is an overlap.
+    await later(5 * 60000);
+    const dispositions = async () =>
+      (
+        await f.db.query(
+          "SELECT disposition FROM routine_occurrences WHERE routine_id=$1 ORDER BY scheduled_at",
+          [routine.id],
+        )
+      ).rows.map((row) => row.disposition);
+    assert.deepEqual(await dispositions(), ["launched", "overlap"]);
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='failed'",
+    );
+    await later(10 * 60000);
+    assert.deepEqual(await dispositions(), ["launched", "overlap", "launched"]);
+    const statuses = async () =>
+      (
+        await f.db.query("SELECT status FROM work_tasks ORDER BY created_at,id")
+      ).rows
+        .map((row) => row.status)
+        .sort();
+    // The failed run is cancelled as its successor launches, so stale paused tasks do not
+    // pile up (a bare /continue would become ambiguous).
+    assert.deepEqual(await statuses(), ["cancelled", "queued"]);
+    // A run waiting for the owner still makes the next slot an overlap, and is left alone.
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='awaiting_approval' WHERE status='queued'",
+    );
+    await later(15 * 60000);
+    assert.deepEqual(await dispositions(), [
+      "launched",
+      "overlap",
+      "launched",
+      "overlap",
+    ]);
+    assert.deepEqual(await statuses(), ["cancelled", "paused"]);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a run with nothing to report finishes its task and sends nothing", async () => {
+  const f = await fixture();
+  try {
+    const { routine } = await launched(f);
+    let sends = 0;
+    const delivery = new RoutineDelivery(
+      f.db,
+      async () => {
+        sends++;
+      },
+      async () => {
+        throw new Error("a silent run must not be routed");
+      },
+    );
+    const worker = new WorkWorker(
+      f.db,
+      async (user, id) => {
+        const run = randomUUID();
+        await f.db.query(
+          "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,$2,$3,'stopped','answer')",
+          [run, user, id],
+        );
+        return {
+          reply: "Checked the feed; no change.",
+          runId: run,
+          silent: true,
+        };
+      },
+      async () => {
+        throw Error("Must use durable delivery");
+      },
+      (user, id, p) => delivery.capture(user, id, p),
+    );
+    await worker.tick();
+    await delivery.tick();
+    assert.equal(sends, 0);
+    assert.equal(
+      (await f.db.query("SELECT status FROM work_tasks")).rows[0].status,
+      "done",
+    );
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM routine_deliveries"))
+        .rows[0].n,
+      0,
+    );
+    const history = await f.tools.call("a", f.run, {
+      operation: "routine_history",
+      id: routine.id,
+    });
+    assert.equal(history[0].task_status, "done");
+    assert.equal(history[0].deliveries, null);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("silent applies only to a routine's run: other background work still reports", async () => {
+  const f = await fixture();
+  try {
+    const task = randomUUID();
+    await f.db.query(
+      "INSERT INTO work_tasks(id,user_id,objective,request,status) VALUES($1,'a','Research','Look into it','queued')",
+      [task],
+    );
+    const delivery = new RoutineDelivery(f.db, async () => {});
+    const worker = new WorkWorker(
+      f.db,
+      async (user, id) => {
+        const run = randomUUID();
+        await f.db.query(
+          "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,$2,$3,'stopped','answer')",
+          [run, user, id],
+        );
+        return { reply: "Here is what I found.", runId: run, silent: true };
+      },
+      async () => {
+        throw Error("Must use durable delivery");
+      },
+      (user, id, p) => delivery.capture(user, id, p),
+    );
+    await worker.tick();
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM work_deliveries")).rows[0]
+        .n,
+      1,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a scheduled run may change its own routine and no other", async () => {
+  const f = await fixture();
+  try {
+    const { routine, task } = await launched(f);
+    const other = await f.create("every 2h");
+    const run = randomUUID();
+    await f.db.query(
+      "INSERT INTO work_turns(run_id,user_id,request,task_id,revision,background) VALUES($1,'a','Scheduled',$2,1,true)",
+      [run, task.id],
+    );
+    await assert.rejects(
+      () =>
+        f.tools.call("a", run, {
+          operation: "routine_update",
+          id: other.id,
+          status: "cancelled",
+        }),
+      /only its own routine/,
+    );
+    await assert.rejects(
+      () =>
+        f.tools.call("a", run, {
+          operation: "routine_create",
+          name: "Another",
+          instruction: "again",
+          schedule: "every 1h",
+          missedPolicy: "latest",
+        }),
+      /foreground/,
+    );
+    const slower = await f.tools.call("a", run, {
+      operation: "routine_update",
+      id: routine.id,
+      schedule: "every 1h",
+    });
+    assert.equal(slower.parsed.minutes, 60);
+    const stopped = await f.tools.call("a", run, {
+      operation: "routine_update",
+      id: routine.id,
+      status: "cancelled",
+    });
+    assert.equal(stopped.status, "cancelled");
+    assert.equal(
+      (
+        await f.db.query("SELECT status FROM agent_routines WHERE id=$1", [
+          other.id,
+        ])
+      ).rows[0].status,
+      "scheduled",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("background turns run together up to the worker's limit", async () => {
+  const f = await fixture();
+  try {
+    for (const name of ["One", "Two", "Three"]) await launched(f, name);
+    const running = new Set<string>();
+    let most = 0;
+    const order: string[] = [];
+    const resume = async (_user: string, id: string) => {
+      running.add(id);
+      most = Math.max(most, running.size);
+      order.push(id);
+      await new Promise((done) => setTimeout(done, 50));
+      running.delete(id);
+      return "done";
+    };
+    await new WorkWorker(
+      f.db,
+      resume,
+      async () => {},
+      undefined,
+      false,
+      2,
+    ).tick();
+    assert.equal(most, 2);
+    assert.equal(order.length, 2);
+    // One at a time when the limit is one: the third task waits for the next tick.
+    most = 0;
+    await new WorkWorker(
+      f.db,
+      resume,
+      async () => {},
+      undefined,
+      false,
+      1,
+    ).tick();
+    assert.equal(most, 1);
+    assert.equal(order.length, 3);
+    assert.equal(new Set(order).size, 3);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("real Assistant: a routine's run is told it may stay silent, stops its own routine, and sends nothing", async () => {
+  const { Assistant } = await import("../src/agent.js");
+  const { JobTools } = await import("../src/tools.js");
+  const f = await fixture();
+  try {
+    const { routine, task } = await launched(f);
+    let live: any;
+    const assistant = new Assistant(
+      f.db,
+      {
+        run: async (req) => {
+          const ctx = JSON.parse(req.runtime!.context);
+          if (ctx.conversation.lane === "job") {
+            assert.match(ctx.conversation.delivery, /silent true/);
+            assert.ok(ctx.conversation.delivery.includes(routine.id));
+            const { result: stopped }: any = await req.execute!({
+              operation: "routine_update",
+              id: routine.id,
+              status: "cancelled",
+            });
+            assert.equal(stopped.status, "cancelled");
+          } else live = ctx.conversation.delivery;
+          return {
+            reply: "Checked; nothing new.",
+            history: req.history,
+            stopReason: "answer",
+            silent: true,
+          };
+        },
+      },
+      new JobTools(f.db, { call: async () => ({}) }),
+      { web: false },
+    );
+    let sends = 0;
+    const delivery = new RoutineDelivery(f.db, async () => {
+      sends++;
+    });
+    const worker = new WorkWorker(
+      f.db,
+      (u, id) => assistant.resumeDetailed(u, id),
+      async () => {},
+      (u, id, p) => delivery.capture(u, id, p),
+    );
+    await worker.tick();
+    await delivery.tick();
+    assert.equal(sends, 0);
+    assert.equal(
+      (await f.db.query("SELECT status FROM work_tasks WHERE id=$1", [task.id]))
+        .rows[0].status,
+      "done",
+    );
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM routine_deliveries"))
+        .rows[0].n,
+      0,
+    );
+    // In a conversation the same flag changes nothing: the owner asked and gets the reply.
+    const answer = await assistant.turn("a", "anything new?");
+    assert.equal(answer.reply, "Checked; nothing new.");
+    assert.equal(answer.silent, undefined);
+    assert.doesNotMatch(live, /silent/);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a routine that keeps failing tells the owner once, and again after it has worked", async () => {
+  const f = await fixture();
+  try {
+    const { routine, task } = await launched(f);
+    const sent: string[] = [];
+    const delivery = new RoutineDelivery(f.db, async (_user, payload) => {
+      sent.push(payload.reply);
+    });
+    type Outcome = "failed" | "budget_exhausted" | "answer";
+    let outcome: Outcome = "failed";
+    const replies: Record<Outcome, string> = {
+      failed: "This request stopped after an error.",
+      budget_exhausted: "The execution budget is used up.",
+      answer: "All good.",
+    };
+    const worker = new WorkWorker(
+      f.db,
+      async (user, id) => {
+        const run = randomUUID();
+        await f.db.query(
+          "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,$2,$3,'stopped',$4)",
+          [run, user, id, outcome],
+        );
+        if (outcome !== "answer")
+          await f.db.query(
+            "UPDATE work_tasks SET status='paused',pause_reason=$2 WHERE id=$1",
+            [id, outcome],
+          );
+        return { reply: replies[outcome], runId: run, reason: outcome };
+      },
+      async () => {
+        throw Error("Must use durable delivery");
+      },
+      (user, id, p) => delivery.capture(user, id, p),
+    );
+    let minutes = 0;
+    const slot = async (next: Outcome) => {
+      outcome = next;
+      minutes += 5;
+      await new RoutineScheduler(
+        f.db,
+        () => true,
+        () => new Date(Date.now() + minutes * 60000),
+      ).tick();
+      await worker.tick();
+      await delivery.tick();
+    };
+    // The first run is cut off by a restart: it ends as failed and the owner is told nothing
+    // (found in review: judging by how the previous run ended would hide every later failure).
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,'a',$2,'stopped','failed')",
+      [randomUUID(), task.id],
+    );
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='restart' WHERE id=$1",
+      [task.id],
+    );
+    await slot("failed");
+    assert.deepEqual(sent, [replies.failed]);
+    // The same failure again is not repeated.
+    await slot("failed");
+    await slot("failed");
+    assert.deepEqual(sent, [replies.failed]);
+    // A different reason is new information.
+    await slot("budget_exhausted");
+    assert.deepEqual(sent, [replies.failed, replies.budget_exhausted]);
+    // After a run has replied, the next failure is told again.
+    await slot("answer");
+    await slot("failed");
+    await slot("failed");
+    assert.deepEqual(sent, [
+      replies.failed,
+      replies.budget_exhausted,
+      replies.answer,
+      replies.failed,
+    ]);
+    assert.equal(
+      (
+        await f.db.query(
+          "SELECT count(*)::int n FROM routine_occurrences WHERE routine_id=$1 AND disposition='launched'",
+          [routine.id],
+        )
+      ).rows[0].n,
+      8,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a claim that fails does not leave a started pass unawaited", async () => {
+  // Found in review: tick rethrew a claim error without waiting for the passes it had already
+  // started, so a pass that then rejected was an unhandled rejection, which ends the gateway.
+  const f = await fixture();
+  try {
+    await launched(f, "One");
+    await launched(f, "Two");
+    let claims = 0;
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let finished = false;
+    const db = {
+      query: async (sql: string, values?: unknown[]) => {
+        if (sql.startsWith("UPDATE work_tasks SET status='running'")) {
+          claims++;
+          if (claims === 2) {
+            // Let the first pass end only after this claim has failed.
+            setTimeout(release, 20);
+            throw new Error("connection lost");
+          }
+        }
+        return f.db.query(sql, values);
+      },
+    } as Database;
+    const worker = new WorkWorker(
+      db,
+      async () => {
+        await held;
+        finished = true;
+        return "done";
+      },
+      async () => {},
+    );
+    await assert.rejects(() => worker.tick(), /connection lost/);
+    assert.equal(finished, true);
+    // The worker is not left counting a pass that has ended.
+    await worker.tick();
+    assert.equal(claims, 4);
   } finally {
     await f.pg.close();
   }

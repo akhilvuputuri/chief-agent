@@ -7,6 +7,8 @@
 
 > **Update, 2 December 2026:** the first change is live in `495a2cc2` (PR 537). The conversation history allowance ([journal 211](docs/journey/211-older-conversation-reaches-the-model.md), PR 538) is merged as `0925c1e6`. Helper allocations, direct web tools, the calendar range and the long-message reply ([journal 212](docs/journey/212-helpers-work-within-the-parents-allocation.md)) are tested, not yet released. Host hygiene and the shell are not started.
 
+> **Update, 3 December 2026:** Phase 0 is live apart from host hygiene (item 0.11), which waits for the owner: journal 212 in `2927a00b` (PR 539). The shell ([journal 213](docs/journey/213-chief-gets-a-shell.md), [design](docs/shell.md)) is live in `baa8f5e2` (PR 540); the model has not used it in production yet. Quiet, frequent scheduled runs ([journal 214](docs/journey/214-quiet-frequent-scheduled-runs.md)) are tested, not yet released. After that the plan needs one operator rollout for a database and a Compose change (scheduled commands with no model turn, a persistent home).
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -316,7 +316,7 @@ export class CustomAgent implements Agent {
         });
       return true;
     };
-    let answer: Answer | undefined;
+    let answer: (Answer & { silent?: boolean }) | undefined;
     let reply = "",
       reason: StopReason = "answer";
     const prepareReply = async (indices: number[]) => {

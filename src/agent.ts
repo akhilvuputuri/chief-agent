@@ -583,6 +583,12 @@ export class Assistant {
         );
       if (background && !current)
         throw new Error("An exact background task is required");
+      // Set when this run is an occurrence of a scheduled routine: such a run may finish
+      // with nothing to report, and may change its own routine (journal 214). The scheduler
+      // records the routine on the task it creates.
+      const routine: string | undefined = background
+        ? current?.delivery_context?.routineId
+        : undefined;
       await this.db.query(
         "INSERT INTO work_turns(run_id,user_id,request,task_id,revision,background) VALUES($1,$2,$3,$4,$5,$6)",
         [
@@ -965,9 +971,11 @@ export class Assistant {
           recentFeeds: await recentFeedIndex(this.db, user),
           replyTarget: conversation.replyTarget,
           interruptedJob: conversation.interruptedJob,
-          delivery: background
-            ? "This is a separate background job. Your reply arrives amid the rolling chat; identify which job the update concerns in natural language."
-            : "Answer the current user message; saved jobs are independent and must be explicitly selected.",
+          delivery: routine
+            ? `This is a run of scheduled routine ${routine}. Your reply is sent to the owner amid the rolling chat, so say which routine it concerns. If this run found nothing the owner needs to hear, call finish_turn with silent true and a one-line reply of what you checked: nothing is sent. When the routine has done its job, or should run at a different pace, change or cancel it with routine_update: a run may change its own routine.`
+            : background
+              ? "This is a separate background job. Your reply arrives amid the rolling chat; identify which job the update concerns in natural language."
+              : "Answer the current user message; saved jobs are independent and must be explicitly selected.",
         },
         calendarApprovals: (
           await this.db.query(
@@ -1519,6 +1527,14 @@ export class Assistant {
         reason: approvals.length
           ? "awaiting_approval"
           : (output.stopReason ?? "answer"),
+        // Nothing to report: only a routine's run that ended with an answer and has no
+        // approval waiting for the owner.
+        ...(routine &&
+        output.silent === true &&
+        !approvals.length &&
+        (output.stopReason ?? "answer") === "answer"
+          ? { silent: true }
+          : {}),
         ...(!background
           ? {
               inputRevision: active.revision,

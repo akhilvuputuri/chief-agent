@@ -370,8 +370,10 @@ test("TypeScript scheduler preserves parsed formats and Singapore recurrence", a
     { kind: "once", run_at: "2026-09-07T01:00:00Z", display: "old" },
   ])
     assert.deepEqual((await p.next("", parsed)).parsed, parsed);
-  await assert.rejects(() => p.next("every 30m"));
-  await assert.rejects(() => p.next("*/10 * * * *"));
+  // No hourly minimum since journal 214; one minute is the finest step.
+  assert.equal((await p.next("every 30m")).next, "2026-09-06T00:30:00.000Z");
+  assert.equal((await p.next("*/10 * * * *")).next, "2026-09-06T00:10:00.000Z");
+  await assert.rejects(() => p.next("every 0.5m"), /one minute/);
   assert.equal(
     (await p.next("", { kind: "once", run_at: "2026-09-05T01:00:00Z" })).next,
     null,

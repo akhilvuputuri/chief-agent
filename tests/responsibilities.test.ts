@@ -531,7 +531,7 @@ test("a watch schedule the parser rejects is a validation failure that saves not
   try {
     const { toolError, ToolValidationError } =
       await import("../src/tool-errors.js");
-    for (const schedule of ["every 15m", "*/10 * * * *", "daily at 25:00"]) {
+    for (const schedule of ["every 0.5m", "0 * * *", "daily at 25:00"]) {
       const error = await f.service
         .call("a", f.run, {
           operation: "responsibility_create",
@@ -551,27 +551,26 @@ test("a watch schedule the parser rejects is a validation failure that saves not
       assert.ok(error instanceof ToolValidationError, schedule);
       assert.equal(toolError(error).code, "VALIDATION_FAILED");
     }
-    assert.match(
-      toolError(
-        await f.service
-          .call("a", f.run, {
-            operation: "responsibility_create",
-            spec: {
-              title: "Synthetic flight",
-              outcome: "Know when the flight lands",
-              publicQuery: "synthetic flight status",
-              schedule: "every 15m",
-              notifyWhen: "Landed or diverted",
-              end: "until_cancelled",
-            },
-          })
-          .catch((e: unknown) => e),
-      ).message,
-      /at least hourly/,
-    );
     assert.equal(
       (await f.db.query("SELECT count(*)::int n FROM approvals")).rows[0].n,
       0,
+    );
+    // The schedule that failed on 30 November is accepted since journal 214 removed the
+    // hourly minimum: the owner gets the confirmation card.
+    await f.service.call("a", f.run, {
+      operation: "responsibility_create",
+      spec: {
+        title: "Synthetic flight",
+        outcome: "Know when the flight lands",
+        publicQuery: "synthetic flight status",
+        schedule: "every 15m",
+        notifyWhen: "Landed or diverted",
+        end: "until_cancelled",
+      },
+    });
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM approvals")).rows[0].n,
+      1,
     );
   } finally {
     await f.pg.close();

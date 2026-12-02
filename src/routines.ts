@@ -39,9 +39,21 @@ export class RoutineTools {
         [run, user],
       )
     ).rows[0];
-    if (!turn || turn.background)
+    // A routine's own run may change or cancel that routine: a check that has found what it
+    // was looking for stops itself, or slows down (journal 214). Every other change still
+    // needs the owner's request in conversation.
+    const own =
+      !!turn?.background &&
+      a.operation === "routine_update" &&
+      (
+        await this.db.query(
+          "SELECT 1 FROM work_turns w JOIN routine_occurrences o ON o.task_id=w.task_id AND o.user_id=w.user_id WHERE w.run_id=$1 AND w.user_id=$2 AND o.routine_id=$3",
+          [run, user, a.id],
+        )
+      ).rows.length > 0;
+    if (!turn || (turn.background && !own))
       throw new ToolValidationError(
-        "Only a foreground user request may change routines",
+        "Only a foreground user request may change routines; a scheduled run may change only its own routine",
       );
     let old: any;
     if (a.operation === "routine_update") {
@@ -131,6 +143,15 @@ export class RoutineTools {
   }
 }
 
+/** The reasons a run ends that count as it having worked: the model's own reply. */
+const REPLIED = ["answer", "awaiting_user", "awaiting_approval"];
+/**
+ * True for a run the host stopped and wrote the notice for: failed, out of allocation.
+ * A cancelled run is the owner's own doing and is always acknowledged.
+ */
+const stopped = (reason?: string | null) =>
+  !!reason && reason !== "cancelled" && !REPLIED.includes(reason);
+
 /** Coalesce downtime to one occurrence, retaining the interval's original phase. */
 export function dueWindow(parsed: any, first: Date, now: Date) {
   if (parsed.kind === "once") return { due: first, next: null };
@@ -184,6 +205,11 @@ export class RoutineScheduler {
       const missed =
         r.missed_policy === "skip" && now.getTime() - due.getTime() > 300000;
       const task = randomUUID();
+      // An occurrence overlaps an earlier run that is waiting to start, running, or waiting
+      // for the owner (an approval, an answer, an uncertain write). Any other paused run
+      // (failed, out of allocation, cut off by a restart) is superseded: it is cancelled as
+      // the next one launches. Before journal 214 one such run stopped every later
+      // occurrence of its routine until someone cancelled it.
       // The locked CAS, occurrence, task and schedule advancement commit together.
       const result = await this.db.query(
         `WITH selected AS (
@@ -191,16 +217,22 @@ export class RoutineScheduler {
       ), classified AS (
         SELECT s.*, CASE WHEN $6::boolean THEN 'missed' WHEN EXISTS(
           SELECT 1 FROM routine_occurrences o JOIN work_tasks t ON t.id=o.task_id
-          WHERE o.routine_id=s.id AND t.status NOT IN ('done','cancelled')) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
+          WHERE o.routine_id=s.id AND (t.status IN ('queued','running') OR (t.status='paused'
+            AND t.pause_reason IN ('awaiting_user','awaiting_approval','uncertain_write')))) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
       ), occurrence AS (
         INSERT INTO routine_occurrences(id,routine_id,user_id,revision,scheduled_at,instruction,disposition,task_id)
         SELECT $4,id,user_id,revision,$5,instruction,disposition,CASE WHEN disposition='launched' THEN $7::uuid ELSE NULL END
         FROM classified ON CONFLICT DO NOTHING RETURNING *
+      ), superseded AS (
+        UPDATE work_tasks t SET status='cancelled',lease=NULL,updated_at=now()
+        FROM routine_occurrences p, occurrence n
+        WHERE p.task_id=t.id AND p.routine_id=n.routine_id AND n.disposition='launched' AND t.status='paused'
+          AND COALESCE(t.pause_reason,'') NOT IN ('awaiting_user','awaiting_approval','uncertain_write')
       ), task AS (
-        INSERT INTO work_tasks(id,user_id,objective,request,status)
+        INSERT INTO work_tasks(id,user_id,objective,request,status,delivery_context)
         SELECT $7,o.user_id,'Scheduled: '||s.name,
           'Scheduled routine: '||s.name||E'\nOccurrence: '||$5::text||E' (Asia/Singapore display timezone).\n'||o.instruction,
-          'queued' FROM occurrence o JOIN selected s ON s.id=o.routine_id WHERE o.disposition='launched' RETURNING id
+          'queued',jsonb_build_object('routineId',s.id) FROM occurrence o JOIN selected s ON s.id=o.routine_id WHERE o.disposition='launched' RETURNING id
       ), revision AS (
         INSERT INTO work_revisions(task_id,revision,request,objective)
         SELECT $7,1,'Scheduled routine: '||s.name||E'\n'||s.instruction,'Scheduled: '||s.name FROM selected s,task
@@ -242,6 +274,53 @@ export class RoutineDelivery {
         [task, user],
       )
     ).rows[0];
+    if (o && payload.silent) {
+      // Nothing to report: the run is finished and nothing is saved for sending. The same
+      // conditions as a delivered run decide whether the task is done.
+      await this.db.query(
+        `UPDATE work_tasks SET status='done',pause_reason=NULL WHERE id=$1 AND user_id=$2
+      AND status NOT IN ('cancelled','done') AND pause_reason IS NULL AND NOT EXISTS(SELECT 1 FROM work_steps WHERE task_id=$1)
+      AND EXISTS(SELECT 1 FROM runtime_runs WHERE id=$3 AND user_id=$2 AND task_id=$1 AND stop_reason='answer')`,
+        [task, user, payload.runId ?? null],
+      );
+      opsLog("routine.silent", "info", {
+        ref: o.id,
+        runId: payload.runId ?? undefined,
+      });
+      return true;
+    }
+    if (o && stopped(payload.reason)) {
+      // A routine that keeps failing says so once; otherwise a provider outage would message
+      // the owner on every slot. The notice is left unsent only when the owner has already
+      // been sent one for the same reason and no run of the routine has replied since.
+      // "Already sent" is read from the saved deliveries, never from how a run ended: a run
+      // cut off by a restart or one that threw also ends as failed, and tells the owner
+      // nothing.
+      const earlier = (
+        await this.db.query(
+          `SELECT
+            (SELECT max(p.scheduled_at) FROM routine_occurrences p JOIN routine_deliveries d ON d.occurrence_id=p.id
+              WHERE p.routine_id=c.routine_id AND p.scheduled_at<c.scheduled_at AND d.payload->>'reason'=$2) AS told,
+            (SELECT max(p.scheduled_at) FROM routine_occurrences p JOIN runtime_runs r ON r.task_id=p.task_id
+              WHERE p.routine_id=c.routine_id AND p.scheduled_at<c.scheduled_at AND r.stop_reason=ANY($3::text[])) AS replied
+           FROM routine_occurrences c WHERE c.id=$1`,
+          [o.id, payload.reason, REPLIED],
+        )
+      ).rows[0];
+      if (
+        earlier?.told &&
+        (!earlier.replied ||
+          new Date(earlier.replied).getTime() <
+            new Date(earlier.told).getTime())
+      ) {
+        opsLog("routine.failure_repeated", "warn", {
+          ref: o.id,
+          runId: payload.runId ?? undefined,
+          state: payload.reason,
+        });
+        return true;
+      }
+    }
     payload = await this.resolve(
       user,
       await taskDelivery(this.db, user, task, payload),

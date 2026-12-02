@@ -34,3 +34,5 @@ DAILY_SPREADSHEET_ID identifies the separate workbook with numeric tab IDs 0/1/2
 ## Tests
 
 Database tests exercise owner isolation, task updates, cancellation, due delivery, recurring progression, worker recreation and ambiguous-delivery failure handling. Calendar tests enforce owner identity, bounded ranges, account verification and GET-only event access. TypeScript scheduler tests cover stored schedule formats, recurring times and the minimum hourly recurrence restriction. No new cloud VM or Google event-writing scope is required.
+
+> **Update, 3 December 2026:** recurrences are no longer limited to hourly. The shared schedule parser accepts any interval of a minute or more and any five-field cron expression ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)).

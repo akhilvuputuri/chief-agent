@@ -54,6 +54,12 @@ export const answerSchema = z
   .strict();
 export const finishSchema = answerSchema.extend({
   reason: z.enum(["answer", "awaiting_user", "awaiting_approval"]),
+  silent: z
+    .boolean()
+    .optional()
+    .describe(
+      "Only in a run of a scheduled routine: true when this run found nothing the owner needs to hear. Nothing is sent; reply is then one line saying what was checked. Ignored anywhere else.",
+    ),
 });
 export type Answer = z.infer<typeof answerSchema>;
 export type RecordRef = z.infer<typeof recordRef>;
@@ -65,6 +71,11 @@ export type Delivery = Answer & {
   sourceLabel?: string;
   runId?: string;
   notices?: string[];
+  /**
+   * Host-only: a scheduled routine's run that finished with nothing to report. Set by the
+   * host from finish_turn's silent, only for a routine's run that ended with an answer.
+   */
+  silent?: boolean;
   /** Host-only delivery fence; never accepted from a model answer. */
   inputRevision?: number;
   voiceReply?: boolean;

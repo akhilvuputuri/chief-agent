@@ -1497,6 +1497,18 @@ const workWorker = new WorkWorker(
     if (!allowed.has(user)) throw new Error("Unauthorized delivery");
     if (responsibilities && (await responsibilities.scope(user, id)))
       return assistant.resumeDetailed(user, id);
+    // A scheduled routine's run sends its reply or nothing (journal 214). It shows no typing
+    // indicator and sends no narration on the way: a check that runs every few minutes and
+    // has nothing to say would otherwise still show activity each time.
+    if (
+      (
+        await db.query(
+          "SELECT 1 FROM routine_occurrences WHERE task_id=$1 AND user_id=$2",
+          [id, user],
+        )
+      ).rows.length
+    )
+      return assistant.resumeDetailed(user, id);
     const typing = () => {
       void bot.api.sendChatAction(user, "typing").catch(() => {});
     };

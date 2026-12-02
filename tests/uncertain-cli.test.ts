@@ -121,9 +121,10 @@ test("the operator command refuses a call whose run is still running, a bad id a
 test("every schedule rejection is a validation error the model can read", async () => {
   const parser = new ScheduleParser(() => new Date("2026-11-30T06:00:00Z"));
   for (const [schedule, reason] of [
-    ["every 15m", /at least hourly/],
-    ["*/5 * * * *", /at least hourly/],
+    ["every 0.5m", /one minute/],
+    ["every 0m", /one minute/],
     ["0 * * *", /five-field cron/],
+    ["whenever it lands", /five-field cron/],
     ["61 25 * * *", /Invalid cron expression/],
     ["daily at 13pm", /Invalid hour/],
     ["daily at 25:00", /Invalid time/],

@@ -5,6 +5,10 @@ import { ToolValidationError } from "./tool-errors.js";
  * tool reports the reason to the model instead of an unclassified failure. On 30 November 2026
  * a plain Error from here left a responsibility_create call uncertain and locked the owner's
  * writes (journal 209).
+ *
+ * There is no hourly minimum (journal 214): a check every few minutes is ordinary work for an
+ * always-on agent. The schedulers look for due work every 15 seconds, so one minute is the
+ * finest step they keep, and it is also the finest step cron can express.
  */
 export class ScheduleParser {
   constructor(private clock: () => Date = () => new Date()) {}
@@ -91,9 +95,9 @@ export class ScheduleParser {
       };
     }
     if (parsed.kind === "interval") {
-      if (!Number.isFinite(parsed.minutes) || parsed.minutes < 60)
+      if (!Number.isFinite(parsed.minutes) || parsed.minutes < 1)
         throw new ToolValidationError(
-          "Recurring schedules must be at least hourly",
+          "The shortest recurring interval is one minute",
         );
       return {
         parsed,
@@ -103,30 +107,24 @@ export class ScheduleParser {
     if (
       parsed.kind !== "cron" ||
       typeof parsed.expr !== "string" ||
-      parsed.expr.trim().split(/\s+/).length !== 5 ||
-      !/^\d{1,2}$/.test(parsed.expr.trim().split(/\s+/)[0]!)
+      parsed.expr.trim().split(/\s+/).length !== 5
     )
       throw new ToolValidationError(
-        "Use five-field cron with one fixed minute; recurrence must be at least hourly",
+        "Use an ISO time, a duration (in 30m, every 5m, every 2h), a day and time (daily at 11pm), or five-field cron (minute hour day month weekday)",
       );
-    let first: number, second: number;
+    let first: number;
     try {
       const cron = CronExpressionParser.parse(parsed.expr, {
         currentDate: now,
         tz: "Asia/Singapore",
       });
       first = cron.next().getTime();
-      second = cron.next().getTime();
     } catch (error) {
       throw new ToolValidationError(
         "Invalid cron expression" +
           (error instanceof Error ? `: ${error.message}` : ""),
       );
     }
-    if (second - first < 3600000)
-      throw new ToolValidationError(
-        "Recurring schedules must be at least hourly",
-      );
     return { parsed, next: new Date(first).toISOString() };
   }
 }

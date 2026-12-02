@@ -79,6 +79,15 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
   // source_read (journal 212); the web agent remains for larger lookups.
   for (const op of ["web_search", "web_read", "source_read"])
     assert(names(chief).has(op), op);
+  // It schedules routines itself too (journal 214): it knows what the run must do, and a
+  // routine's own run must be able to stop its routine without a delegation.
+  for (const op of [
+    "routine_create",
+    "routine_update",
+    "routine_list",
+    "routine_history",
+  ])
+    assert(names(chief).has(op), op);
   for (const op of [
     "agent_run",
     "conversation_search",

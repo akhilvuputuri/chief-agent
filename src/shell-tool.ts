@@ -204,6 +204,10 @@ export class ShellTool {
       });
       child.stdout.on("data", (chunk: Buffer) => out.add(chunk));
       child.stderr.on("data", (chunk: Buffer) => err.add(chunk));
+      // A read error on a pipe, during the call or after it, must not end the gateway: an
+      // unhandled stream error does (src/process-guard.ts). The output simply stops there.
+      for (const pipe of [child.stdout, child.stderr])
+        pipe.on("error", () => {});
       stop = () => {
         try {
           if (child.pid) process.kill(-child.pid, "SIGKILL");

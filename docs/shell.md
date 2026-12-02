@@ -73,3 +73,5 @@ What this does not prevent: a command can still read the gateway's environment f
 ## Tests
 
 `tests/shell-tool.test.ts`: exit codes and pipes; files but not variables carrying over; a long output saved whole and read back by the next command; a binary output saved byte for byte; a runaway output saved only to the bound; an output file that cannot be written; the `PATH` kept and secret names in any case; timeout and cancel killing the process group; a background process not holding the call; secrets absent from the environment and removed from returned text; availability, classification and schema; and a model turn that reads a failing command as a result.
+
+> **Update, 3 December 2026:** live in `baa8f5e2` (PR 540). In the production container curl 7.88.1, jq 1.6, Python 3.11.2, git 2.39.5 and ripgrep 13.0.0 run as user `node`. The command's output pipes now have an error listener ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)). A routine's run can stay quiet and run more often than hourly since that change, which removes the second item under "Not built yet" except for commands that run without a model turn.

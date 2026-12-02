@@ -63,3 +63,5 @@ Responsibility tables contain source references and bounded domain snapshots, no
 5. Rollback restores the previous application/Compose, retains all additive tables and records, and does not reverse data or replay uncertain tasks/sends. Old application code does not execute responsibilities. Disable the capability before a later rollback/recovery; inspect paused tasks before explicit continuation.
 
 The remaining cloud/local gap is operator-mediated schema installation and activation. Shared scripts and synthetic scenarios reproduce the feature without production credentials; a narrowly reviewed remote migration interface remains future work.
+
+> **Update, 3 December 2026:** a watch schedule may now be shorter than an hour, down to one minute ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)). A watch still investigates at most 6 times a day (25 across an owner's watches), so a short schedule is not acted on after the sixth investigation of the day. For a check more often than that, use a routine that polls with the shell and finishes quietly; the `responsibility_create` description tells the model so.
