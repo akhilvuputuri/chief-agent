@@ -191,6 +191,11 @@ export class WebTools {
           retrievedAt: new Date().toISOString(),
           truncated: data.data.content.length > 24000,
           provider: "jina",
+          // The whole page, for the caller to store: the tool keeps it as the source, so
+          // what the first 24,000 characters leave out can be read with source_read.
+          ...(data.data.content.length > 24000
+            ? { full: data.data.content as string }
+            : {}),
         };
       }
       if (!this.openrouterKey || !this.model)
@@ -262,6 +267,13 @@ export class WebTools {
     const data = JSON.parse(
       new TextDecoder().decode(await boundedBytes(res, 500000)),
     );
-    return { untrusted: true, content: JSON.stringify(data).slice(0, 24000) };
+    const text = JSON.stringify(data);
+    return {
+      untrusted: true,
+      content: text.slice(0, 24000),
+      ...(operation === "web_read" && text.length > 24000
+        ? { truncated: true, full: text }
+        : {}),
+    };
   }
 }

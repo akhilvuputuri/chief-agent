@@ -237,6 +237,11 @@ export async function runAgentType(
   };
 }
 
+/**
+ * What a parent keeps back from a helper so that it can still read the helper's result and
+ * answer: two model calls, two tool calls and half a minute.
+ */
+const REPLY_RESERVE = { ms: 30000, models: 2, tools: 2 };
 const FINDINGS_CONTRACT = `
 Finish with agent_report: status (complete, partial or blocked), a summary the coordinator can relay, findings (each a short fact; add sourceId and an exact quote only from a source you read, using ... for any words you leave out, or the observationId of the call it came from), refs (IDs of records you created, changed or relied on, exactly as your tools returned them) and needsOwner when only the owner can answer something. Report what your tools actually returned; say what you could not do. If you saved something that needs the owner's approval, say so in the summary: the approval card reaches the owner separately.`;
 
@@ -270,14 +275,22 @@ export async function runFindingsAgent(
       OPTIONAL_OPERATIONS.has(name) && !available.some((t) => t.name === name),
   );
   const left = await parent.remaining();
-  if (left.models <= 1 || left.tools <= 1 || left.ms <= 2000)
+  if (
+    left.models <= REPLY_RESERVE.models ||
+    left.tools <= REPLY_RESERVE.tools ||
+    left.ms <= REPLY_RESERVE.ms
+  )
     throw new Error(
       "Agent validation: remaining allocation is reserved for the coordinator's reply",
     );
+  // A helper works within what its parent has left, less what the parent needs to read the
+  // result and reply. The per-agent limits in the plugin manifests are no longer applied:
+  // none had a recorded reason, and the web helper ran out of its 90 seconds or 6 model
+  // calls in each of three weekly reviews and again on 30 November 2026 (journal 212).
   const limits = {
-    ms: Math.min(definition.limits.ms, left.ms - 2000),
-    models: Math.min(definition.limits.models, left.models - 1),
-    tools: Math.min(definition.limits.tools, left.tools - 1),
+    ms: left.ms - REPLY_RESERVE.ms,
+    models: left.models - REPLY_RESERVE.models,
+    tools: left.tools - REPLY_RESERVE.tools,
   };
   if (signal.aborted || req.shouldYield?.())
     throw new NotDispatchedError(signal.aborted ? "cancelled" : "interrupted");

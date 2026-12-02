@@ -666,12 +666,28 @@ export class JobTools {
         a.operation === "web_search" ? a.query : a.url,
       );
       if (a.operation === "web_search") return result;
+      // The whole page is stored as the source. The reply carries its first part; the rest
+      // is read with source_read, which pages the stored source (journal 212). Before, a
+      // page over 24,000 characters was cut and the remainder could not be reached.
+      const { full, ...shown } = result as typeof result & { full?: string };
+      const stored = typeof full === "string" ? full : String(shown.content);
       const sourceId = randomUUID();
       await db.query(
         "INSERT INTO research_sources(id,user_id,url,content) VALUES($1,$2,$3,$4)",
-        [sourceId, user, a.url, result.content],
+        [sourceId, user, a.url, stored],
       );
-      return { ...result, sourceId, sourceUrl: a.url };
+      return {
+        ...shown,
+        sourceId,
+        sourceUrl: a.url,
+        ...(stored.length > String(shown.content).length
+          ? {
+              totalCharacters: stored.length,
+              nextOffset: String(shown.content).length,
+              more: "Only the first part is shown. Read the rest with source_read: this sourceId and offset nextOffset.",
+            }
+          : {}),
+      };
     }
     const job = (
       await db.query("SELECT * FROM jobs WHERE id=$1 AND user_id=$2", [

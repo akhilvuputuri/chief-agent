@@ -51,9 +51,27 @@ test("monitoring Calendar reads expand instances and paginate without changing o
     },
     request,
   );
+  // An ordinary read follows pages too (journal 212): before, it stopped at the first 100
+  // events and said only that it was truncated.
   const normal = await calendar.list("a", draft.start, draft.end);
-  assert.equal(normal.truncated, true);
+  assert.equal(normal.events.length, 2);
+  assert.equal(normal.truncated, false);
+  assert.ok(!("more" in normal));
   assert.ok(!("attendees" in normal.events[0]));
+  // A range of any length is read; only an end at or before the start is refused, with
+  // a reason the model can act on.
+  const year = await calendar.list(
+    "a",
+    "2026-01-01T00:00:00+08:00",
+    "2026-12-31T00:00:00+08:00",
+  );
+  assert.equal(year.events.length, 2);
+  await assert.rejects(
+    calendar.list("a", draft.end, draft.start),
+    (error: unknown) =>
+      error instanceof ToolValidationError &&
+      /end after its start/.test(error.message),
+  );
   calls = [];
   const monitor = await calendar.list("a", draft.start, draft.end, true);
   assert.equal(monitor.events.length, 2);

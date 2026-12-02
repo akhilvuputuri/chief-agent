@@ -71,11 +71,14 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
     "watchlist_add",
     "news_status",
     "item_save",
-    "web_search",
   ]) {
     assert(names(direct).has(op), op);
     assert(!names(chief).has(op), op);
   }
+  // The coordinator searches and reads the public web itself, and pages a long page with
+  // source_read (journal 212); the web agent remains for larger lookups.
+  for (const op of ["web_search", "web_read", "source_read"])
+    assert(names(chief).has(op), op);
   for (const op of [
     "agent_run",
     "conversation_search",
@@ -954,6 +957,7 @@ async function runWebAgent(
     n: number,
     input: Parameters<ModelAdapter["generate"]>[0],
   ) => ReturnType<typeof call> | ReturnType<typeof text>,
+  parentBudget = { ms: 120000, models: 9, tools: 15 },
 ) {
   const { pg, db } = await database();
   let coordinator = 0,
@@ -993,6 +997,11 @@ async function runWebAgent(
           : { content: LIBRARY_PAGE },
     }),
     { web: true },
+    // A helper works within what its parent has left, less the parent's reply reserve of
+    // 30 s, 2 model calls and 2 tool calls (journal 212). After the coordinator's one model
+    // call and its agent_run, this leaves the helper about 90 s, 6 model calls and 12 tool
+    // calls: the allocation the tests below were written for.
+    parentBudget,
   );
   try {
     await assistant.respondDetailed("owner", "when is the branch open?");
@@ -1169,6 +1178,79 @@ test("a web agent whose report was rejected and then ran out of calls returns th
   }
 });
 
+test("a helper works within its parent's remaining allocation, not a limit of its own", async () => {
+  // The web agent's manifest says 90 s, 6 model calls and 12 tool calls. It ran out of them
+  // in every weekly review and on 30 November 2026; with a parent that has room, ten reads
+  // and a report now complete (journal 212).
+  const run = await runWebAgent(
+    (n) =>
+      n <= 10
+        ? call("web_read", { url: `https://example.com/library?page=${n}` })
+        : call("agent_report", {
+            status: "complete",
+            summary: "Open daily 9am to 5pm.",
+            findings: [],
+            refs: ["1234567"],
+          }),
+    { ms: 900000, models: 40, tools: 100 },
+  );
+  try {
+    assert.equal(run.childCalls, 11);
+    assert.equal(run.result.status, "complete");
+    assert.equal(run.result.stopReason, "answer");
+    // The parent kept enough to read the result and reply: its run ended with an answer.
+    assert.deepEqual(
+      (
+        await run.db.query(
+          "SELECT stop_reason FROM runtime_runs ORDER BY started_at LIMIT 1",
+        )
+      ).rows.map((r) => r.stop_reason),
+      ["answer"],
+    );
+  } finally {
+    await run.close();
+  }
+});
+test("a parent with too little left for its own reply does not start a helper", async () => {
+  const { pg, db } = await database();
+  let seen: any;
+  let n = 0;
+  const main: ModelAdapter = {
+    model: "main/model",
+    generate: async (input) => {
+      if (++n === 1)
+        return call("agent_run", { type: "web", objective: "Look it up" });
+      seen = lastTool(input);
+      return text("I could not look that up.");
+    },
+  };
+  const assistant = new Assistant(
+    db,
+    new CustomAgent(main),
+    new JobTools(db, { call: async () => ({}) }),
+    { web: true },
+    // After the first model call two remain: exactly the reply reserve, so none to lend.
+    { ms: 900000, models: 3, tools: 100 },
+  );
+  try {
+    assert.equal(
+      await assistant.respond("owner", "look it up"),
+      "I could not look that up.",
+    );
+    assert.equal(seen.error.code, "VALIDATION_FAILED");
+    assert.match(seen.error.message, /reserved for the coordinator's reply/);
+    assert.equal(
+      (
+        await db.query(
+          "SELECT count(*)::int n FROM events WHERE type='agent.child_started'",
+        )
+      ).rows[0].n,
+      0,
+    );
+  } finally {
+    await pg.close();
+  }
+});
 test("a web agent that never reports before its allocation ends returns its completed calls, not a report", async () => {
   const run = await runWebAgent(() =>
     call("web_read", { url: "https://example.com/library" }),

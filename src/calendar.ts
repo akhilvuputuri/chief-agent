@@ -11,6 +11,9 @@ import {
   type GoogleConnections,
 } from "./google-connect.js";
 import { z } from "zod";
+import { ToolValidationError } from "./tool-errors.js";
+/** Pages of 100 events one calendar read follows before saying there are more. */
+const CALENDAR_PAGES = 5;
 const localDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/;
 const calendarTime = z
   .object({
@@ -361,9 +364,14 @@ export class CalendarTools {
   async list(user: string, start: string, end: string, monitoring = false) {
     if (!this.c.owner || user !== this.c.owner)
       throw new Error("Calendar is not connected for this user");
+    // Any length of range: a 31-day ceiling here refused a long-range read with an
+    // unclassified error, and an interview was missed (weekly review, 22 November 2026;
+    // journal 212). A range with many events is paged below.
     const duration = Date.parse(end) - Date.parse(start);
-    if (!Number.isFinite(duration) || duration <= 0 || duration > 31 * 86400000)
-      throw new Error("Calendar range must be between 0 and 31 days");
+    if (!Number.isFinite(duration) || duration <= 0)
+      throw new ToolValidationError(
+        "The calendar range needs an end after its start",
+      );
     const headers = await this.headers(user);
     const url = new URL(
       "https://www.googleapis.com/calendar/v3/calendars/primary/events",
@@ -378,7 +386,7 @@ export class CalendarTools {
     }).toString();
     let r: any,
       items: any[] = [];
-    for (let page = 0; page < (monitoring ? 5 : 1); page++) {
+    for (let page = 0; page < CALENDAR_PAGES; page++) {
       r = await googleJson(
         await this.request(url, {
           headers,
@@ -397,6 +405,11 @@ export class CalendarTools {
       untrusted: true,
       calendar: "primary",
       truncated: !!r.nextPageToken,
+      ...(r.nextPageToken
+        ? {
+            more: `More events exist than the first ${items.length}. Read the rest with a start at or after the last event shown.`,
+          }
+        : {}),
       events: items.map((e: any) => ({
         id: e.id,
         title: e.summary ?? "(Untitled)",
