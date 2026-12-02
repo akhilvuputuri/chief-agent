@@ -23,7 +23,7 @@ The result is `exitCode`, `signal` (if any), `timedOut`, `durationMs`, `cwd`, `s
 - **Where it runs.** A child process of the gateway, in the gateway container, as the same user. There is no sandbox, proxy or allowlist.
 - **Not a login shell.** `bash -c`, so the command keeps the `PATH` the gateway has, with `$HOME/.local/bin` and `$HOME/bin` put first. A login shell would run Debian's `/etc/profile`, which replaces `PATH`.
 - **Each call is a new bash.** Files carry over between calls; variables and the working directory do not.
-- **Time.** A timeout or a cancelled turn kills the command's process group. The time a command takes counts against the turn's allocation (15 minutes by default), which is why one command may ask for at most 600 seconds. A process the command deliberately leaves in the background does not hold the call open, and what it prints afterwards is not part of the result.
+- **Time.** A timeout or a cancelled turn kills the command's process group. The time a command takes counts against the turn's allocation (15 minutes by default), which is why one command may ask for at most 600 seconds. A process the command deliberately leaves in the background does not hold the call open. Its output pipes are kept open and drained, so it is not killed when it prints, but what it prints after the call is discarded: a background job that should keep its output redirects it to a file (`cmd > file 2>&1 &`).
 
 ## The scratch home, and its limits
 
@@ -45,6 +45,7 @@ Each stream is written to a file under `$HOME/.outputs` as it arrives, byte for 
 - When a stream is longer than that, the result names its file and its size in bytes, and the file is kept; otherwise the file is deleted.
 - **At most 20 MiB of each stream is saved.** The scratch home is memory, so a runaway output saved whole would take that memory from the gateway and Postgres. The stream is still read and counted to its end, and the result says how much was saved. A command that needs more kept redirects its own output to a file.
 - **A file that cannot be written never throws.** The failure is recorded and said in the result. An unhandled stream error would end the gateway process.
+- **Saved outputs are removed after an hour**, at the start of a later call, since they occupy memory.
 
 ## What the host does about secrets
 

@@ -8,7 +8,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, type WriteStream } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -161,8 +161,20 @@ export class ShellTool {
   supported() {
     return spawnSync("bash", ["-c", "true"]).status === 0;
   }
+  /** Saved outputs older than an hour are removed: in production they occupy memory. */
+  private async prune() {
+    const directory = join(this.home, ".outputs");
+    const cutoff = Date.now() - 3600_000;
+    for (const name of await readdir(directory).catch(() => [])) {
+      const path = join(directory, name);
+      const info = await stat(path).catch(() => undefined);
+      if (info && info.mtimeMs < cutoff)
+        await rm(path, { force: true }).catch(() => {});
+    }
+  }
   async run(input: ShellInput, signal?: AbortSignal): Promise<ShellResult> {
     await mkdir(join(this.home, ".outputs"), { recursive: true });
+    await this.prune();
     const cwd = input.cwd
       ? isAbsolute(input.cwd)
         ? input.cwd
@@ -217,17 +229,22 @@ export class ShellTool {
           setTimeout(finish, 250);
         });
       });
-      // Whatever a background process prints from here on is not this call's output.
-      child.stdout.removeAllListeners("data");
-      child.stderr.removeAllListeners("data");
-      child.stdout.destroy();
-      child.stderr.destroy();
+      // Whatever a background process prints from here on is not this call's output. The
+      // pipes are kept open and drained, not closed: closing the read end would kill that
+      // process with SIGPIPE the next time it printed.
+      for (const pipe of [child.stdout, child.stderr]) {
+        pipe.removeAllListeners("data");
+        pipe.resume();
+        // Not a reason to keep this process alive.
+        (pipe as unknown as { unref?: () => void }).unref?.();
+      }
+      child.unref();
       await Promise.all([out.close(), err.close()]);
       const unsaved = [out, err].filter((c) => c.truncated && !c.savedWhole);
       const notices = [
         ...(timedOut
           ? [
-              `Stopped after ${timeoutMs / 1000} s. Set timeoutSeconds for longer work, or start it in the background and check on it.`,
+              `Stopped after ${timeoutMs / 1000} s. Set timeoutSeconds for longer work, or start it in the background with its output redirected to a file (cmd > file 2>&1 &) and check on it.`,
             ]
           : []),
         ...(unsaved.length

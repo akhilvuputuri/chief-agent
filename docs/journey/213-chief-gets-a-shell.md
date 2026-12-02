@@ -55,6 +55,8 @@ Review (2 December, Claude Opus 5.5, head `789af967`): changes requested, with t
 - **Nits taken:** `bash -c`, because a login shell runs Debian's `/etc/profile`, which replaces `PATH`; secret names match in any letter case.
 - **Noted, not changed:** a secret that falls across the cut between the shown start and end of an output is only partly removed from the shown text; the design note says so.
 
+Second round (head `d0822920`): changes requested again, for one new defect in the first fix. To stop a background process's later output reaching the files, the fix closed the command's output pipes once it had exited. Closing the read end kills a background job with SIGPIPE the next time it prints, and the tool's own timeout notice advises starting long work in the background. The pipes are now kept open and drained, with the output discarded; the test for a background process now checks that the job is still alive and finishes after the call, and it fails with the pipe-closing code. Also from that round: saved output files are removed after an hour, since they occupy memory.
+
 The corrected head was reviewed again; see the release closure.
 
 ## Verification and outcome

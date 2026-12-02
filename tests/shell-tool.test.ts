@@ -223,12 +223,21 @@ test("a command that leaves a background process returns when the command itself
   const s = await shell();
   try {
     const started = Date.now();
+    const marker = join(s.home, "job-finished");
     const result = await s.tool.run({
-      command: "(sleep 5; echo late) & echo started",
+      // The job prints after the call has returned, then leaves its marker.
+      command: `(sleep 1; echo late; echo later >&2; touch '${marker}') & echo started`,
     });
     assert.equal(result.exitCode, 0);
     assert.equal(result.stdout, "started\n");
-    assert.ok(Date.now() - started < 3000);
+    assert.ok(Date.now() - started < 900);
+    // The job is still alive after the call: its output pipes were kept open and drained.
+    // Closing them would have killed it with SIGPIPE at its first echo, before the marker.
+    await new Promise((done) => setTimeout(done, 1800));
+    assert.ok((await readFile(marker)).length === 0);
+    // What it printed after the call is not in the result and was not saved.
+    assert.equal(result.stdout, "started\n");
+    assert.ok(!("stdoutFile" in result));
   } finally {
     await s.close();
   }
