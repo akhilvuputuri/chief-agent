@@ -1,3 +1,9 @@
+# Three expired tests — tested, not yet released, 2 December 2026
+
+Branch `fix/date-dependent-tests`. Two memory-repair tests and one subscriptions test compared a fixed date with the real clock and have failed on an unchanged `main` since 28 November and 1 December, which blocks every release ([journal 210](journey/210-tests-that-expired.md)). Tests only.
+
+Next: independent review and release.
+
 # Google connect from chat — tested, not yet released, 22 November 2026
 
 Branch `feat/google-connect`. `/google` in Telegram, or asking Chief, sends a host-built button that opens Google's account picker in the phone's browser; the callback stores the sealed refresh token and Chief confirms. Gmail, Calendar and Sheets prefer a stored connection over the `.env` token, and a broken grant sends the owner one reconnect button ([journal 208](journey/208-google-connect-from-chat.md), [design](google-integrations.md#connecting-from-the-chat-22-november-2026)).

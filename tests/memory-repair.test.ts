@@ -20,6 +20,12 @@ import { closeAfter, migratedPGlite } from "./helpers/pglite.js";
 const DAY = 24 * 3600_000;
 // 04:00 Singapore on 28 November 2026.
 const NIGHT = new Date("2026-11-27T20:00:00Z");
+/**
+ * A judge mark later than every row a test writes. Rows are stamped by the database with
+ * the real clock, so a mark built from NIGHT stopped being later than them on 28 November
+ * 2026 and the tests that used one began to fail.
+ */
+const pastEveryRow = () => new Date(Date.now() + DAY).toISOString();
 
 async function setup(t: { after(fn: () => Promise<void>): void }) {
   const pg = await migratedPGlite();
@@ -1000,11 +1006,7 @@ test("facts with no messages left do not hold the queue, and only the current ju
   // The judge reads those faults again under the current prompt, beside anything new.
   const rows = await (
     learner(db, model(() => []).adapter) as any
-  ).judgeFactRows(
-    "owner",
-    { at: new Date(NIGHT.getTime() + DAY).toISOString(), id: seat.id },
-    100,
-  );
+  ).judgeFactRows("owner", { at: pastEveryRow(), id: seat.id }, 100);
   assert.equal(rows.length, orphans.length + 1);
   // Faulted again by the current judge, with a record that passes the gate.
   await judged(db, [
@@ -1035,11 +1037,7 @@ test("facts with no messages left do not hold the queue, and only the current ju
   // Once the current judge's verdict on a fact is "supported", the older fault is spent.
   const rejudged = await (
     learner(db, model(() => []).adapter) as any
-  ).judgeFactRows(
-    "owner",
-    { at: new Date(NIGHT.getTime() + DAY).toISOString(), id: seat.id },
-    100,
-  );
+  ).judgeFactRows("owner", { at: pastEveryRow(), id: seat.id }, 100);
   assert.equal(rejudged.length, 0);
 });
 
@@ -1333,7 +1331,7 @@ test("a fact only an older judge prompt called supported is read again, and test
     (
       await internals.judgeFactRows(
         "owner",
-        { at: new Date(NIGHT.getTime() + DAY).toISOString(), id: seat.id },
+        { at: pastEveryRow(), id: seat.id },
         100,
       )
     ).map((r: any) => r.key);

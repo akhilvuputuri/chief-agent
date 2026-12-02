@@ -1,3 +1,9 @@
+## Three tests no longer depend on today's date (2 December 2026)
+
+- **Code.** Tests only: `tests/memory-repair.test.ts` and `tests/subscriptions.test.ts` take a judge mark and a reminder time from the current time.
+- **Why.** They compared fixed dates with the real clock and began to fail on 28 November and 1 December, so `checks` failed on an unchanged `main` and nothing could be released. See [journal 210](journey/210-tests-that-expired.md).
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## Google accounts connect from the chat (22 November 2026)
 
 - **Code.** `/google` and a `google_connect` tool send the owner a host-built button for Gmail, the second Gmail mailbox, Calendar or Sheets; a standard web-client OAuth flow with PKCE and single-use state, callback at `/oauth/google/callback`, stores the refresh token sealed. Gmail, Calendar and both Sheets prefer a stored connection, refreshed with the web client, over the `.env` token. On `invalid_grant` the connection is marked disconnected and the owner gets one reconnect button. Scopes are unchanged; Gmail stays read-only.
