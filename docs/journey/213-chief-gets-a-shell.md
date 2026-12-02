@@ -45,6 +45,8 @@ Persistence was considered and left out of this step, at the owner's suggestion:
 
 Tests: `tests/shell-tool.test.ts` (eight tests; see the design note).
 
+A boundary test was changed on purpose. `tests/core.test.ts` had asserted since the first version that a request with `operation: "shell"` fails schema validation. It now asserts that the shell operation is accepted with its strict schema, that an identity field on it is rejected, and that operations the host does not define (`exec`, `eval`, `run_command`, `sudo`) are rejected.
+
 Review: pending.
 
 ## Verification and outcome

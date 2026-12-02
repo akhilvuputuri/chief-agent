@@ -10,6 +10,8 @@
 
 > **Update, 2 December 2026 ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)):** items 0.8 to 0.10 are implemented and tested, not yet released. Two details differ from the table in Phase 0: a long page is read on with `source_read` (the whole page is stored) and `web_read` gained no offset; and a helper's allocation is the parent's remainder less a reply reserve of 30 seconds, 2 model calls and 2 tool calls. Items 0.2 to 0.6 are live in `495a2cc2`.
 
+> **Update, 2 December 2026 ([journal 213](journey/213-chief-gets-a-shell.md)):** Phase 1 is implemented and tested, not yet released; its design note is [the shell](shell.md). It differs from the Phase 1 section below in three ways: plugin agents (helpers) are not given the shell; the host's secret values are removed from the shell's returned output and from a failed tool's reason, not from every stored tool result; and the facts about the tool are in its description, with no separate skill. Item 0.7 is live in `0925c1e6`; items 0.8 to 0.10 are merged as `2927a00b`.
+
 ## 1. Why now
 
 ### 1.1 The incident that exposed the gap (30 November)

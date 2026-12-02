@@ -1,3 +1,12 @@
+## Chief gets a shell (2 December 2026)
+
+- **Code.** New `shell` tool for the coordinator (`src/shell-tool.ts`): `bash -lc` in the gateway container, in its own process group, with a model-chosen timeout (120 s by default, 900 at most); exit code, stdout and stderr returned, a non-zero exit being a result; long output saved whole to a file with its start and end shown. It is a core tool, outside the uncertain-write lock, never retried by the host and never granted to a plugin agent. The command's environment omits secret-named variables and `DATABASE_URL`, and returned output has the host's secret values and credential shapes removed. "No shell" is removed from the coordinator's instructions.
+- **Image.** `Dockerfile` installs `curl`, `jq`, `git`, `python3` with `pip` and `venv`, `ripgrep`, `unzip` and CA certificates. No Compose or database change: the container stays read-only and non-root, and the scratch home is under its memory-backed `/tmp`.
+- **Why.** The owner decided on 30 November that Chief owns the always-on machine it runs on and should be able to run anything there, after a request failed because nothing Chief had could call a public endpoint from a command. `AGENTS.md` records the exception to its shell rule. See [journal 213](journey/213-chief-gets-a-shell.md) and [the shell](shell.md).
+- **Not prevented, by decision.** A command can read the gateway's environment from `/proc` and reach the network; untrusted content could try to steer one. The integration rules are unchanged and enforced by the host's own tools.
+- **Not measured.** The tool in the production container; a real request answered from a public endpoint; memory used by a large download into the memory-backed scratch directory.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## Helpers work within the parent's allocation; Chief looks things up itself (2 December 2026)
 
 - **Code.** `src/execution.ts` (`lendable`), used by `src/agents.ts`, `src/research.ts`, `src/media.ts` and `src/alignment.ts`: every helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls; the per-agent limits in plugin manifests and the fixed media and job-alignment figures are no longer applied. `plugins/registry.json`: `web_search` and `web_read` are no longer delegated, so the coordinator has them. `src/providers.ts`, `src/tools.ts`: `web_read` stores the whole page and returns its first 24,000 characters with `nextOffset`; `source_read` reads the rest. `src/calendar.ts`: any range with an end after its start, as a validation error otherwise, and up to five pages of 100 events on every read. `src/agent.ts`, `src/telegram.ts`: a message over 20,000 characters is told so.
@@ -13,6 +22,8 @@
 - **Unchanged.** The preceding exchange and this turn's results are kept as before; stored messages are not modified; compaction and the hard limit. No database or Compose change.
 - **Not measured.** Input tokens, cached tokens and cost per turn with the larger history; whether replies use it.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+> **Update, 2 December 2026: live.** [PR 538](https://github.com/akhilvuputuri/chief-agent/pull/538) merged as `0925c1e6` after an independent review (Claude Opus 5.5) approved head `f8f5c058` with one should-fix and then the corrected head `660e4781`. `checks` run 46910639802 and `release` run 46911409994 succeeded; the host reports `0925c1e6` and a healthy gateway. After review, a conversation that fits the allowance is sent whole even when it opens with a message from Chief. No owner turn has been measured on it yet.
 
 ## A failed write tells the model why, and locks only its own operation (2 December 2026)
 

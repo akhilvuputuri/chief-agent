@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 1: the shell — tested, not yet released, 2 December 2026
+
+Branch `feat/shell-tool`. The coordinator gets a `shell` tool that runs commands in the gateway container, by the owner's decision of 30 November ([journal 213](journey/213-chief-gets-a-shell.md), [the shell](shell.md)). The image gains `curl`, `jq`, `git` and Python; there is no Compose change.
+
+Next: independent review and release; then check the tool in the production container and try one real request. After that, Phase 2 (silent runs, intervals under an hour, scheduled commands with no model turn) and Phase 3 (a persistent home), which need one operator rollout together. Host hygiene (plan item 0.11) waits for the owner: it deletes images and changes the backup on the host.
+
 # Chief upgrade plan, Phase 0: helpers and direct lookups — tested, not yet released, 2 December 2026
 
 Branch `feat/helpers-and-web`. Items 0.8 to 0.10 of [the upgrade plan](chief-computer-plan.md): helpers work within the parent's remaining allocation, the coordinator searches and reads the web itself, a long page is read to its end, calendar reads take any range, and an over-long message is told so ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)).
@@ -9,6 +15,8 @@ Next: independent review and release; then host hygiene (0.11), which needs the 
 Branch `feat/history-allowance`. Item 0.7 of [the upgrade plan](chief-computer-plan.md): older history gets its own 200,000-character allowance in place of the 48,000-character budget that left it a 6,000-character floor ([journal 211](journey/211-older-conversation-reaches-the-model.md)).
 
 Next: independent review and release; then read `context.selected` and `model.completed` usage for the first days.
+
+> **Update, 2 December 2026:** live in `0925c1e6` (PR 538, reviewed head `660e4781`); the gateway is healthy on it. No owner turn measured yet.
 
 # Chief upgrade plan, Phase 0: failed writes reach the model — tested, not yet released, 2 December 2026
 
