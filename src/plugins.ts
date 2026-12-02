@@ -157,6 +157,7 @@ export const NEVER_GRANTED = new Set([
   "file_zip",
   "file_merge",
   "browser",
+  "shell",
 ]);
 const OPERATIONS = new Set(
   action.options.map((o) => o.shape.operation.value as string),

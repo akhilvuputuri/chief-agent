@@ -41,6 +41,7 @@ import { recall } from "./recall.js";
 import { isLearned, MemoryStore } from "./memory.js";
 import { FileSpace, FILE_MAX, describe, spaceName } from "./file-space.js";
 import type { BrowserTool } from "./browser-tool.js";
+import type { ShellTool } from "./shell-tool.js";
 import type { MediaOutbox } from "./media-outbox.js";
 import { storedZip } from "./gathering/zip.js";
 import { ToolValidationError } from "./tool-errors.js";
@@ -77,6 +78,8 @@ export class JobTools {
     readonly browser?: BrowserTool,
     /** Google sign-in from the chat; absent when its web client is not configured. */
     readonly google?: GoogleConnect,
+    /** The coordinator's shell on Chief's own machine; absent where bash cannot start. */
+    readonly shell?: ShellTool,
   ) {}
   get searchUsesModel() {
     return this.web.usesModelSearch === true;
@@ -649,6 +652,13 @@ export class JobTools {
     }
     // Handled by the agent loop; it never reaches the domain dispatcher.
     if (a.operation === "tools_load") throw new Error("Operation unavailable");
+    if (a.operation === "shell") {
+      if (!this.shell) throw new Error("The shell is not configured");
+      return this.shell.run(
+        { command: a.command, cwd: a.cwd, timeoutSeconds: a.timeoutSeconds },
+        signal,
+      );
+    }
     if (a.operation === "browser" || a.operation === "file_merge") {
       if (!this.browser) throw new Error("The browser is not configured");
       return a.operation === "browser"

@@ -123,6 +123,7 @@
   "tests/server-upgrade.test.ts": 0.9,
   "tests/shadow.test.ts": 7.6,
   "tests/sheets.test.ts": 0,
+  "tests/shell-tool.test.ts": 10,
   "tests/singapore-radar-image.test.ts": 0.9,
   "tests/singapore-radar.test.ts": 1,
   "tests/singapore.test.ts": 0.4,

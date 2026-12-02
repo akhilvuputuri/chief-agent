@@ -1,0 +1,291 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { migratedPGlite } from "./helpers/pglite.js";
+import type { Database } from "../src/db.js";
+import { Assistant } from "../src/agent.js";
+import { CustomAgent } from "../src/custom-agent.js";
+import type { ModelAdapter } from "../src/model.js";
+import { JobTools } from "../src/tools.js";
+import { action } from "../src/protocol.js";
+import { runtimeContext } from "../src/runtime.js";
+import { readOperations, externalWrites } from "../src/execution.js";
+import {
+  SHELL_HEAD_CHARS,
+  SHELL_TAIL_CHARS,
+  ShellTool,
+  shellEnvironment,
+} from "../src/shell-tool.js";
+import {
+  clearSecretValues,
+  registerSecretValues,
+} from "../src/secret-values.js";
+import { ToolValidationError } from "../src/tool-errors.js";
+
+async function shell() {
+  // The real path: on macOS the temporary directory is reached through a symlink.
+  const home = await realpath(
+    await mkdtemp(join(tmpdir(), "chief-shell-test-")),
+  );
+  return {
+    home,
+    tool: new ShellTool(home),
+    close: () => rm(home, { recursive: true, force: true }),
+  };
+}
+
+test("a command returns its exit code, stdout and stderr, and a non-zero exit is a result", async () => {
+  const s = await shell();
+  try {
+    assert.equal(s.tool.supported(), true);
+    const ok = await s.tool.run({
+      command: "printf 'out'; printf 'err' >&2",
+    });
+    assert.deepEqual(
+      [ok.exitCode, ok.stdout, ok.stderr, ok.timedOut, ok.cwd],
+      [0, "out", "err", false, s.home],
+    );
+    assert.ok(!("stdoutFile" in ok));
+    const failed = await s.tool.run({
+      command: "echo before; exit 7",
+    });
+    assert.equal(failed.exitCode, 7);
+    assert.equal(failed.stdout, "before\n");
+    // Pipes and ordinary tools work as in any shell.
+    const piped = await s.tool.run({
+      command: "printf 'b\\na\\nc\\n' | sort | head -n 2 | tr '\\n' ','",
+    });
+    assert.equal(piped.stdout, "a,b,");
+  } finally {
+    await s.close();
+  }
+});
+
+test("files persist between commands, variables do not, and cwd is honoured", async () => {
+  const s = await shell();
+  try {
+    await s.tool.run({
+      command: "mkdir -p work && echo saved > work/note.txt && X=1",
+    });
+    const next = await s.tool.run({
+      command: 'cat note.txt; echo "X=${X:-unset}"; pwd',
+      cwd: "work",
+    });
+    assert.equal(next.stdout, `saved\nX=unset\n${join(s.home, "work")}\n`);
+    assert.equal(next.cwd, join(s.home, "work"));
+    await assert.rejects(
+      s.tool.run({ command: "true", cwd: "no-such-dir" }),
+      (error: unknown) =>
+        error instanceof ToolValidationError &&
+        /does not exist/.test(error.message),
+    );
+  } finally {
+    await s.close();
+  }
+});
+
+test("a long output shows its start and end and is saved whole to a file the next command can read", async () => {
+  const s = await shell();
+  try {
+    const total = SHELL_HEAD_CHARS + SHELL_TAIL_CHARS + 50000;
+    const result = await s.tool.run({
+      command: `printf 'START'; head -c ${total - 8} /dev/zero | tr '\\0' 'x'; printf 'END'`,
+    });
+    assert.equal(result.stdoutChars, total);
+    assert.ok(result.stdout.startsWith("START"));
+    assert.ok(result.stdout.endsWith("END"));
+    assert.match(result.stdout, /50000 characters not shown/);
+    assert.ok(result.stdout.length < SHELL_HEAD_CHARS + SHELL_TAIL_CHARS + 300);
+    assert.equal((await readFile(result.stdoutFile!, "utf8")).length, total);
+    const read = await s.tool.run({
+      command: `tail -c 3 '${result.stdoutFile}'; wc -c < '${result.stdoutFile}' | tr -d ' '`,
+    });
+    assert.equal(read.stdout, `END${total}\n`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a command past its timeout is stopped with everything it started, and a cancelled turn stops it too", async () => {
+  const s = await shell();
+  try {
+    const marker = join(s.home, "survivor");
+    const started = Date.now();
+    const result = await s.tool.run({
+      command: `(sleep 3; touch '${marker}') & sleep 30`,
+      timeoutSeconds: 1,
+    });
+    assert.equal(result.timedOut, true);
+    assert.equal(result.signal, "SIGKILL");
+    assert.match(result.notice!, /Stopped after 1 s/);
+    assert.ok(Date.now() - started < 5000);
+    await new Promise((done) => setTimeout(done, 3500));
+    await assert.rejects(readFile(marker), /ENOENT/);
+    // A cancelled turn.
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 200);
+    const cancelled = await s.tool.run(
+      { command: "sleep 30" },
+      controller.signal,
+    );
+    assert.equal(cancelled.signal, "SIGKILL");
+    assert.equal(cancelled.timedOut, false);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a command that leaves a background process returns when the command itself ends", async () => {
+  const s = await shell();
+  try {
+    const started = Date.now();
+    const result = await s.tool.run({
+      command: "(sleep 5; echo late) & echo started",
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stdout, "started\n");
+    assert.ok(Date.now() - started < 3000);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the host's secrets are not in the command's environment or in what it prints back", async () => {
+  const s = await shell();
+  const secret = "s3cr3t-value-0123456789";
+  const names = [
+    "TELEGRAM_BOT_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_CLIENT_SECRET",
+    "DATABASE_URL",
+    "MCP_CREDENTIALS_JSON",
+  ];
+  const before = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  try {
+    for (const name of names) process.env[name] = secret;
+    process.env.CHIEF_TEST_PLAIN = "visible";
+    clearSecretValues();
+    registerSecretValues({ GATHERING_ARTIFACT_KEY: secret });
+    const env = shellEnvironment(s.home);
+    for (const name of names) assert.ok(!(name in env), name);
+    assert.equal(env.CHIEF_TEST_PLAIN, "visible");
+    assert.equal(env.HOME, s.home);
+    const printed = await s.tool.run({
+      command: `env | grep -c -E 'TOKEN|API_KEY|SECRET|DATABASE_URL|CREDENTIALS' ; echo "home=$HOME plain=$CHIEF_TEST_PLAIN"`,
+    });
+    assert.equal(printed.stdout, `0\nhome=${s.home} plain=visible\n`);
+    // A secret that a command does print (read from a file, say) is removed from the result.
+    await writeFile(join(s.home, "leak.txt"), `key=${secret}\n`);
+    const leaked = await s.tool.run({ command: "cat leak.txt" });
+    assert.equal(leaked.stdout, "key=[REDACTED_CREDENTIAL]\n");
+  } finally {
+    for (const name of names)
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+    delete process.env.CHIEF_TEST_PLAIN;
+    clearSecretValues();
+    await s.close();
+  }
+});
+
+test("shell is a core tool offered only where it is available, outside the write lock, and never granted to a plugin agent", async () => {
+  assert.ok(readOperations.has("shell"));
+  assert.ok(!externalWrites.has("shell"));
+  const names = (availability: Record<string, boolean>) =>
+    runtimeContext(availability, null, undefined, undefined, true).tools.map(
+      (t) => t.name,
+    );
+  assert.ok(names({ web: true, shell: true }).includes("shell"));
+  assert.ok(!names({ web: true }).includes("shell"));
+  const description = runtimeContext(
+    { shell: true },
+    null,
+    undefined,
+    undefined,
+    true,
+  ).tools.find((t) => t.name === "shell")!.description;
+  assert.match(description, /your own always-on machine/);
+  assert.match(description, /exits non-zero is a result/);
+  assert.throws(() =>
+    action.parse({ operation: "shell", command: "true", timeoutSeconds: 901 }),
+  );
+  assert.throws(() => action.parse({ operation: "shell", command: "" }));
+});
+
+test("in a turn, the model runs a command, reads a failing exit code as a result and carries on", async () => {
+  const s = await shell();
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  const call = (name: string, args: unknown) => ({
+    message: {
+      role: "assistant" as const,
+      content: null,
+      tool_calls: [
+        {
+          id: randomUUID(),
+          type: "function" as const,
+          function: { name, arguments: JSON.stringify(args) },
+        },
+      ],
+    },
+  });
+  const seen: any[] = [];
+  let n = 0;
+  const model: ModelAdapter = {
+    generate: async (input) => {
+      n++;
+      if (n > 1)
+        seen.push(
+          JSON.parse(
+            String(input.messages.findLast((m) => m.role === "tool")?.content),
+          ),
+        );
+      if (n === 1)
+        return call("shell", { command: 'echo \'{"status":"Landed"}\'' });
+      if (n === 2) return call("shell", { command: "ls /no/such/place" });
+      return {
+        message: { role: "assistant" as const, content: "It has landed." },
+      };
+    },
+  };
+  const tools = new JobTools(
+    db,
+    { call: async () => ({}) },
+    // gmail … google, then the shell.
+    ...(Array(24).fill(undefined) as []),
+    s.tool,
+  );
+  const assistant = new Assistant(db, new CustomAgent(model), tools, {
+    web: true,
+    delegation: false,
+    shell: true,
+  });
+  try {
+    assert.equal(
+      await assistant.respond("owner", "has it landed?"),
+      "It has landed.",
+    );
+    assert.equal(seen[0].result.exitCode, 0);
+    assert.equal(seen[0].result.stdout, '{"status":"Landed"}\n');
+    // A failing command is a successful tool call with a non-zero exit code.
+    assert.notEqual(seen[1].result.exitCode, 0);
+    assert.match(seen[1].result.stderr, /No such file or directory/);
+    assert.deepEqual(
+      (
+        await db.query(
+          "SELECT operation,state,is_write FROM runtime_calls ORDER BY started_at,id",
+        )
+      ).rows,
+      [
+        { operation: "shell", state: "success", is_write: false },
+        { operation: "shell", state: "success", is_write: false },
+      ],
+    );
+  } finally {
+    await pg.close();
+    await s.close();
+  }
+});
