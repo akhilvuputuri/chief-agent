@@ -8,7 +8,7 @@ import type { PluginAgent, PluginRegistry } from "./plugins.js";
 import { pinPlugin } from "./plugin-execution.js";
 import { resolveAgentModel, type ModelTier } from "./model-policy.js";
 import type { ReasoningEffort } from "./model.js";
-import { Execution } from "./execution.js";
+import { Execution, lendable } from "./execution.js";
 import { jsonSchema } from "./runtime.js";
 import { spending, Spending } from "./spending.js";
 import { NotDispatchedError, ReportRejectedError } from "./tool-errors.js";
@@ -269,16 +269,15 @@ export async function runFindingsAgent(
     (name) =>
       OPTIONAL_OPERATIONS.has(name) && !available.some((t) => t.name === name),
   );
-  const left = await parent.remaining();
-  if (left.models <= 1 || left.tools <= 1 || left.ms <= 2000)
+  // A helper works within what its parent has left, less what the parent needs to read the
+  // result and reply. The per-agent limits in the plugin manifests are no longer applied:
+  // none had a recorded reason, and the web helper ran out of its 90 seconds or 6 model
+  // calls in each of three weekly reviews and again on 30 November 2026 (journal 212).
+  const limits = lendable(await parent.remaining());
+  if (!limits)
     throw new Error(
       "Agent validation: remaining allocation is reserved for the coordinator's reply",
     );
-  const limits = {
-    ms: Math.min(definition.limits.ms, left.ms - 2000),
-    models: Math.min(definition.limits.models, left.models - 1),
-    tools: Math.min(definition.limits.tools, left.tools - 1),
-  };
   if (signal.aborted || req.shouldYield?.())
     throw new NotDispatchedError(signal.aborted ? "cancelled" : "interrupted");
   const childRun = randomUUID();

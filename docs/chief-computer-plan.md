@@ -8,6 +8,8 @@
 
 > **Update, 2 December 2026 ([journal 211](journey/211-older-conversation-reaches-the-model.md)):** item 0.7 is implemented and tested, not yet released, at the 200,000 characters recommended for decision D3. Beyond the table in Phase 0, old tool results in older history become excerpts and the window moves in blocks of 40 messages so prompt caching still covers it.
 
+> **Update, 2 December 2026 ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)):** items 0.8 to 0.10 are implemented and tested, not yet released. Two details differ from the table in Phase 0: a long page is read on with `source_read` (the whole page is stored) and `web_read` gained no offset; and a helper's allocation is the parent's remainder less a reply reserve of 30 seconds, 2 model calls and 2 tool calls. Items 0.2 to 0.6 are live in `495a2cc2`.
+
 ## 1. Why now
 
 ### 1.1 The incident that exposed the gap (30 November)

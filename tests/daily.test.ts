@@ -142,7 +142,7 @@ test("daily items and schedules are owner-scoped; due delivery survives worker r
     await pg.close();
   }
 });
-test("calendar is read-only, bounded and verifies owner/account before event reads", async () => {
+test("calendar is read-only, refuses a backwards range and verifies owner/account before event reads", async () => {
   const calls: { url: string; method: string }[] = [];
   const request = (async (input: any, init: any) => {
     const url = String(input);
@@ -173,8 +173,11 @@ test("calendar is read-only, bounded and verifies owner/account before event rea
     c.list("b", "2026-09-06T00:00:00Z", "2026-09-07T00:00:00Z"),
   );
   assert.equal(calls.length, 0);
-  await assert.rejects(() =>
-    c.list("a", "2026-09-06T00:00:00Z", "2027-09-07T00:00:00Z"),
+  // A range is refused only when its end is not after its start; a year-long range is
+  // read (journal 212: the 31-day ceiling is gone).
+  await assert.rejects(
+    () => c.list("a", "2026-09-07T00:00:00Z", "2026-09-06T00:00:00Z"),
+    /end after its start/,
   );
   assert.equal(calls.length, 0);
   const r = await c.list("a", "2026-09-06T00:00:00Z", "2026-09-07T00:00:00Z");

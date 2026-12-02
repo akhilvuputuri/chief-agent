@@ -1459,15 +1459,19 @@ export function telegram(
         "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
         [ctx.update.update_id],
       );
-    } catch {
+    } catch (error) {
       await assistant.failInput(user, inputId);
       await db.query(
         "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
         [ctx.update.update_id],
       );
+      const tooLong =
+        (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH";
       if (!deliveryGuard || (await deliveryGuard()))
         await ctx.reply(
-          `I could not finish that request. A tool may already have saved changes; ask me to list your roles before retrying. Voice notes must be under 3 minutes and 10 MB; images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`,
+          tooLong
+            ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
+            : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Voice notes must be under 3 minutes and 10 MB; images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`,
         );
     } finally {
       if (deliveryRun) await assistant.finishDelivery?.(user, deliveryRun);

@@ -459,3 +459,44 @@ test("unlinked preparation writes are rejected and legacy data remains readable"
   })) as any;
   assert.deepEqual(bob.tasks, []);
 });
+test("a long page is stored whole: web_read shows its first part and source_read reads the rest", async () => {
+  // Before 2 December 2026 the page was cut at 24,000 characters and the remainder could
+  // not be reached (journal 212).
+  const page = "A".repeat(24000) + "MIDDLE_MARKER" + "B".repeat(9000) + "END";
+  const long = new JobTools(db, {
+    call: async () => ({
+      untrusted: true,
+      content: page.slice(0, 24000),
+      truncated: true,
+      full: page,
+    }),
+  });
+  const first = (await long.execute("alice", run(), {
+    operation: "web_read",
+    url: "https://example.com/long",
+  })) as any;
+  assert.equal(first.content.length, 24000);
+  assert.equal(first.totalCharacters, page.length);
+  assert.equal(first.nextOffset, 24000);
+  assert.match(first.more, /source_read/);
+  assert.ok(!("full" in first));
+  let rest = "";
+  for (let offset: number | null = first.nextOffset; offset !== null;) {
+    const part = (await long.execute("alice", run(), {
+      operation: "source_read",
+      id: first.sourceId,
+      offset,
+    })) as any;
+    rest += part.content;
+    offset = part.nextOffset;
+  }
+  assert.equal(first.content + rest, page);
+  // A page that fits is returned as before, with nothing about a remainder.
+  const short = (await tools.execute("alice", run(), {
+    operation: "web_read",
+    url: "https://example.com/short",
+  })) as any;
+  assert.equal(short.content, "test");
+  assert.ok(!("nextOffset" in short));
+  assert.ok(!("totalCharacters" in short));
+});

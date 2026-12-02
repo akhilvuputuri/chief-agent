@@ -12,7 +12,7 @@ import {
   researchReport,
   researchReads,
 } from "./research-schema.js";
-import { Execution } from "./execution.js";
+import { Execution, lendable } from "./execution.js";
 import { jsonSchema } from "./runtime.js";
 import { spending, Spending } from "./spending.js";
 import { publicHttps } from "./security.js";
@@ -133,7 +133,13 @@ export async function runResearchSpecialist(
   const invalid = (message: string): never => {
     throw new Error("Research validation: " + message);
   };
-  const limits = profile?.limits ?? plugin!.limits;
+  // A caller's profile brings its own allocation (media, job alignment); a plugin research
+  // agent works within what the parent has left, less the reply reserve, and its manifest
+  // limits are not applied (journal 212).
+  const limits =
+    profile?.limits ??
+    lendable(await parent.remaining()) ??
+    invalid("remaining allocation is reserved for the coordinator's reply");
   if (
     plugin &&
     plugin.tools.some(

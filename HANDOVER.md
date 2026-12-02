@@ -5,6 +5,8 @@
 - **Operator:** settle an uncertain call with `docker exec hermes-companion-gateway-1 node dist/uncertain-cli.js list` and `... settle <call-id> failed|success "<basis>"` ([durable execution](docs/reliable-execution.md#inspecting-uncertain-writes)).
 - **Pending:** the rest of Phase 0 (conversation history budget, helper allocations and direct web tools, calendar read range, host hygiene), then the shell.
 
+> **Update, 2 December 2026:** the first change is live in `495a2cc2` (PR 537). The conversation history allowance ([journal 211](docs/journey/211-older-conversation-reaches-the-model.md), PR 538) is merged as `0925c1e6`. Helper allocations, direct web tools, the calendar range and the long-message reply ([journal 212](docs/journey/212-helpers-work-within-the-parents-allocation.md)) are tested, not yet released. Host hygiene and the shell are not started.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

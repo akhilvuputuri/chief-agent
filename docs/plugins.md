@@ -45,6 +45,9 @@ Three contracts exist: `findings/v1` (the general contract, described in [coordi
 - Output: `research_report` with exactly one result per target, statuses complete/partial/blocked, summary and evidence. The Zod definition in `src/research-schema.ts` is authoritative.
 - Evidence: complete results require evidence; exact quotations must occur in an owner-scoped source actually read by that child. These checks establish recorded support, not semantic correctness.
 - Limits: the definition's limits (at most 180 seconds, 12 model calls and 40 tool calls), further constrained by the parent's remaining allocation. All child usage is charged to the parent once. No dollar caps are introduced.
+
+  > **Update, 2 December 2026 ([journal 212](journey/212-helpers-work-within-the-parents-allocation.md)):** a definition's limits are no longer applied. A helper gets what its parent has left, less a reply reserve of 30 seconds, 2 model calls and 2 tool calls. The `limits` field stays in the manifest schema and its ceilings are still validated when a package is loaded.
+
 - Side effects: source storage and execution traces are host-managed. No user-record writes, private email/Calendar access, memory saves, external messages, recursive delegation or arbitrary shell execution.
 
 The coordinator may use its ordinary authorized tools after receiving a report. Importing a plugin does not authorize downstream changes.

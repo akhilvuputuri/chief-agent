@@ -520,6 +520,13 @@ test("photos and PDF documents reach the agent as bounded, owner-scoped attachme
     assert.equal(requests.length, 2);
     assert.match(replies.at(-1)!, /could not finish/);
     assert.equal(fetched.filter((u) => u.includes("secret")).length, 0);
+    // A message over the 20,000-character limit is told so, not given the generic reply
+    // (journal 212).
+    await bot.handleUpdate(update(7, { text: "x".repeat(20001) }));
+    assert.equal(requests.length, 2);
+    assert.match(replies.at(-1)!, /too long.*20,000 characters/);
+    assert.match(replies.at(-1)!, /Nothing was started/);
+    assert.doesNotMatch(replies.at(-1)!, /could not finish/);
     const events = (
       await pg.query(
         "SELECT type,data FROM events WHERE type LIKE 'image.%' OR type LIKE 'document.%' ORDER BY id",

@@ -533,7 +533,12 @@ export class Assistant {
     inputId?: string,
   ): Promise<Delivery> {
     if (!message.trim() || message.length > 20000)
-      throw new Error("Message must be between 1 and 20000 characters");
+      // The code lets the Telegram handler say what is wrong: before, an over-long
+      // message got the generic "could not finish" reply (journal 212).
+      throw Object.assign(
+        new Error("Message must be between 1 and 20000 characters"),
+        { code: "MESSAGE_LENGTH", length: message.length },
+      );
     await ensureUser(this.db, user);
     const run = randomUUID();
     const controller = new AbortController();

@@ -1,7 +1,7 @@
 # 209 — Why did one rejected schedule stop every write for two days?
 
 Work date(s): 2026-11-30 to 2026-12-02. Written/revised: 2026-12-02.
-Status: tested; not yet reviewed or released. The stuck call on production was settled by hand on 2 December. This is the first change of [the upgrade plan](../chief-computer-plan.md) (Phase 0, items 0.1 to 0.6).
+Status: released 2 December 2026 in `495a2cc2` (PR 537). The stuck call on production was settled by hand on 2 December. This is the first change of [the upgrade plan](../chief-computer-plan.md) (Phase 0, items 0.1 to 0.6).
 
 ## User-visible problem and preceding iteration
 
@@ -73,6 +73,14 @@ The corrected head was reviewed again; see the release closure.
 - **Tested:** the shard-balance test (`scripts/test-shard.test.mjs`) needed a recorded weight for the new test file (`tests/test-weights.json`); without it the six CI shards differed by 18 seconds against a limit of 15.
 - **Not measured:** a production turn in which a write fails and the model adapts; whether a failure reason ever carries text that should not be stored beyond what the two scrubbers remove (for example another party's token quoted by a provider).
 - **Unchanged:** approval cards, owner scoping, the single dispatch of every write, the Calendar, coding, Reader and link settlers, and the hourly minimum for recurring schedules (the plan proposes removing it separately).
+
+### Release closure — 2026-12-02
+
+[PR 537](https://github.com/akhilvuputuri/chief-agent/pull/537) merged as `495a2cc2`. An independent review (Claude Opus 5.5) approved head `6fd35158` with two should-fix items, then approved the corrected head `2b9f8ae6` with no new findings. All 12 PR checks passed on that head. On main, `checks` run 46907189076 and `release` run 46908116583 succeeded.
+
+Measured on the host over SSH, 2 December: `RELEASE_SHA` is `495a2cc2`, the gateway is healthy, `node dist/uncertain-cli.js list` inside the gateway container prints "No uncertain calls.", and the gateway logged no error-level line in the ten minutes after the release.
+
+Not yet observed: a production turn in which a write fails and the model adapts.
 
 ## Follow-up and next iteration
 
