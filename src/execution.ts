@@ -118,6 +118,40 @@ export const readOperations = new Set([
   // an unknown outcome must not stop the owner's writes (docs/public-browser.md).
   "public_browser",
 ]);
+/**
+ * Writes that act outside Chief's own database: another service holds the result, so a
+ * failure with no classified reason leaves the outcome unknown. Only these become
+ * "uncertain" on an unclassified failure or a restart, and an uncertain one blocks only
+ * further calls of the same operation. Every other write changes Chief's tables alone: its
+ * state can be read back with the tools the model already has, so a failure is reported to
+ * the model as a failure and nothing is locked (journal 209).
+ */
+export const externalWrites = new Set([
+  // Reader, through the MCP connection.
+  "mcp_write",
+  "link_save",
+  "link_move",
+  // Coding jobs: sandbox, GitHub and the worker.
+  "coding_start",
+  "coding_reply",
+  "coding_resume",
+  "coding_cancel",
+  "coding_job_update",
+  "coding_model_set",
+  // Settles itself (settleUncertainDrafts); kept so that path stays as it was.
+  "calendar_draft",
+  // Google Sheets.
+  "daily_sync",
+  "sheet_sync",
+  // IBKR.
+  "portfolio_connect",
+  "portfolio_disconnect",
+  "portfolio_order_draft",
+  "portfolio_order_draft_delete",
+  // The signed-in gathering browser acts on vendor sites.
+  "gather_browser",
+  "gather_capture",
+]);
 // Operation names the host defines. A model-invented tool name is logged as
 // "unknown" so model-chosen text never reaches the operational log.
 const knownOperations = new Set<string>([
@@ -500,8 +534,11 @@ export async function recoverRuntime(db: Database) {
   await db.query(
     `UPDATE work_tasks t SET used_ms=LEAST(t.budget_ms,t.used_ms+COALESCE((SELECT sum(GREATEST(0,EXTRACT(EPOCH FROM now()-r.updated_at)*1000))::bigint FROM runtime_runs r WHERE r.task_id=t.id AND r.state='running'),0)) WHERE EXISTS(SELECT 1 FROM runtime_runs r WHERE r.task_id=t.id AND r.state='running')`,
   );
+  // Only a write to another service is unknown after a restart; a write to Chief's own
+  // tables either committed or did not, and the model can read which.
   const calls = await db.query(
-    "UPDATE runtime_calls SET state=CASE WHEN is_write THEN 'uncertain' ELSE 'interrupted' END WHERE state='started' RETURNING state",
+    "UPDATE runtime_calls SET state=CASE WHEN is_write AND operation = ANY($1::text[]) THEN 'uncertain' ELSE 'interrupted' END WHERE state='started' RETURNING state",
+    [[...externalWrites]],
   );
   const tasks = await db.query(
     `UPDATE work_tasks SET status='paused',lease=NULL,pause_reason=CASE WHEN EXISTS(SELECT 1 FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.task_id=work_tasks.id AND c.state='uncertain') THEN 'uncertain_write' ELSE 'restart' END WHERE status IN ('active','queued','running') RETURNING id`,

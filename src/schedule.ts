@@ -1,4 +1,11 @@
 import { CronExpressionParser } from "cron-parser";
+import { ToolValidationError } from "./tool-errors.js";
+/**
+ * Every rejection is a ToolValidationError: parsing happens before any write, so the calling
+ * tool reports the reason to the model instead of an unclassified failure. On 30 November 2026
+ * a plain Error from here left a responsibility_create call uncertain and locked the owner's
+ * writes (journal 209).
+ */
 export class ScheduleParser {
   constructor(private clock: () => Date = () => new Date()) {}
   async next(
@@ -33,9 +40,12 @@ export class ScheduleParser {
         const iso = /([zZ]|[+-]\d\d:\d\d)$/.test(schedule)
           ? schedule
           : schedule + "+08:00";
+        const at = new Date(iso);
+        if (!Number.isFinite(at.getTime()))
+          throw new ToolValidationError("Invalid once schedule");
         parsed = {
           kind: "once",
-          run_at: new Date(iso).toISOString(),
+          run_at: at.toISOString(),
           display: schedule,
         };
       } else {
@@ -48,10 +58,12 @@ export class ScheduleParser {
           let hour = Number(natural[2]);
           const minute = Number(natural[3] ?? 0);
           if (natural[4]) {
-            if (hour < 1 || hour > 12) throw new Error("Invalid hour");
+            if (hour < 1 || hour > 12)
+              throw new ToolValidationError("Invalid hour");
             hour = (hour % 12) + (natural[4] === "pm" ? 12 : 0);
           }
-          if (hour > 23 || minute > 59) throw new Error("Invalid time");
+          if (hour > 23 || minute > 59)
+            throw new ToolValidationError("Invalid time");
           const days: Record<string, string> = {
             day: "*",
             daily: "*",
@@ -71,7 +83,8 @@ export class ScheduleParser {
     }
     if (parsed.kind === "once") {
       const next = Date.parse(parsed.run_at);
-      if (!Number.isFinite(next)) throw new Error("Invalid once schedule");
+      if (!Number.isFinite(next))
+        throw new ToolValidationError("Invalid once schedule");
       return {
         parsed,
         next: next > now.getTime() ? new Date(next).toISOString() : null,
@@ -79,7 +92,9 @@ export class ScheduleParser {
     }
     if (parsed.kind === "interval") {
       if (!Number.isFinite(parsed.minutes) || parsed.minutes < 60)
-        throw new Error("Recurring schedules must be at least hourly");
+        throw new ToolValidationError(
+          "Recurring schedules must be at least hourly",
+        );
       return {
         parsed,
         next: new Date(now.getTime() + parsed.minutes * 60000).toISOString(),
@@ -91,17 +106,27 @@ export class ScheduleParser {
       parsed.expr.trim().split(/\s+/).length !== 5 ||
       !/^\d{1,2}$/.test(parsed.expr.trim().split(/\s+/)[0]!)
     )
-      throw new Error(
+      throw new ToolValidationError(
         "Use five-field cron with one fixed minute; recurrence must be at least hourly",
       );
-    const cron = CronExpressionParser.parse(parsed.expr, {
-      currentDate: now,
-      tz: "Asia/Singapore",
-    });
-    const first = cron.next();
-    const second = cron.next();
-    if (second.getTime() - first.getTime() < 3600000)
-      throw new Error("Recurring schedules must be at least hourly");
-    return { parsed, next: first.toISOString() };
+    let first: number, second: number;
+    try {
+      const cron = CronExpressionParser.parse(parsed.expr, {
+        currentDate: now,
+        tz: "Asia/Singapore",
+      });
+      first = cron.next().getTime();
+      second = cron.next().getTime();
+    } catch (error) {
+      throw new ToolValidationError(
+        "Invalid cron expression" +
+          (error instanceof Error ? `: ${error.message}` : ""),
+      );
+    }
+    if (second - first < 3600000)
+      throw new ToolValidationError(
+        "Recurring schedules must be at least hourly",
+      );
+    return { parsed, next: new Date(first).toISOString() };
   }
 }

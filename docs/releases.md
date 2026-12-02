@@ -1,3 +1,10 @@
+## A failed write tells the model why, and locks only its own operation (2 December 2026)
+
+- **Code.** Schedule rejections are validation errors at the parser (`src/schedule.ts`). `TOOL_FAILED` carries the failing code's own reason, bounded and with credential shapes removed (`src/tool-errors.ts`); the scrubber now matches a Telegram bot token inside an API URL (`src/trace-scrub.ts`). Only writes to another service can be uncertain (`externalWrites` in `src/execution.ts`); an unclassified failure of any other write is a failure. Both are returned to the model and the turn continues. An uncertain call blocks only further calls of the same operation, and a pending Reader operation only Reader writes (`src/agent.ts`, `src/custom-agent.ts`). New operator command `dist/uncertain-cli.js` (`list`, `settle`).
+- **Why.** On 30 November a watch schedule under an hour threw a plain error. The call was left uncertain, the turn ended before the model saw the reason, and every later write and delegation for the owner was refused until an operator settled the call by hand on 2 December. See [journal 209](journey/209-failed-writes-reach-the-model.md) and [the upgrade plan](chief-computer-plan.md).
+- **Unchanged.** Approval cards, owner scoping, single dispatch of writes, the Calendar, coding, Reader and link settlers, and the hourly minimum for recurring schedules. No database or Compose change.
+- **Not measured.** A production turn in which a write fails and the model adapts.
+
 ## Three tests no longer depend on today's date (2 December 2026)
 
 - **Code.** Tests only: `tests/memory-repair.test.ts` and `tests/subscriptions.test.ts` take a judge mark and a reminder time from the current time.

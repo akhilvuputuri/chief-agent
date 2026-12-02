@@ -1204,7 +1204,7 @@ test("an interrupted card send is kept as uncertain, never resent", async () => 
   }
 });
 
-test("at the agent boundary, a pending Reader save blocks other writes but its own link's retry runs and settles it", async () => {
+test("at the agent boundary, a pending Reader save blocks other Reader writes but not unrelated ones, and its own link's retry runs and settles it", async () => {
   const { Assistant } = await import("../src/agent.js");
   const { CustomAgent } = await import("../src/custom-agent.js");
   const f = await fixture({ destination: "reader", p: 0.9 });
@@ -1235,14 +1235,19 @@ test("at the agent boundary, a pending Reader save blocks other writes but its o
             ],
           },
         });
-        // First turn: another write is refused while the Reader save is pending.
-        if (n === 1) return call("memory_set", { key: "a", value: "1" });
-        if (n === 2)
+        // First turn: another Reader save is refused while the first is pending, and a
+        // write that has nothing to do with Reader runs (journal 209).
+        if (n === 1)
+          return call("link_save", {
+            url: "https://news.example.com/2026/another-story",
+          });
+        if (n === 2) return call("memory_set", { key: "a", value: "1" });
+        if (n === 3)
           return {
             message: { role: "assistant" as const, content: "Blocked." },
           };
         // Second turn: saving the same link again is its retry, so it runs.
-        if (n === 3)
+        if (n === 4)
           return call("link_save", {
             url: "https://news.example.com/2026/city-budget?utm_source=again",
           });
@@ -1274,7 +1279,8 @@ test("at the agent boundary, a pending Reader save blocks other writes but its o
     assert.deepEqual(
       calls.map((c) => [c.operation, c.state, c.result?.error?.code ?? null]),
       [
-        ["memory_set", "failed", "WRITE_BLOCKED"],
+        ["link_save", "failed", "WRITE_BLOCKED"],
+        ["memory_set", "success", null],
         ["link_save", "success", null],
       ],
     );

@@ -20,14 +20,29 @@ import {
   type ReasoningEffort,
   type ToolDefinition,
 } from "./model.js";
-import { Stop, readOperations, type StopReason } from "./execution.js";
+import {
+  Stop,
+  externalWrites,
+  readOperations,
+  type StopReason,
+} from "./execution.js";
 import {
   toolError,
   NotDispatchedError,
+  OUTCOME_UNKNOWN,
   RepeatedFailureError,
   ToolValidationError,
   WriteBlockedError,
 } from "./tool-errors.js";
+/** The agent type an agent_run call names, or "" when its arguments do not parse. */
+function agentType(raw: string) {
+  try {
+    const type = (JSON.parse(raw) as { type?: unknown } | null)?.type;
+    return typeof type === "string" ? type : "";
+  } catch {
+    return "";
+  }
+}
 /** Model steps, with no successful call between them, in which one call form failed the same way before it is refused. */
 const REPEAT_LIMIT = 3;
 /**
@@ -240,10 +255,11 @@ export class CustomAgent implements Agent {
       { code: string; count: number; step: number }
     >();
     let step = 0;
-    // Set when the host refuses a write because an earlier write's outcome is uncertain.
-    // That refusal holds for the rest of this turn: later writes are refused without
-    // dispatch, and a successful read in between does not reset it.
-    let writesBlocked = "";
+    // Operations the host refused because an earlier call of the same operation has an
+    // unknown outcome, with the refusal text. A refusal holds for the rest of this turn:
+    // that operation is refused without dispatch, and a successful read in between does
+    // not reset it. Other operations are not affected (journal 209).
+    const blockedOperations = new Map<string, string>();
     // Turn progress for effort escalation: counts and tool names only.
     let toolCalls = 0,
       failedCalls = 0;
@@ -621,6 +637,11 @@ export class CustomAgent implements Agent {
           const op = call.function.name;
           const form = callForm(op, call.function.arguments);
           const exact = exactCall(op, call.function.arguments);
+          // A refusal is remembered per operation; for a delegation, per agent type.
+          const blockKey =
+            op === "agent_run"
+              ? `agent_run:${agentType(call.function.arguments)}`
+              : op;
           let result: unknown;
           let candidate: typeof finish;
           const start = Date.now();
@@ -672,13 +693,12 @@ export class CustomAgent implements Agent {
                 refused.count,
                 true,
               );
-            // A new delegation could only retry the refused writes in another context.
-            if (
-              writesBlocked &&
-              op !== "finish_turn" &&
-              (!readOperations.has(op) || op === "agent_run")
-            )
-              throw new WriteBlockedError(writesBlocked);
+            // An operation the host already refused in this request is not dispatched
+            // again, and neither is a second delegation to the agent type whose write was
+            // refused: it could only repeat the refusal in another context. Everything
+            // else, other delegations included, is unaffected.
+            const blocked = blockedOperations.get(blockKey);
+            if (blocked) throw new WriteBlockedError(blocked);
             // A child's last call may only report: another lookup could not be used.
             if (lastCallRefusal)
               throw new ToolValidationError(
@@ -773,11 +793,13 @@ export class CustomAgent implements Agent {
             await execution.endCall(journal, result);
             if (
               op === "agent_run" &&
-              !writesBlocked &&
+              !blockedOperations.has(blockKey) &&
               (result as { writesBlocked?: boolean })?.writesBlocked
             )
-              writesBlocked =
-                "A delegated agent's write was refused because an earlier write's outcome is uncertain";
+              blockedOperations.set(
+                blockKey,
+                "This agent's write was refused because an earlier call of the same operation has an unknown outcome",
+              );
             // Any success is progress and may supply what a failing form lacked
             // (such as an id from parcel_match), so every count starts again.
             failures.clear();
@@ -802,8 +824,11 @@ export class CustomAgent implements Agent {
             }
             if (error instanceof Stop) throw error;
             result = { error: toolError(error) };
-            if (error instanceof WriteBlockedError && !writesBlocked)
-              writesBlocked = error.message;
+            if (
+              error instanceof WriteBlockedError &&
+              !blockedOperations.has(blockKey)
+            )
+              blockedOperations.set(blockKey, error.message);
             // finish_turn stays available: refusing it would leave no way to answer.
             if (
               op !== "finish_turn" &&
@@ -833,20 +858,27 @@ export class CustomAgent implements Agent {
                       : prior.count + 1,
               });
             }
-            const uncertain =
+            const failure = (result as any).error.code as string;
+            // The action ran but its result could not be recorded: unknown for any write.
+            const unrecorded =
               dispatched &&
               op !== "finish_turn" &&
               !readOperations.has(op) &&
-              ["RESULT_UNRECORDED", "TOOL_FAILED"].includes(
-                (result as any).error.code,
-              );
+              failure === "RESULT_UNRECORDED";
+            // An unclassified failure of a write to another service: that service holds
+            // the outcome. A write to Chief's own tables is only a failure (externalWrites).
+            const unknown =
+              dispatched && failure === "TOOL_FAILED" && externalWrites.has(op);
+            if (unknown) (result as any).error.message += OUTCOME_UNKNOWN;
             if (op !== "finish_turn") failedCalls++;
             await execution.endCall(
               journal,
               result,
-              uncertain ? "uncertain" : "failed",
+              unrecorded || unknown ? "uncertain" : "failed",
             );
-            if (uncertain) throw new Stop("failed");
+            // The journal itself failed, so the run cannot continue on a sound record.
+            // Every other failure, unknown outcome included, returns to the model below.
+            if (unrecorded) throw new Stop("failed");
           } finally {
             await execution.elapsed(Date.now() - start);
           }

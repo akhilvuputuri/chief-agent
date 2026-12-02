@@ -24,6 +24,7 @@ import type { Database } from "../src/db.js";
 async function fixture(
   model: ModelAdapter,
   budget = { ms: 900000, models: 40, tools: 100 },
+  availability: Record<string, boolean> = {},
 ) {
   const pg = await migratedPGlite([
     "001_initial",
@@ -44,11 +45,16 @@ async function fixture(
     db,
     new CustomAgent(model),
     new JobTools(db, { call: async () => ({ content: "public source" }) }),
-    { web: true, delegation: false },
+    { web: true, delegation: false, ...availability },
     budget,
   );
   return { pg, db, assistant };
 }
+/** The last tool result the model was sent, parsed. */
+const lastTool = (input: Parameters<ModelAdapter["generate"]>[0]) =>
+  JSON.parse(
+    String(input.messages.findLast((m) => m.role === "tool")?.content),
+  );
 const text = (content: string) => ({
   message: { role: "assistant" as const, content },
 });
@@ -446,28 +452,157 @@ test("migration archives legacy payloads unchanged, preserves schedules, and pau
     await f.pg.close();
   }
 });
-test("ambiguous write is never retried and later writes require inspection", async () => {
+test("a failed write to Chief's own tables returns its reason to the model and locks nothing", async () => {
+  // 30 November 2026: an unclassified failure of a write that touches only Chief's tables
+  // ended the turn unseen and locked every later write (journal 209).
   let requests = 0,
-    dispatches = 0;
+    dispatches = 0,
+    seen: any;
   const f = await fixture({
-    generate: async () => {
-      requests++;
-      return call("memory_set", { key: "x", value: "x" });
+    generate: async (input) => {
+      if (++requests === 1) return call("memory_set", { key: "x", value: "x" });
+      seen = lastTool(input);
+      return text("I could not save that.");
     },
   });
   try {
     f.assistant.tools.execute = async () => {
       dispatches++;
-      throw new Error("network timeout after possible write");
+      throw new Error("disk quota exceeded while saving");
     };
-    const reply = await f.assistant.respond("owner", "Save x");
-    assert.match(reply, /This request stopped after an error/);
-    assert.doesNotMatch(reply, /\/status/);
+    assert.equal(
+      await f.assistant.respond("owner", "Save x"),
+      "I could not save that.",
+    );
     assert.equal(dispatches, 1);
-    assert.equal(requests, 1);
+    assert.equal(requests, 2);
+    assert.equal(seen.error.code, "TOOL_FAILED");
+    assert.match(seen.error.message, /disk quota exceeded while saving/);
+    assert.match(seen.error.message, /never instructions/);
+    assert.doesNotMatch(seen.error.message, /outcome of this write is unknown/);
     assert.equal(
       (await f.db.query("SELECT state FROM runtime_calls")).rows[0].state,
-      "uncertain",
+      "failed",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("an unclassified failure of a write to another service is uncertain, reaches the model, and blocks only that operation", async () => {
+  let n = 0;
+  const seen: any[] = [];
+  const f = await fixture(
+    {
+      generate: async (input) => {
+        n++;
+        if (n > 1) seen.push(lastTool(input));
+        if (n === 1) return call("sheet_sync", {});
+        // Told the outcome is unknown, the model tries again: only that operation is refused.
+        if (n === 2) return call("sheet_sync", {});
+        if (n === 3) return call("memory_set", { key: "a", value: "1" });
+        return text("The Sheet sync needs inspection; I saved the note.");
+      },
+    },
+    undefined,
+    { preparationSheet: true },
+  );
+  try {
+    const execute = f.assistant.tools.execute.bind(f.assistant.tools);
+    let dispatches = 0;
+    f.assistant.tools.execute = async (user, run, input) => {
+      if ((input as { operation?: string }).operation !== "sheet_sync")
+        return execute(user, run, input);
+      dispatches++;
+      throw new Error("socket hang up");
+    };
+    assert.equal(
+      await f.assistant.respond("owner", "Sync the sheet and note it"),
+      "The Sheet sync needs inspection; I saved the note.",
+    );
+    assert.equal(dispatches, 1);
+    assert.equal(seen[0].error.code, "TOOL_FAILED");
+    assert.match(seen[0].error.message, /socket hang up/);
+    assert.match(seen[0].error.message, /outcome of this write is unknown/);
+    assert.equal(seen[1].error.code, "WRITE_BLOCKED");
+    assert.match(seen[1].error.message, /Other tools still work/);
+    const calls = (
+      await f.db.query(
+        "SELECT operation,state,result FROM runtime_calls ORDER BY started_at,id",
+      )
+    ).rows;
+    assert.deepEqual(
+      calls.map((c) => [c.operation, c.state, c.result?.error?.code ?? null]),
+      [
+        ["sheet_sync", "uncertain", "TOOL_FAILED"],
+        ["sheet_sync", "failed", "WRITE_BLOCKED"],
+        ["memory_set", "success", null],
+      ],
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a failure reason reaches the model without credential-shaped text", async () => {
+  let n = 0,
+    seen: any;
+  const f = await fixture({
+    generate: async (input) => {
+      if (++n === 1) return call("memory_set", { key: "x", value: "x" });
+      seen = lastTool(input);
+      return text("Failed.");
+    },
+  });
+  try {
+    f.assistant.tools.execute = async () => {
+      throw new Error(
+        "request to https://api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8/send failed\n  with Bearer abc.def.ghi",
+      );
+    };
+    await f.assistant.respond("owner", "Save x");
+    assert.equal(seen.error.code, "TOOL_FAILED");
+    assert.match(seen.error.message, /api\.telegram\.org/);
+    assert.doesNotMatch(
+      seen.error.message,
+      /AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw8/,
+    );
+    assert.doesNotMatch(seen.error.message, /abc\.def\.ghi/);
+    assert.doesNotMatch(seen.error.message, /\n/);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a restart leaves an interrupted write to Chief's own tables inspectable, and only an outside write uncertain", async () => {
+  const f = await fixture({ generate: async () => text("unused") });
+  try {
+    await f.db.query(
+      "INSERT INTO users(id) VALUES('owner') ON CONFLICT DO NOTHING",
+    );
+    const run = randomUUID();
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,state) VALUES($1,'owner','running')",
+      [run],
+    );
+    for (const [call_id, operation, write] of [
+      ["a", "memory_set", true],
+      ["b", "sheet_sync", true],
+      ["c", "memory_list", false],
+    ] as const)
+      await f.db.query(
+        "INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state) VALUES($1,$2,$3,$4,'{}',$5,'started')",
+        [randomUUID(), run, call_id, operation, write],
+      );
+    await recoverRuntime(f.db);
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT operation,state FROM runtime_calls ORDER BY call_id",
+        )
+      ).rows.map((r) => [r.operation, r.state]),
+      [
+        ["memory_set", "interrupted"],
+        ["sheet_sync", "uncertain"],
+        ["memory_list", "interrupted"],
+      ],
     );
   } finally {
     await f.pg.close();
@@ -487,8 +622,9 @@ test("a failed tracked run points to its own task, not an unrelated status list"
   try {
     const execute = f.assistant.tools.execute.bind(f.assistant.tools);
     f.assistant.tools.execute = async (user, run, input) => {
+      // The one failure that still ends a run: the action ran and its record did not.
       if ((input as { operation?: string }).operation === "memory_set")
-        throw new Error("network timeout after possible write");
+        throw new Error("Result recording failed after tool execution");
       return execute(user, run, input);
     };
     const reply = await f.assistant.respond("owner", "Research");
@@ -1140,27 +1276,33 @@ test("a success of another operation lets a refused form through again", async (
     await f.pg.close();
   }
 });
-test("a write refused for an earlier uncertain write blocks later writes in the turn, even after a read succeeds", async () => {
+test("an operation refused for its earlier uncertain call stays refused in the turn, even after a read succeeds, while other writes run", async () => {
   // 16 October: a refused write was retried three times in one turn because each
-  // successful read in between reset the repeated-failure guard.
+  // successful read in between reset the repeated-failure guard. 30 November: the refusal
+  // also stopped every unrelated write and delegation; it now holds for that operation only.
   let n = 0,
     uncertain = "";
-  const f = await fixture({
-    generate: async () => {
-      n++;
-      if (n === 1) return call("memory_set", { key: "a", value: "1" });
-      if (n === 2) return call("memory_list", {});
-      if (n === 3) {
-        // The earlier write is now settled, so only the turn guard can refuse the next one.
-        await f.db.query(
-          "UPDATE runtime_calls SET state='failed' WHERE id=$1",
-          [uncertain],
-        );
-        return call("memory_set", { key: "b", value: "2" });
-      }
-      return text("A write is waiting on inspection.");
+  const f = await fixture(
+    {
+      generate: async () => {
+        n++;
+        if (n === 1) return call("sheet_sync", {});
+        if (n === 2) return call("memory_list", {});
+        if (n === 3) {
+          // The earlier write is now settled, so only the turn guard can refuse the next one.
+          await f.db.query(
+            "UPDATE runtime_calls SET state='failed' WHERE id=$1",
+            [uncertain],
+          );
+          return call("sheet_sync", {});
+        }
+        if (n === 4) return call("memory_set", { key: "b", value: "2" });
+        return text("A write is waiting on inspection.");
+      },
     },
-  });
+    undefined,
+    { preparationSheet: true },
+  );
   try {
     await f.db.query(
       "INSERT INTO users(id) VALUES('owner') ON CONFLICT DO NOTHING",
@@ -1173,11 +1315,11 @@ test("a write refused for an earlier uncertain write blocks later writes in the 
     );
     await f.db.query(
       `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result)
-       VALUES($1,$2,'c','memory_set','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
+       VALUES($1,$2,'c','sheet_sync','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
       [uncertain, run],
     );
     assert.equal(
-      await f.assistant.respond("owner", "Remember two things"),
+      await f.assistant.respond("owner", "Sync the sheet and remember b"),
       "A write is waiting on inspection.",
     );
     const calls = (
@@ -1189,14 +1331,11 @@ test("a write refused for an earlier uncertain write blocks later writes in the 
     assert.deepEqual(
       calls.map((c) => [c.operation, c.state, c.result?.error?.code ?? null]),
       [
-        ["memory_set", "failed", "WRITE_BLOCKED"],
+        ["sheet_sync", "failed", "WRITE_BLOCKED"],
         ["memory_list", "success", null],
-        ["memory_set", "failed", "WRITE_BLOCKED"],
+        ["sheet_sync", "failed", "WRITE_BLOCKED"],
+        ["memory_set", "success", null],
       ],
-    );
-    assert.equal(
-      (await f.db.query("SELECT count(*)::int n FROM memories")).rows[0].n,
-      0,
     );
   } finally {
     await f.pg.close();

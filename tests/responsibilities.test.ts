@@ -524,6 +524,59 @@ test("an unattended parcel record keeps a long sender and subject within the sch
     await f.pg.close();
   }
 });
+test("a watch schedule the parser rejects is a validation failure that saves nothing", async () => {
+  // 30 November 2026: "every 15m" threw a plain Error here, which left the call uncertain,
+  // ended the turn before the model saw the reason, and locked the owner's writes (journal 209).
+  const f = await fixture();
+  try {
+    const { toolError, ToolValidationError } =
+      await import("../src/tool-errors.js");
+    for (const schedule of ["every 15m", "*/10 * * * *", "daily at 25:00"]) {
+      const error = await f.service
+        .call("a", f.run, {
+          operation: "responsibility_create",
+          spec: {
+            title: "Synthetic flight",
+            outcome: "Know when the flight lands",
+            publicQuery: "synthetic flight status",
+            schedule,
+            notifyWhen: "Landed or diverted",
+            end: "until_cancelled",
+          },
+        })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      assert.ok(error instanceof ToolValidationError, schedule);
+      assert.equal(toolError(error).code, "VALIDATION_FAILED");
+    }
+    assert.match(
+      toolError(
+        await f.service
+          .call("a", f.run, {
+            operation: "responsibility_create",
+            spec: {
+              title: "Synthetic flight",
+              outcome: "Know when the flight lands",
+              publicQuery: "synthetic flight status",
+              schedule: "every 15m",
+              notifyWhen: "Landed or diverted",
+              end: "until_cancelled",
+            },
+          })
+          .catch((e: unknown) => e),
+      ).message,
+      /at least hourly/,
+    );
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM approvals")).rows[0].n,
+      0,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
 test("restart pauses investigation and ambiguous delivery is never resent", async () => {
   const f = await fixture();
   try {
