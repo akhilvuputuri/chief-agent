@@ -771,12 +771,18 @@ test("real Assistant: a routine's run is told it may stay silent, stops its own 
 test("a routine that keeps failing tells the owner once, and again after it has worked", async () => {
   const f = await fixture();
   try {
-    const { routine } = await launched(f);
+    const { routine, task } = await launched(f);
     const sent: string[] = [];
     const delivery = new RoutineDelivery(f.db, async (_user, payload) => {
       sent.push(payload.reply);
     });
-    let outcome: "failed" | "answer" = "failed";
+    type Outcome = "failed" | "budget_exhausted" | "answer";
+    let outcome: Outcome = "failed";
+    const replies: Record<Outcome, string> = {
+      failed: "This request stopped after an error.",
+      budget_exhausted: "The execution budget is used up.",
+      answer: "All good.",
+    };
     const worker = new WorkWorker(
       f.db,
       async (user, id) => {
@@ -785,18 +791,12 @@ test("a routine that keeps failing tells the owner once, and again after it has 
           "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,$2,$3,'stopped',$4)",
           [run, user, id, outcome],
         );
-        if (outcome === "failed")
+        if (outcome !== "answer")
           await f.db.query(
-            "UPDATE work_tasks SET status='paused',pause_reason='failed' WHERE id=$1",
-            [id],
+            "UPDATE work_tasks SET status='paused',pause_reason=$2 WHERE id=$1",
+            [id, outcome],
           );
-        return outcome === "failed"
-          ? {
-              reply: "This request stopped after an error.",
-              runId: run,
-              reason: "failed",
-            }
-          : { reply: "All good.", runId: run, reason: "answer" };
+        return { reply: replies[outcome], runId: run, reason: outcome };
       },
       async () => {
         throw Error("Must use durable delivery");
@@ -804,7 +804,8 @@ test("a routine that keeps failing tells the owner once, and again after it has 
       (user, id, p) => delivery.capture(user, id, p),
     );
     let minutes = 0;
-    const slot = async () => {
+    const slot = async (next: Outcome) => {
+      outcome = next;
       minutes += 5;
       await new RoutineScheduler(
         f.db,
@@ -814,19 +815,34 @@ test("a routine that keeps failing tells the owner once, and again after it has 
       await worker.tick();
       await delivery.tick();
     };
-    await worker.tick();
-    await delivery.tick();
-    await slot();
-    await slot();
-    assert.deepEqual(sent, ["This request stopped after an error."]);
-    outcome = "answer";
-    await slot();
-    outcome = "failed";
-    await slot();
+    // The first run is cut off by a restart: it ends as failed and the owner is told nothing
+    // (found in review: judging by how the previous run ended would hide every later failure).
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,'a',$2,'stopped','failed')",
+      [randomUUID(), task.id],
+    );
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='restart' WHERE id=$1",
+      [task.id],
+    );
+    await slot("failed");
+    assert.deepEqual(sent, [replies.failed]);
+    // The same failure again is not repeated.
+    await slot("failed");
+    await slot("failed");
+    assert.deepEqual(sent, [replies.failed]);
+    // A different reason is new information.
+    await slot("budget_exhausted");
+    assert.deepEqual(sent, [replies.failed, replies.budget_exhausted]);
+    // After a run has replied, the next failure is told again.
+    await slot("answer");
+    await slot("failed");
+    await slot("failed");
     assert.deepEqual(sent, [
-      "This request stopped after an error.",
-      "All good.",
-      "This request stopped after an error.",
+      replies.failed,
+      replies.budget_exhausted,
+      replies.answer,
+      replies.failed,
     ]);
     assert.equal(
       (
@@ -835,7 +851,7 @@ test("a routine that keeps failing tells the owner once, and again after it has 
           [routine.id],
         )
       ).rows[0].n,
-      5,
+      8,
     );
   } finally {
     await f.pg.close();

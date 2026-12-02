@@ -40,7 +40,7 @@ Each of the five is a rule the host added, not something the model could not do.
 - **Chief has the routine tools itself** (`plugins/registry.json`). They were delegated to the daily agent, so the coordinator could neither write a routine's instruction directly nor, in a routine's run, stop that routine without a delegation. The daily agent keeps them.
 - **No activity shown for a routine's run** (`src/main.ts`). No typing indicator and no narration on the way: the run sends its reply or nothing.
 - **A failed run no longer blocks the routine** (`src/routines.ts`). An occurrence overlaps an earlier run that is queued, running or waiting for the owner (an approval, an answer, an uncertain write). Any other paused run (failed, out of allocation, cut off by a restart) is cancelled as the next one launches.
-- **A routine that keeps failing says so once** (`src/routines.ts`). The host's notice for a run that stopped without an answer is sent only when the routine's previous run did not stop the same way.
+- **A routine that keeps failing says so once** (`src/routines.ts`). The host's notice for a run it stopped is left unsent only when the owner has already been sent one for the same reason and no run of the routine has replied since. A cancelled run is always acknowledged.
 - **Three background turns at once** (`src/work-worker.ts`), in place of one.
 - **How a run knows it belongs to a routine.** The scheduler records the routine's ID on the task it creates (`delivery_context.routineId`), the same field a watch uses to mark its tasks. A task queued before this release has no such mark and behaves as before.
 - **Descriptions** (`src/runtime.ts`, `src/context.ts`, `plugins/core/agents/daily.md`): `routine_create` says a run is a new turn with the shell and none of the conversation, and that a check should say in its instruction what is worth telling the owner and when to cancel itself.
@@ -56,6 +56,8 @@ Review (3 December, Claude Opus 5.5, head `c26d757b`): approved, with three shou
   - The notes said a watch investigates on every scheduled occurrence. It does not: `src/responsibility-worker.ts` starts at most 6 investigations a watch a day and 25 an owner. A watch on a 15-minute schedule is accepted now and stops investigating after its sixth run of the day. The `responsibility_create` description now says so and points to a routine for frequent checks.
 - **Nits taken:** the notes now say a run may change its routine's instruction and name too, and that a quiet run with recorded plan steps is left paused.
 - **Noted, not changed:** a watch on a one-minute schedule stores a candidate row per slot, and nothing prunes them yet.
+
+Second round (head `407af6ab`): changes requested, for one defect in the new repeated-failure rule. It judged "already told" by how the previous run had ended. A run cut off by a restart, or one that threw, also ends as failed and tells the owner nothing, so a routine that then really failed would have stayed silent on every slot. The rule now reads what was saved for sending. Noted, not changed: if the next occurrence launches in the moment between a run finishing and its reply being saved, that run's task is recorded as cancelled instead of done; the reply is still sent.
 
 The corrected head was reviewed again; see the release closure.
 

@@ -143,10 +143,14 @@ export class RoutineTools {
   }
 }
 
-/** True for a run that ended without the model's own reply: failed, cancelled, out of allocation. */
+/** The reasons a run ends that count as it having worked: the model's own reply. */
+const REPLIED = ["answer", "awaiting_user", "awaiting_approval"];
+/**
+ * True for a run the host stopped and wrote the notice for: failed, out of allocation.
+ * A cancelled run is the owner's own doing and is always acknowledged.
+ */
 const stopped = (reason?: string | null) =>
-  !!reason &&
-  !["answer", "awaiting_user", "awaiting_approval"].includes(reason);
+  !!reason && reason !== "cancelled" && !REPLIED.includes(reason);
 
 /** Coalesce downtime to one occurrence, retaining the interval's original phase. */
 export function dueWindow(parsed: any, first: Date, now: Date) {
@@ -286,18 +290,29 @@ export class RoutineDelivery {
       return true;
     }
     if (o && stopped(payload.reason)) {
-      // A routine that keeps failing says so once. The host's notice for a run that stopped
-      // without an answer is sent only when the routine's previous run did not stop the
-      // same way; otherwise a provider outage would message the owner on every slot.
-      const previous = (
+      // A routine that keeps failing says so once; otherwise a provider outage would message
+      // the owner on every slot. The notice is left unsent only when the owner has already
+      // been sent one for the same reason and no run of the routine has replied since.
+      // "Already sent" is read from the saved deliveries, never from how a run ended: a run
+      // cut off by a restart or one that threw also ends as failed, and tells the owner
+      // nothing.
+      const earlier = (
         await this.db.query(
-          `SELECT (SELECT r.stop_reason FROM runtime_runs r WHERE r.task_id=p.task_id ORDER BY r.started_at DESC,r.id DESC LIMIT 1) AS reason
-           FROM routine_occurrences c JOIN routine_occurrences p ON p.routine_id=c.routine_id AND p.task_id IS NOT NULL AND p.scheduled_at<c.scheduled_at
-           WHERE c.id=$1 ORDER BY p.scheduled_at DESC LIMIT 1`,
-          [o.id],
+          `SELECT
+            (SELECT max(p.scheduled_at) FROM routine_occurrences p JOIN routine_deliveries d ON d.occurrence_id=p.id
+              WHERE p.routine_id=c.routine_id AND p.scheduled_at<c.scheduled_at AND d.payload->>'reason'=$2) AS told,
+            (SELECT max(p.scheduled_at) FROM routine_occurrences p JOIN runtime_runs r ON r.task_id=p.task_id
+              WHERE p.routine_id=c.routine_id AND p.scheduled_at<c.scheduled_at AND r.stop_reason=ANY($3::text[])) AS replied
+           FROM routine_occurrences c WHERE c.id=$1`,
+          [o.id, payload.reason, REPLIED],
         )
       ).rows[0];
-      if (stopped(previous?.reason)) {
+      if (
+        earlier?.told &&
+        (!earlier.replied ||
+          new Date(earlier.replied).getTime() <
+            new Date(earlier.told).getTime())
+      ) {
         opsLog("routine.failure_repeated", "warn", {
           ref: o.id,
           runId: payload.runId ?? undefined,
