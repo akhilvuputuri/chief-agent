@@ -1,7 +1,7 @@
 # 210 — Why did three tests start failing with no code change?
 
 Work date(s): 2026-12-02. Written/revised: 2026-12-02.
-Status: tested; not yet reviewed or released. Tests only.
+Status: released 2 December 2026 in `6e4c5c20` (PR 536). Tests only.
 
 ## User-visible problem and preceding iteration
 
@@ -35,6 +35,12 @@ Review: pending.
 
 - **Tested (2 December):** the two files pass, 61 of 61.
 - **Not checked:** other tests for the same pattern. `tests/subscriptions.test.ts` uses `2026-12-01` in many places with an injected clock, and those pass today.
+
+### Release closure — 2026-12-02
+
+[PR 536](https://github.com/akhilvuputuri/chief-agent/pull/536) merged as `6e4c5c20` after an independent review (Claude Opus 5.5) approved its exact head `506b7536` in one round; the reviewer reran the two files (61 of 61) and confirmed the diagnosis by reading `judgeFactRows`. All 12 PR checks passed. On main, `checks` run 46898800997 and `release` run 46899604828 succeeded; the host reports `RELEASE_SHA` `6e4c5c20` and a healthy gateway (measured over SSH, 2 December). No product code changed.
+
+Reviewer's notes, not acted on here: "began to fail on 28 November" is UTC (29 November 04:00 in Singapore); and `tests/memory-repair.test.ts` runs one learner night at a fixed 17 December 2026 while rows carry real-clock times, which the reviewer expects to keep passing but could not rule out.
 
 ## Follow-up and next iteration
 

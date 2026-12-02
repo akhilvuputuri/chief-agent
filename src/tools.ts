@@ -135,7 +135,8 @@ export class JobTools {
             user,
             run,
             a.operation,
-            JSON.stringify(toolError(error)),
+            // A receipt is a proof record: it keeps the code and never the provider's text.
+            JSON.stringify(toolError(error, { reason: false })),
           ],
         );
       throw error;

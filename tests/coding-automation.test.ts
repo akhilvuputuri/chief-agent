@@ -614,7 +614,10 @@ test("ordinary approved drafts become ready before waiting for Devin, without gr
   assert.equal(f.counts().merges, 1);
 });
 
-test("model preference reads remain interrupted reads after restart; sets remain uncertain writes", async (t) => {
+test("model preference reads and sets are both interrupted after restart: a set is a write to Chief's own settings", async (t) => {
+  // Until 2 December 2026 an interrupted set was left uncertain. The preference is a row
+  // in Chief's database that coding_models reads back, and setting it again changes
+  // nothing, so it is not one of the outside writes (journal 209).
   const f = await fixture(t);
   for (const op of ["coding_models", "coding_model_set"]) {
     const run = randomUUID();
@@ -638,7 +641,7 @@ test("model preference reads remain interrupted reads after restart; sets remain
     )
   ).rows;
   assert.deepEqual(rows, [
-    { operation: "coding_model_set", is_write: true, state: "uncertain" },
+    { operation: "coding_model_set", is_write: true, state: "interrupted" },
     { operation: "coding_models", is_write: false, state: "interrupted" },
   ]);
 });

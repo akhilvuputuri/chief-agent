@@ -225,7 +225,8 @@ test("restart preserves checkpoint and uncertain write journal without replay", 
   try {
     await ex.start();
     await ex.checkpoint([user("save this"), answer("checking")]);
-    await ex.beginCall("a", "memory_set", { key: "a", value: "b" });
+    // A write to another service: only those are unknown after a restart (journal 209).
+    await ex.beginCall("a", "portfolio_disconnect", {});
     await recoverRuntime(f.db);
     assert.equal(
       (await f.db.query("SELECT state FROM runtime_calls")).rows[0].state,

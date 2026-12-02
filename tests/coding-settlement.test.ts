@@ -155,8 +155,8 @@ test("a refused write is reported as WRITE_BLOCKED, telling the model not to ret
   );
   assert.equal(e.code, "WRITE_BLOCKED");
   assert.equal(e.retryable, false);
-  assert.match(e.message, /writes\. No further writes run in this request/);
-  assert.match(e.message, /Do not retry/);
+  assert.match(e.message, /writes\. Other tools still work/);
+  assert.match(e.message, /Do not retry this operation/);
 });
 test("an upper-case job id still finds the lower-case stored revision, so a call that wrote stays uncertain", async () => {
   const f = await fixture();

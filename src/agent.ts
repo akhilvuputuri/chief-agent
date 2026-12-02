@@ -24,6 +24,7 @@ import {
   Execution,
   Stop,
   defaultBudget,
+  externalWrites,
   readOperations,
   settleUncertainCoding,
   settleUncertainDrafts,
@@ -62,6 +63,8 @@ import {
   type EffortDecision,
   type EffortPicker,
 } from "./effort.js";
+/** Writes that go to Reader through the MCP connection; a pending Reader operation holds back only these. */
+const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
   run(request: AgentRequest): Promise<AgentResponse>;
 }
@@ -1595,7 +1598,10 @@ export class Assistant {
       op !== "work_status"
     )
       throw new Error("Task scope changed; inspect current work");
-    if (!readOperations.has(op)) {
+    // Only a write to another service can be left with an unknown outcome, so only those
+    // are checked, and each is held back only by an earlier call of the same operation
+    // (externalWrites in src/execution.ts; journal 209).
+    if (externalWrites.has(op)) {
       const unresolved = () =>
         this.db.query(
           "SELECT c.operation,c.arguments FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.user_id=$1 AND c.state='uncertain'",
@@ -1665,8 +1671,10 @@ export class Assistant {
           input,
           uncertain.rows,
         ));
+      // A pending Reader operation holds back only the writes that go to Reader.
       if (
         this.tools.mcp &&
+        READER_WRITES.has(op) &&
         !(await this.tools.mcp.pendingAllows(scope.user, input)) &&
         !(
           linkRetry &&
@@ -1676,11 +1684,12 @@ export class Assistant {
         throw new WriteBlockedError(
           "An uncertain write requires inspection: reconcile the pending MCP operation first",
         );
-      if (uncertain.rows.length && !exactMcpReplay && !linkRetry)
+      const same = uncertain.rows.filter((r) => r.operation === op);
+      if (same.length && !exactMcpReplay && !linkRetry)
         throw new WriteBlockedError(
-          uncertain.rows.every((r) => r.operation === "calendar_draft")
-            ? "An uncertain write requires inspection before further writes. It is an earlier Calendar draft attempt. It is checked again on the owner's next write, from two minutes after it started, and cleared if it saved nothing; ask the owner to try again then, or request operator inspection if it persists."
-            : "An uncertain write requires inspection before further writes",
+          op === "calendar_draft"
+            ? "An uncertain write requires inspection before another Calendar draft. It is an earlier Calendar draft attempt. It is checked again on the owner's next draft, from two minutes after it started, and cleared if it saved nothing; ask the owner to try again then, or request operator inspection if it persists."
+            : `An uncertain write requires inspection: an earlier ${op} has an unknown outcome and must be settled before ${op} runs again`,
         );
     }
     // Authorization awaits above may overlap new input. This is the actual dispatcher boundary.

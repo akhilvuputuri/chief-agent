@@ -149,6 +149,7 @@
   "tests/trace-alerts.test.ts": 0.1,
   "tests/trace-backfill.test.ts": 6.2,
   "tests/turn-feedback.test.ts": 0,
+  "tests/uncertain-cli.test.ts": 3,
   "tests/work-selection.test.ts": 3.6,
   "tests/work.test.ts": 9.3,
   "tests/coding-one-session.test.ts": 12

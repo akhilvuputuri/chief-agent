@@ -808,59 +808,68 @@ test("a brief naming more targets than a contract allows is refused, never silen
     await pg.close();
   }
 });
-test("a delegated agent's refused write blocks the coordinator from delegating again in that turn", async () => {
-  // Devin, PR 249: a child's WRITE_BLOCKED did not reach the coordinator, which could re-delegate the same write.
+test("a delegated agent's refused write stops a second delegation to that agent in the turn, and no other", async () => {
+  // Devin, PR 249: a child's WRITE_BLOCKED did not reach the coordinator, which could
+  // re-delegate the same write. 30 November 2026: the refusal then stopped every delegation;
+  // it now holds for the agent type whose write was refused (journal 209).
   const { pg, db } = await database();
-  const job = randomUUID();
   let coordinatorCalls = 0,
-    agentCalls = 0;
+    dailyCalls = 0,
+    jobsCalls = 0;
   const behaviour = async (input: Parameters<ModelAdapter["generate"]>[0]) => {
-    if (system(input).includes("You are the jobs agent")) {
-      agentCalls++;
-      if (agentCalls === 1) return call("job_delete", { id: job });
-      if (agentCalls === 2) {
+    if (system(input).includes("You are the portfolio agent")) {
+      dailyCalls++;
+      if (dailyCalls === 1) return call("portfolio_disconnect", {});
+      if (dailyCalls === 2) {
         assert.equal(lastTool(input).error.code, "WRITE_BLOCKED");
         return call("agent_report", {
           status: "blocked",
-          summary: "The delete was refused: an earlier write needs inspection.",
+          summary:
+            "The disconnect was refused: an earlier one needs inspection.",
           findings: [],
           refs: [],
         });
       }
       return text("done");
     }
+    if (system(input).includes("You are the jobs agent")) {
+      jobsCalls++;
+      return call("agent_report", {
+        status: "complete",
+        summary: "No roles saved.",
+        findings: [],
+        refs: [],
+      });
+    }
     coordinatorCalls++;
     if (coordinatorCalls === 1)
       return call("agent_run", {
-        type: "jobs",
-        objective: "Delete the Acme role",
-        context: `Role id ${job}`,
+        type: "portfolio",
+        objective: "Disconnect IBKR",
       });
     if (coordinatorCalls === 2) {
       assert.equal(lastTool(input).result.writesBlocked, true);
       return call("agent_run", {
-        type: "jobs",
-        objective: "Try deleting the Acme role again",
-        context: `Role id ${job}`,
+        type: "portfolio",
+        objective: "Try disconnecting IBKR again",
       });
     }
     if (coordinatorCalls === 3) {
       assert.equal(lastTool(input).error.code, "WRITE_BLOCKED");
+      return call("agent_run", { type: "jobs", objective: "List roles" });
     }
-    return text("A write is waiting on inspection, so I could not delete it.");
+    if (coordinatorCalls === 4)
+      assert.equal(lastTool(input).result.status, "complete");
+    return text("The disconnect is waiting on inspection; no roles are saved.");
   };
   const main: ModelAdapter = { model: "main/model", generate: behaviour };
   const assistant = new Assistant(
     db,
     new CustomAgent(main, {}, (id) => ({ model: id, generate: behaviour })),
     new JobTools(db, { call: async () => ({}) }),
-    { web: true },
+    { web: true, portfolio: true },
   );
   try {
-    await db.query(
-      "INSERT INTO jobs(id,user_id,title,company) VALUES($1,'owner','Engineer','Acme')",
-      [job],
-    );
     const earlier = randomUUID();
     await db.query(
       "INSERT INTO runtime_runs(id,user_id,state,stop_reason) VALUES($1,'owner','stopped','failed')",
@@ -868,26 +877,25 @@ test("a delegated agent's refused write blocks the coordinator from delegating a
     );
     await db.query(
       `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result)
-       VALUES($1,$2,'c','memory_set','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
+       VALUES($1,$2,'c','portfolio_disconnect','{}',true,'uncertain','{"error":{"code":"TOOL_FAILED"}}')`,
       [randomUUID(), earlier],
     );
     const response = await assistant.respondDetailed(
       "owner",
-      "please delete the acme role",
+      "disconnect ibkr and list my roles",
     );
     assert.match(response.reply, /waiting on inspection/);
-    assert.equal(agentCalls, 2);
+    assert.equal(dailyCalls, 2);
+    assert.equal(jobsCalls, 1);
+    assert.equal(coordinatorCalls, 4);
+    // The portfolio agent ran once and the jobs agent once; the refused second portfolio run never started.
     assert.equal(
       (
         await db.query(
           "SELECT count(*)::int n FROM events WHERE type='agent.child_started'",
         )
       ).rows[0].n,
-      1,
-    );
-    assert.equal(
-      (await db.query("SELECT count(*)::int n FROM jobs")).rows[0].n,
-      1,
+      2,
     );
   } finally {
     await pg.close();

@@ -7,6 +7,12 @@ export function scrubTrace(value: unknown): any {
           /\b(?:sk-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{15,}|github_pat_[A-Za-z0-9_]{15,}|\d{7,12}:[A-Za-z0-9_-]{25,}|1\/\/[A-Za-z0-9_-]{20,})\b/g,
           "[REDACTED_CREDENTIAL]",
         )
+        // A Telegram bot token inside an API URL (".../bot<id>:<secret>/method"): the word
+        // boundary above does not match after "bot", and a failed request names that URL.
+        .replace(
+          /(?<=bot)\d{7,12}:[A-Za-z0-9_-]{25,}/g,
+          "[REDACTED_CREDENTIAL]",
+        )
         .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED_CREDENTIAL]")
         // Bare JWT-shaped values (library identity tokens); value pattern only, never a key name.
         .replace(

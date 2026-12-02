@@ -1,3 +1,10 @@
+# Upgrade plan and Phase 0 — in progress, 2 December 2026
+
+- **Direction (owner, 30 November 2026):** Chief owns the always-on machine it runs on and should be able to run anything there; coding boxes are extra compute, not an isolation layer. [The upgrade plan](docs/chief-computer-plan.md) turns that into phases and lists the decisions that are the owner's. This supersedes "No automatic shell execution" further down this file for the shell described in the plan; self-deployment is unchanged. No shell is built yet.
+- **Phase 0, first change ([journal 209](docs/journey/209-failed-writes-reach-the-model.md)):** a failed tool returns its own reason to the model and the turn continues; only writes to another service can be uncertain; an uncertain call holds back only its own operation. Tested, not yet released.
+- **Operator:** settle an uncertain call with `docker exec hermes-companion-gateway-1 node dist/uncertain-cli.js list` and `... settle <call-id> failed|success "<basis>"` ([durable execution](docs/reliable-execution.md#inspecting-uncertain-writes)).
+- **Pending:** the rest of Phase 0 (conversation history budget, helper allocations and direct web tools, calendar read range, host hygiene), then the shell.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

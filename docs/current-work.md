@@ -1,8 +1,18 @@
+# Chief upgrade plan, Phase 0: failed writes reach the model — tested, not yet released, 2 December 2026
+
+Branch `fix/failed-writes-reach-model`. [The upgrade plan](chief-computer-plan.md) follows the owner's direction of 30 November: Chief owns the always-on machine it runs on and gets a shell there. That direction supersedes the parked "shell workspace on an isolated box" noted below on 22 November. Nothing of the shell is built yet.
+
+This first change is Phase 0, items 0.1 to 0.6 ([journal 209](journey/209-failed-writes-reach-the-model.md)): schedule rejections are validation errors; a failed tool returns its own reason to the model and the turn continues; only writes to another service can be uncertain; an uncertain call holds back only its own operation; an operator command lists and settles uncertain calls. The one uncertain call on production was settled by hand on 2 December.
+
+Next: independent review and release; then the rest of Phase 0 (conversation history budget, helper allocations and direct web tools, calendar read range, host hygiene).
+
 # Three expired tests — tested, not yet released, 2 December 2026
 
 Branch `fix/date-dependent-tests`. Two memory-repair tests and one subscriptions test compared a fixed date with the real clock and have failed on an unchanged `main` since 28 November and 1 December, which blocks every release ([journal 210](journey/210-tests-that-expired.md)). Tests only.
 
 Next: independent review and release.
+
+> **Update, 2 December 2026:** live in `6e4c5c20` (PR 536, reviewed head `506b7536`); `checks` and `release` succeeded and the gateway is healthy on it.
 
 # Google connect from chat — tested, not yet released, 22 November 2026
 

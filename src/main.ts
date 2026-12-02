@@ -28,6 +28,7 @@ import {
 } from "./delivery-routing.js";
 import "./process-guard.js";
 import { errorFields, opsLog } from "./ops-log.js";
+import { registerSecretValues } from "./secret-values.js";
 import { startPolling, type Polling } from "./telegram-polling.js";
 import { RoutineScheduler, RoutineDelivery } from "./routines.js";
 import { Responsibilities } from "./responsibilities.js";
@@ -128,6 +129,9 @@ import {
 const startupError = (code: string, message: string) =>
   Object.assign(new Error(message), { code });
 const c = readConfig();
+// A failed tool's own reason reaches the model; the host's secrets are removed from it by
+// exact value (src/secret-values.ts, journal 209).
+registerSecretValues();
 // OpenTelemetry trace export (issue #323): off unless an OTLP endpoint is set.
 // A malformed endpoint disables export with a warning; telemetry never stops the gateway.
 let tracesUrl: string | undefined;
