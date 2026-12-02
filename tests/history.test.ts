@@ -831,6 +831,12 @@ test("a conversation that fits the allowance is read whole, from its first messa
     // 120 messages span three 40-message blocks; nothing was cut, so nothing is aligned away.
     assert.equal(recent.omitted, 0);
     assert.deepEqual(recent.messages, messages);
+    // The same when the conversation opens with a message from Chief: that reply has no
+    // question before it and is left out, which is not a cut, so everything after it stays.
+    const opened = [answer("Good morning. Two things today."), ...messages];
+    await f.store.append("other", null, 0, opened);
+    const second = await f.store.recent("other");
+    assert.deepEqual(second.messages, messages);
   } finally {
     await f.pg.close();
   }

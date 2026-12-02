@@ -326,8 +326,8 @@ export class HistoryStore {
             jsonb_build_object('offset',length(original->>'content')-300,'text',right(original->>'content',300)))
         ))::text) END AS payload FROM recoverable
     ), selected AS (
-      SELECT *,length(payload::text) AS characters,sum(length(payload::text)) OVER(ORDER BY ordinal DESC) AS chars,
-        count(*) FILTER(WHERE role='user') OVER(ORDER BY ordinal DESC) AS turns FROM projected
+      SELECT *,length(payload::text) AS characters,sum(length(payload::text)) OVER(ORDER BY ordinal DESC) AS chars
+        FROM projected
     ), limits AS (
       SELECT exchange_start,coalesce(sum(characters) FILTER(WHERE ordinal>=exchange_start),0) AS protected_chars
       FROM selected GROUP BY exchange_start
@@ -386,13 +386,15 @@ export class HistoryStore {
       historyAllowanceChars,
     );
     let earlier = bounded.messages;
-    // The window was cut when the allowance left something out, when the query's own
-    // bounds did (a row returned without its payload), or when the 1,000-message read
-    // did not reach the start. Only then is its start aligned: a conversation that fits
-    // whole is sent whole.
+    // The window was cut when the allowance left an owner message out, when the query's
+    // own bounds did (a row returned without its payload), or when more than the 1,000
+    // messages read exist. Only then is its start aligned: a conversation that fits whole
+    // is sent whole. A leading reply with no question before it, which boundHistory always
+    // drops, is not a cut.
+    const kept = new Set(earlier);
     const cut =
-      bounded.omitted > 0 ||
-      rows.length >= 1000 ||
+      older.some((m) => m.role === "user" && !kept.has(m)) ||
+      count - startOrdinal > 1000 ||
       rows.some((row) => row.ordinal < start && row.payload === null);
     // A cut window starts on a block boundary of message ordinals, so it moves once every
     // several turns and not on every turn: the provider's cached prefix then covers this

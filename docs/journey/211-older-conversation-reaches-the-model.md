@@ -51,7 +51,13 @@ Also changed, because the budget is gone:
 - `src/custom-agent.ts`, `src/ops-log.ts`: the `context.over_budget` event and its log line are removed.
 - Tests: `tests/history.test.ts` (old tool results excerpted with their reference; the window start holds across twelve turns; a very large latest exchange no longer evicts older history), `tests/context-continuity.test.ts`, `tests/context-budget.test.ts`, `tests/attachments.test.ts`, `tests/custom-runtime.test.ts`.
 
-Review: pending.
+Review (2 December, Claude Opus 5.5, head `f8f5c058`): approved, with one should-fix and nits, taken before merging.
+
+- **Should-fix:** the test for "the window was cut" also fired when `boundHistory` dropped a leading reply that had no question before it, so a conversation that opens with a message from Chief and fits whole would have lost up to 39 messages to the alignment. The test now asks whether an owner message was left out for size. A new assertion covers a conversation that opens with Chief's message.
+- **Nits taken:** the 1,000-message clause compares the stored count, not the rows returned; an unused SQL column is gone; `docs/email-search.md` has a dated note.
+- **Noted, not changed:** a block of 40 message ordinals holds the window still only while turns add fewer messages than that, so tool-heavy turns will move it every turn or two. The cache effect stays a hypothesis until measured. `src/coding/diagnostics.ts` and `scripts/cloud-release.py` still list `context.over_budget` among event types they read; old events remain readable.
+
+The corrected head was reviewed again; see the release closure.
 
 ## Verification and outcome
 
