@@ -62,7 +62,8 @@ Review: pending.
 
 ## Verification and outcome
 
-- **Tested:** see the release closure once recorded. `kite run check` result is recorded there.
+- **Tested (2 December, local, Node 22.23.4):** `kite test` reported all 8 groups of test files passing with no failed test; `kite run format:check`, `kite run typecheck`, `kite run check:coding` and `kite run check:pi` passed. `check:coding` passed with the project's Python 3.12 environment. Under this machine's Homebrew Python 3.15 two of its seeded-repair fixtures (both for a Python source file) exit 1 for every variant, the broken and the reference alike; this change touches no Python, and the same interpreter was not tried on `main`.
+- **Tested:** the shard-balance test (`scripts/test-shard.test.mjs`) needed a recorded weight for the new test file (`tests/test-weights.json`); without it the six CI shards differed by 18 seconds against a limit of 15.
 - **Not measured:** a production turn in which a write fails and the model adapts; whether a failure reason ever carries text that should not be stored beyond what the two scrubbers remove (for example another party's token quoted by a provider).
 - **Unchanged:** approval cards, owner scoping, the single dispatch of every write, the Calendar, coding, Reader and link settlers, and the hourly minimum for recurring schedules (the plan proposes removing it separately).
 
