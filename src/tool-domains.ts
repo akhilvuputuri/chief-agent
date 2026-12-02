@@ -34,6 +34,8 @@ export const CORE_OPERATIONS = new Set([
   "file_merge",
   // The coordinator's browser (src/browser-tool.ts): opens pages, emails and files, makes files.
   "browser",
+  // The coordinator's shell (src/shell-tool.ts): any command on Chief's own machine.
+  "shell",
 ]);
 
 export const TOOL_DOMAINS = [

@@ -17,6 +17,11 @@ RUN kite run build && kite install --omit=dev \
  && cp -r coding_runtime_pi/package.json coding_runtime_pi/dist /out/coding_runtime_pi/
 FROM node:22.23.4-bookworm-slim
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+# The coordinator's shell (docs/shell.md) runs commands in this container: the tools a
+# command is told it can count on. bash and coreutils come with the base image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq python3 python3-pip python3-venv ripgrep unzip \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /out/ ./

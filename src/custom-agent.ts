@@ -762,6 +762,8 @@ export class CustomAgent implements Agent {
                     // Its error text is page-controlled, and the call may be a click.
                     op === "public_browser" ||
                     op === "browser" ||
+                    // A command may have acted before it failed; the host never repeats one.
+                    op === "shell" ||
                     op.startsWith("job_alignment_") ||
                     attempt >= 2 ||
                     !(
@@ -795,7 +797,8 @@ export class CustomAgent implements Agent {
               !readOperations.has(op) ||
               op === "agent_run" ||
               op === "public_browser" ||
-              op === "browser"
+              op === "browser" ||
+              op === "shell"
             )
               refusals.clear();
             if (candidate) {

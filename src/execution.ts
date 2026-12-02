@@ -141,6 +141,11 @@ export const readOperations = new Set([
   // Acts on websites, but only in an anonymous session holding no owner account or record, so
   // an unknown outcome must not stop the owner's writes (docs/public-browser.md).
   "public_browser",
+  // A command can change things, here or elsewhere. It is listed with the reads so that it
+  // takes no part in the uncertain-write lock: a command that exits with an error is an
+  // ordinary result, and the model reads what happened from its output (docs/shell.md).
+  // It is never retried by the host (src/custom-agent.ts).
+  "shell",
 ]);
 /**
  * Writes that act outside Chief's own database: another service holds the result, so a

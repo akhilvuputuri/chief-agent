@@ -112,7 +112,7 @@ export async function delegateMedia(
   runAgent: (req: AgentRequest) => Promise<AgentResponse>,
   /** Host-resolved model and effort; the model ID is part of the reuse key. */
   choice?: AgentChoice,
-  /** The media agent's definition; its instructions and limits replace the built-in ones. */
+  /** The media agent's definition; its instructions replace the built-in ones (its limits are not applied, journal 212). */
   definition?: PluginAgent,
 ) {
   const model = choice?.model ?? "";

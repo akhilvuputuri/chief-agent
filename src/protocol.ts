@@ -86,6 +86,19 @@ const monitoringWindow = z
 const text = z.string().min(1).max(20000);
 // A file space handle (src/file-space.ts).
 const fileId = z.string().regex(/^f-[a-f0-9]{12}$/);
+/** The coordinator's shell (src/shell-tool.ts): one command run with bash on Chief's machine. */
+export const shellAction = z
+  .object({
+    operation: z.literal("shell"),
+    command: z.string().min(1).max(20000),
+    // Absolute, or relative to the shell's home directory; that directory when omitted.
+    cwd: z.string().min(1).max(500).optional(),
+    // Seconds before the command and everything it started are stopped; 120 when omitted.
+    // The time counts against the turn's allocation (15 minutes by default), so the most a
+    // single command may ask for leaves room for the turn to use its result.
+    timeoutSeconds: z.number().int().min(1).max(600).optional(),
+  })
+  .strict();
 /** The coordinator's browser (src/browser-tool.ts); one tool, its fields by action. */
 export const browserAction = z
   .object({
@@ -712,6 +725,7 @@ export const action = z.discriminatedUnion("operation", [
     })
     .strict(),
   browserAction,
+  shellAction,
   z
     .object({
       operation: z.literal("gmail_thread"),

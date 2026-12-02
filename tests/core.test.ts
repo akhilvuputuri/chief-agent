@@ -179,15 +179,30 @@ test("expired and denied approvals cannot be reused", async () => {
     1,
   );
 });
-test("invalid status, extra identity fields, and arbitrary shell requests are rejected", () => {
+test("invalid status, extra identity fields, and operations the host does not define are rejected", () => {
   assert.equal(
     action.safeParse({ operation: "job_list", user: "bob" }).success,
     false,
   );
+  // Until 2 December 2026 this test asserted that a shell request was rejected. The owner
+  // decided on 30 November that Chief owns its machine and gets a shell (docs/shell.md,
+  // journal 213), so `shell` is now a defined operation with a strict schema. What the host
+  // does not define is still rejected, as is an identity field on a shell request.
   assert.equal(
     action.safeParse({ operation: "shell", command: "whoami" }).success,
+    true,
+  );
+  assert.equal(
+    action.safeParse({ operation: "shell", command: "whoami", user: "bob" })
+      .success,
     false,
   );
+  for (const operation of ["exec", "eval", "run_command", "sudo"])
+    assert.equal(
+      action.safeParse({ operation, command: "whoami" }).success,
+      false,
+      operation,
+    );
   assert.equal(
     action.safeParse({
       operation: "job_update",

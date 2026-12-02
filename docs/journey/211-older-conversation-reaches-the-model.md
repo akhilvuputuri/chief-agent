@@ -1,7 +1,7 @@
 # 211 — Why does Chief see only a few thousand characters of earlier conversation?
 
 Work date(s): 2026-12-02. Written/revised: 2026-12-02.
-Status: tested; not yet reviewed or released. Phase 0, item 0.7 of [the upgrade plan](../chief-computer-plan.md). The owner's decision D3 there (how much earlier conversation per turn) was taken at the recommended 200,000 characters when Phase 0 was approved.
+Status: released 2 December 2026 in `0925c1e6` (PR 538). Phase 0, item 0.7 of [the upgrade plan](../chief-computer-plan.md). The owner's decision D3 there (how much earlier conversation per turn) was taken at the recommended 200,000 characters when Phase 0 was approved.
 
 ## User-visible problem and preceding iteration
 
@@ -64,6 +64,12 @@ The corrected head was reviewed again; see the release closure.
 - **Tested:** see the release closure once recorded.
 - **Not measured:** input tokens, cached tokens and cost per turn after release; whether replies use the extra history. The plan says to read these after a week.
 - **Hypothesis:** a full window adds up to about 55,000 input tokens to a call. Most of it should be read from cache within a burst of messages, and written again after a pause longer than the cache lifetime. The first production turns will show the real figures in `model.completed` (`prompt_tokens`, `cached_tokens`, `cache_write_tokens`).
+
+### Release closure — 2026-12-02
+
+[PR 538](https://github.com/akhilvuputuri/chief-agent/pull/538) merged as `0925c1e6`. An independent review (Claude Opus 5.5) approved head `f8f5c058` with one should-fix, then approved the corrected head `660e4781` with no new findings. All 12 PR checks passed on that head. On main, `checks` run 46910639802 and `release` run 46911409994 succeeded.
+
+Measured on the host over SSH, 2 December: `RELEASE_SHA` is `0925c1e6`, the gateway is healthy and logged no warning or error after the release. No owner message arrived in that window, so no `context.selected` event with the larger history exists yet.
 
 ## Follow-up and next iteration
 

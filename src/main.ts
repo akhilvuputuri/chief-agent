@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { LinkResolver, postEvidenceSchema } from "./link-resolution.js";
 import { PublicBrowser } from "./public-browser/client.js";
 import { BrowserTool } from "./browser-tool.js";
+import { ShellTool } from "./shell-tool.js";
 import { McpTools, loadMcpRegistry, parseMcpCredentials } from "./mcp.js";
 import { Gathering } from "./gathering/controller.js";
 import { FileVault } from "./gathering/vault.js";
@@ -821,6 +822,9 @@ const publicBrowserRpc =
 const publicBrowser = publicBrowserRpc
   ? new PublicBrowser(db, publicBrowserRpc)
   : undefined;
+// The coordinator's shell (docs/shell.md): commands run in this container, where bash exists.
+const shellCandidate = new ShellTool();
+const shellTool = shellCandidate.supported() ? shellCandidate : undefined;
 // The coordinator's browser shares the container (docs/public-browser.md).
 const browserTool = publicBrowserRpc
   ? new BrowserTool(
@@ -936,6 +940,7 @@ const availability: Record<string, boolean> = {
   ...(portfolio ? { portfolio: true } : {}),
   ...(portfolio?.orders ? { portfolioDrafts: true } : {}),
   ...(gathering ? { gathering: true } : {}),
+  ...(shellTool ? { shell: true } : {}),
 };
 const assistant = new Assistant(
   db,
@@ -983,6 +988,7 @@ const assistant = new Assistant(
     undefined,
     browserTool,
     googleConnect,
+    shellTool,
   ),
   availability,
   {

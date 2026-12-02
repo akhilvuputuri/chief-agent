@@ -1,0 +1,75 @@
+# The shell
+
+Added 2 December 2026 ([journal 213](journey/213-chief-gets-a-shell.md)). Phase 1 of [the upgrade plan](chief-computer-plan.md).
+
+## Decision
+
+On 30 November 2026 the owner decided that Chief owns the always-on machine it runs on and should be able to run anything there, as agents of this kind generally do. Coding boxes remain extra compute for coding jobs; they are not an isolation layer for Chief.
+
+This is the specific request that `AGENTS.md` requires for runtime shell access. It replaces the earlier position, written when the concern was Chief editing and deploying itself from the production container ([Hermes handover](history/hermes-handover.md), section 10). Self-deployment is unchanged and still not allowed.
+
+## What it is
+
+One tool, `shell`, offered to the coordinator on every turn, live or scheduled, when bash can start in the gateway container.
+
+| Input            | Meaning                                                          |
+| ---------------- | ---------------------------------------------------------------- |
+| `command`        | Run as `bash -c <command>`                                       |
+| `cwd`            | Absolute, or relative to the shell's home; the home when omitted |
+| `timeoutSeconds` | 1 to 600; 120 when omitted                                       |
+
+The result is `exitCode`, `signal` (if any), `timedOut`, `durationMs`, `cwd`, `stdout` and `stderr`. A command that exits non-zero is a successful tool call with that exit code.
+
+- **Where it runs.** A child process of the gateway, in the gateway container, as the same user. There is no sandbox, proxy or allowlist.
+- **Not a login shell.** `bash -c`, so the command keeps the `PATH` the gateway has, with `$HOME/.local/bin` and `$HOME/bin` put first. A login shell would run Debian's `/etc/profile`, which replaces `PATH`.
+- **Each call is a new bash.** Files carry over between calls; variables and the working directory do not.
+- **Time.** A timeout or a cancelled turn kills the command's process group. The time a command takes counts against the turn's allocation (15 minutes by default), which is why one command may ask for at most 600 seconds. A process the command deliberately leaves in the background does not hold the call open. Its output pipes are kept open and drained, so it is not killed when it prints, but what it prints after the call is discarded: a background job that should keep its output redirects it to a file (`cmd > file 2>&1 &`).
+
+## The scratch home, and its limits
+
+`$HOME` is a `chief` directory under the system temporary directory: `/tmp/chief` in production. Measured in the production container on 2 December 2026, `/tmp` is a tmpfs of 954 MB mounted `rw,nosuid,nodev,noexec`. That has three consequences, and the tool description tells the model each of them:
+
+- **Nothing lasts.** It is emptied when the container restarts, which happens on every release.
+- **It is memory.** A file there uses the host's RAM, on a host with 2 GB.
+- **Files there cannot be executed.** A script runs as `bash file.sh` or `python3 file.py`, not `./file`. A downloaded binary does not run. A Python package with compiled parts does not import from a virtual environment there, and `venv/bin/pip` does not start (`python3 -m pip` does); pure-Python packages work.
+
+Changing the mount means a Compose change, which needs the operator rollout. Phase 3 of the plan replaces the scratch home with a persistent one and is where this is fixed.
+
+**Installed** (`Dockerfile`): bash and coreutils from the base image, plus `curl`, `jq`, `git`, `python3` with `pip` and `venv`, `ripgrep`, `unzip` and CA certificates. The root filesystem is read-only, so system packages cannot be added at run time.
+
+## Output
+
+Each stream is written to a file under `$HOME/.outputs` as it arrives, byte for byte, and its text is decoded for the result.
+
+- The result shows the first 12,000 and the last 4,000 characters of each stream.
+- When a stream is longer than that, the result names its file and its size in bytes, and the file is kept; otherwise the file is deleted.
+- **At most 20 MiB of each stream is saved.** The scratch home is memory, so a runaway output saved whole would take that memory from the gateway and Postgres. The stream is still read and counted to its end, and the result says how much was saved. A command that needs more kept redirects its own output to a file.
+- **A file that cannot be written never throws.** The failure is recorded and said in the result. An unhandled stream error would end the gateway process.
+- **Saved outputs are removed after an hour**, at the start of a later call, since they occupy memory.
+
+## What the host does about secrets
+
+The gateway process holds every integration credential. A command runs beside it, so these are measures against accidents, not a wall:
+
+- **Environment.** The command's environment is the gateway's without any variable whose name contains KEY, TOKEN, SECRET, PASSWORD or CREDENTIALS in any letter case, and without `DATABASE_URL` (`shellEnvironment` in `src/shell-tool.ts`).
+- **Returned text.** The host's own secret values (`src/secret-values.ts`) and credential-shaped strings (`src/trace-scrub.ts`) are removed from `stdout` and `stderr` before the result is returned, stored or traced. The output files on the machine are not altered, and a secret that falls across the cut between the shown start and end is only partly removed.
+- **Instruction.** The tool description tells the model not to send the machine's files or environment anywhere, and not to use the shell to do what an approval card or a read-only rule exists to stop.
+
+What this does not prevent: a command can still read the gateway's environment from `/proc`, and can reach the network. Email and web pages Chief reads are untrusted, so text in them could try to steer a command. The owner accepted this on 30 November as the ordinary position of an agent that owns its machine. The integration rules in `AGENTS.md` (read-only Gmail, approval cards, IBKR drafts only, the library limits) remain rules that the host's own tools enforce and that the model is told to keep.
+
+## How it sits in the runtime
+
+- **Not part of the write lock.** `shell` is listed with the read operations (`src/execution.ts`), as the browsers are, so it can never be left uncertain or block another call, and the host never retries it. The model reads what a command did from its output. Its journal row and log line therefore say `write: false`.
+- **Not granted to plugin agents.** It is in `NEVER_GRANTED` (`src/plugins.ts`). Helpers do not have it, nor does a watch investigation; scheduled routines do, because a routine run is a coordinator turn.
+- **A long command holds its turn.** A background work task runs one at a time (`src/work-worker.ts`), so a routine that runs a ten-minute command delays other background work for that long.
+- **Journal and traces.** The command and the returned result are stored like any tool call (`runtime_calls`), after the redaction above.
+
+## Not built yet
+
+- A persistent, executable home directory and file tools (Phase 3).
+- Scheduled commands that run without a model turn, silent runs and intervals under an hour (Phase 2). Until then a scheduled check with the shell is a routine, which is a full model turn at most once an hour and always sends its reply.
+- Background processes that wake Chief (Phase 6).
+
+## Tests
+
+`tests/shell-tool.test.ts`: exit codes and pipes; files but not variables carrying over; a long output saved whole and read back by the next command; a binary output saved byte for byte; a runaway output saved only to the bound; an output file that cannot be written; the `PATH` kept and secret names in any case; timeout and cancel killing the process group; a background process not holding the call; secrets absent from the environment and removed from returned text; availability, classification and schema; and a model turn that reads a failing command as a result.
