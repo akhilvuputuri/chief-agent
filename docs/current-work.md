@@ -1,6 +1,6 @@
 # Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
 
-Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a paused run no longer blocks later ones; three background turns run at once.
+Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a failed run no longer blocks later ones; Chief has the routine tools itself; three background turns run at once.
 
 Next: independent review and release; then ask Chief for a real check every few minutes and read its runs. Still waiting for the owner: host hygiene (plan item 0.11), and one operator rollout for the database and Compose changes of Phases 2 and 3 (scheduled commands with no model turn, a persistent home).
 

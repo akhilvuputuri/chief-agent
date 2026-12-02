@@ -143,6 +143,11 @@ export class RoutineTools {
   }
 }
 
+/** True for a run that ended without the model's own reply: failed, cancelled, out of allocation. */
+const stopped = (reason?: string | null) =>
+  !!reason &&
+  !["answer", "awaiting_user", "awaiting_approval"].includes(reason);
+
 /** Coalesce downtime to one occurrence, retaining the interval's original phase. */
 export function dueWindow(parsed: any, first: Date, now: Date) {
   if (parsed.kind === "once") return { due: first, next: null };
@@ -196,9 +201,11 @@ export class RoutineScheduler {
       const missed =
         r.missed_policy === "skip" && now.getTime() - due.getTime() > 300000;
       const task = randomUUID();
-      // An occurrence overlaps only a run that is waiting to start or running. A run that
-      // paused or failed is finished as far as the schedule goes: before journal 214 one
-      // such run stopped every later occurrence of its routine until someone cancelled it.
+      // An occurrence overlaps an earlier run that is waiting to start, running, or waiting
+      // for the owner (an approval, an answer, an uncertain write). Any other paused run
+      // (failed, out of allocation, cut off by a restart) is superseded: it is cancelled as
+      // the next one launches. Before journal 214 one such run stopped every later
+      // occurrence of its routine until someone cancelled it.
       // The locked CAS, occurrence, task and schedule advancement commit together.
       const result = await this.db.query(
         `WITH selected AS (
@@ -206,11 +213,17 @@ export class RoutineScheduler {
       ), classified AS (
         SELECT s.*, CASE WHEN $6::boolean THEN 'missed' WHEN EXISTS(
           SELECT 1 FROM routine_occurrences o JOIN work_tasks t ON t.id=o.task_id
-          WHERE o.routine_id=s.id AND t.status IN ('queued','running')) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
+          WHERE o.routine_id=s.id AND (t.status IN ('queued','running') OR (t.status='paused'
+            AND t.pause_reason IN ('awaiting_user','awaiting_approval','uncertain_write')))) THEN 'overlap' ELSE 'launched' END AS disposition FROM selected s
       ), occurrence AS (
         INSERT INTO routine_occurrences(id,routine_id,user_id,revision,scheduled_at,instruction,disposition,task_id)
         SELECT $4,id,user_id,revision,$5,instruction,disposition,CASE WHEN disposition='launched' THEN $7::uuid ELSE NULL END
         FROM classified ON CONFLICT DO NOTHING RETURNING *
+      ), superseded AS (
+        UPDATE work_tasks t SET status='cancelled',lease=NULL,updated_at=now()
+        FROM routine_occurrences p, occurrence n
+        WHERE p.task_id=t.id AND p.routine_id=n.routine_id AND n.disposition='launched' AND t.status='paused'
+          AND COALESCE(t.pause_reason,'') NOT IN ('awaiting_user','awaiting_approval','uncertain_write')
       ), task AS (
         INSERT INTO work_tasks(id,user_id,objective,request,status,delivery_context)
         SELECT $7,o.user_id,'Scheduled: '||s.name,
@@ -271,6 +284,27 @@ export class RoutineDelivery {
         runId: payload.runId ?? undefined,
       });
       return true;
+    }
+    if (o && stopped(payload.reason)) {
+      // A routine that keeps failing says so once. The host's notice for a run that stopped
+      // without an answer is sent only when the routine's previous run did not stop the
+      // same way; otherwise a provider outage would message the owner on every slot.
+      const previous = (
+        await this.db.query(
+          `SELECT (SELECT r.stop_reason FROM runtime_runs r WHERE r.task_id=p.task_id ORDER BY r.started_at DESC,r.id DESC LIMIT 1) AS reason
+           FROM routine_occurrences c JOIN routine_occurrences p ON p.routine_id=c.routine_id AND p.task_id IS NOT NULL AND p.scheduled_at<c.scheduled_at
+           WHERE c.id=$1 ORDER BY p.scheduled_at DESC LIMIT 1`,
+          [o.id],
+        )
+      ).rows[0];
+      if (stopped(previous?.reason)) {
+        opsLog("routine.failure_repeated", "warn", {
+          ref: o.id,
+          runId: payload.runId ?? undefined,
+          state: payload.reason,
+        });
+        return true;
+      }
     }
     payload = await this.resolve(
       user,

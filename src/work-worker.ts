@@ -28,6 +28,10 @@ export class WorkWorker<T = string> {
         claimed = await this.claim();
       } catch (error) {
         this.active--;
+        // The passes this tick already started are settled before the failure is reported:
+        // a pass left unawaited that then rejected would be an unhandled rejection, which
+        // ends the gateway (src/process-guard.ts).
+        await Promise.allSettled(passes);
         throw error;
       }
       if (!claimed) {

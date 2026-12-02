@@ -35,17 +35,29 @@ Each of the five is a rule the host added, not something the model could not do.
 ## Implementation and review
 
 - **No hourly minimum** (`src/schedule.ts`). Any interval of a minute or more, and any five-field cron expression. A minute is the floor because the schedulers look for due work every 15 seconds, and it is the finest step cron has. This applies to routines, reminders and watch schedules alike, since they share the parser.
-- **A quiet finish** (`src/answer.ts`, `src/agent.ts`, `src/routines.ts`). `finish_turn` takes `silent`. The host honours it only when the run is a routine's occurrence, ended with an answer, and has no approval waiting for the owner. Then nothing is saved for sending and the task is done. In a conversation, and in other background work, the flag changes nothing. The run's context tells it so, in the line that used to say only that its reply arrives in the chat.
-- **A routine's run may change its own routine** (`src/routines.ts`). It can cancel it, pause it or change its schedule. It cannot create a routine or change another one.
+- **A quiet finish** (`src/answer.ts`, `src/agent.ts`, `src/routines.ts`). `finish_turn` takes `silent`. The host honours it only when the run is a routine's occurrence, ended with an answer, and has no approval waiting for the owner. Then nothing is saved for sending and the task is done (a run that recorded plan steps is left paused, as a delivered one is). In a conversation, and in other background work, the flag changes nothing. The run's context tells it so, in the line that used to say only that its reply arrives in the chat.
+- **A routine's run may change its own routine** (`src/routines.ts`). It can change its instruction, name or schedule, pause it or cancel it. It cannot create a routine or change another one.
+- **Chief has the routine tools itself** (`plugins/registry.json`). They were delegated to the daily agent, so the coordinator could neither write a routine's instruction directly nor, in a routine's run, stop that routine without a delegation. The daily agent keeps them.
 - **No activity shown for a routine's run** (`src/main.ts`). No typing indicator and no narration on the way: the run sends its reply or nothing.
-- **A paused or failed run no longer blocks the routine** (`src/routines.ts`). Only a run that is queued or running counts as an overlap.
+- **A failed run no longer blocks the routine** (`src/routines.ts`). An occurrence overlaps an earlier run that is queued, running or waiting for the owner (an approval, an answer, an uncertain write). Any other paused run (failed, out of allocation, cut off by a restart) is cancelled as the next one launches.
+- **A routine that keeps failing says so once** (`src/routines.ts`). The host's notice for a run that stopped without an answer is sent only when the routine's previous run did not stop the same way.
 - **Three background turns at once** (`src/work-worker.ts`), in place of one.
 - **How a run knows it belongs to a routine.** The scheduler records the routine's ID on the task it creates (`delivery_context.routineId`), the same field a watch uses to mark its tasks. A task queued before this release has no such mark and behaves as before.
 - **Descriptions** (`src/runtime.ts`, `src/context.ts`, `plugins/core/agents/daily.md`): `routine_create` says a run is a new turn with the shell and none of the conversation, and that a check should say in its instruction what is worth telling the owner and when to cancel itself.
 
 Tests: `tests/routines.test.ts` (schedules under an hour; a paused run not blocking; a quiet run finishing its task and sending nothing; the flag ignored for other background work; a run changing its own routine and no other; turns running together up to the limit; and, through the real `Assistant`, a routine's run that is told it may stay quiet, cancels its own routine and sends nothing, while the same flag in a conversation changes nothing). `tests/uncertain-cli.test.ts`, `tests/custom-runtime.test.ts` and `tests/responsibilities.test.ts` asserted the hourly minimum and now assert the new rule; the watch schedule that failed on 30 November is accepted.
 
-Review: see the release closure once recorded.
+Review (3 December, Claude Opus 5.5, head `c26d757b`): approved, with three should-fix items. All were real and are fixed.
+
+- **A new way to end the gateway.** `WorkWorker.tick` rethrew a failed claim without waiting for the passes it had already started. A pass that then rejected, which happens in the same database outage, was an unhandled rejection, and `src/process-guard.ts` exits on one. The tick now settles its passes first.
+- **The run was told to use a tool it did not have.** The routine tools were delegated to the daily agent, so "cancel it with `routine_update`" only worked if the model thought to delegate. The test called the tool directly and missed it. The coordinator now has the four routine tools, and a test checks its tool list.
+- **Consequences of the overlap change that the notes did not state.**
+  - The first version let every paused run through. A routine that failed on each run would then have messaged the owner on every slot and left a paused task each time, which makes a bare `/continue` ambiguous. Hence the two rules above: a run waiting for the owner still holds the routine, a failed run is cancelled by its successor, and a repeated failure is reported once.
+  - The notes said a watch investigates on every scheduled occurrence. It does not: `src/responsibility-worker.ts` starts at most 6 investigations a watch a day and 25 an owner. A watch on a 15-minute schedule is accepted now and stops investigating after its sixth run of the day. The `responsibility_create` description now says so and points to a routine for frequent checks.
+- **Nits taken:** the notes now say a run may change its routine's instruction and name too, and that a quiet run with recorded plan steps is left paused.
+- **Noted, not changed:** a watch on a one-minute schedule stores a candidate row per slot, and nothing prunes them yet.
+
+The corrected head was reviewed again; see the release closure.
 
 ## Verification and outcome
 
@@ -54,7 +66,7 @@ Review: see the release closure once recorded.
 - **Known limits of this step:**
   - A frequent check is still a model turn per run.
   - A quiet run leaves no line in `routine_history`: the occurrence shows a finished task with no delivery, and its one-line reply is in the run's stored messages. Both change with the database step.
-  - A watch (responsibility) on a short schedule runs an investigation each time, which spends model calls whether or not anything changed.
+  - A watch (responsibility) investigates at most six times a day, so a short watch schedule stops being acted on after the sixth; a frequent check belongs in a routine. The watch pipeline's own limits are a later phase.
 
 ## Follow-up and next iteration
 

@@ -66,10 +66,12 @@ Rollback restores the previous application/Compose/source, retaining the additiv
 [Journal 214](journey/214-quiet-frequent-scheduled-runs.md). The text above is as written in September; where it differs from this section, this section is current.
 
 - **Schedules.** There is no hourly minimum and cron no longer needs one fixed minute. `every 5m` and `*/5 * * * *` are accepted. The shortest interval is one minute, because the scheduler looks for due work every 15 seconds.
-- **A quiet finish.** A routine's run may call `finish_turn` with `silent: true` when it found nothing the owner needs to hear. Nothing is saved for sending and the task is done. The host honours the flag only for a routine's run that ended with an answer and has no approval waiting. This is the silent result the contract section above said was missing, so a routine may now be "tell me only when it changes".
-- **A run may change its own routine.** It can cancel it, pause it or change its schedule with `routine_update`. It still cannot create a routine or change another one; those need the owner's request in conversation.
+- **A quiet finish.** A routine's run may call `finish_turn` with `silent: true` when it found nothing the owner needs to hear. Nothing is saved for sending and the task is done (a run that recorded plan steps is left paused, as a delivered one is). The host honours the flag only for a routine's run that ended with an answer and has no approval waiting. This is the silent result the contract section above said was missing, so a routine may now be "tell me only when it changes".
+- **Chief has the routine tools itself.** They are no longer delegated to the daily agent, which keeps them too.
+- **A run may change its own routine.** It can change its instruction, name or schedule, pause it or cancel it with `routine_update`. It still cannot create a routine or change another one; those need the owner's request in conversation.
 - **No activity shown.** A routine's run shows no typing indicator and sends no progress messages. It sends its reply or nothing.
-- **Overlap.** Only an earlier run that is queued or running makes the next slot an `overlap`. A run that paused, failed or is waiting for an approval no longer blocks later slots.
+- **Overlap.** An earlier run that is queued, running or waiting for the owner (an approval, an answer, an uncertain write) makes the next slot an `overlap`. Any other paused run (failed, out of allocation, cut off by a restart) no longer blocks: it is cancelled as the next occurrence launches, so stale paused tasks do not pile up.
+- **Repeated failure.** When a run stops without an answer, the host's notice is sent only if the routine's previous run did not stop the same way. A routine that fails on every slot tells the owner once, and again after it has worked.
 - **Three background turns at once** (`WORK_CONCURRENCY` in `src/work-worker.ts`), in place of the single worker described above.
 - **Each run has the shell** ([the shell](shell.md)), since a routine's run is a coordinator turn.
 
