@@ -1,8 +1,8 @@
 ## A review comment keeps its identity when a push makes it outdated (3 December 2026)
 
 - **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`. The text delivered to the coder is unchanged.
-- **Why.** GitHub sets a review comment's `line` to null when a later push makes it outdated, so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 215](journey/215-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
-- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was current keeps its id, so open PRs are not sent their handled comments again. No cap, wait or round count was added. No database or Compose change.
+- **Why.** GitHub rewrites a review comment's `line` on later pushes (null when the comment becomes outdated, a new number when lines above it shift), so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 215](journey/215-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was still on the line it was written against keeps its id; one delivered after it had moved or become outdated, in a thread still unresolved, would be sent once more (no open coding PR has one). No cap, wait or round count was added. No database or Compose change.
 - **Not measured.** A production job after the fix; what the three repeat rounds cost.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
 

@@ -1,6 +1,6 @@
 # Outdated review comments are not redelivered — tested, not yet released, 3 December 2026
 
-Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub sets to null when a push makes the comment outdated; it uses `original_line` ([journal 215](journey/215-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
+Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line` ([journal 215](journey/215-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
 
 Next: independent review and release; then read the inbox items of the next job whose coder fixes a Devin finding, where each comment should appear once.
 

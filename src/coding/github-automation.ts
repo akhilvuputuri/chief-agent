@@ -248,10 +248,11 @@ export class GitHubAutomation implements PrAutomationRepository {
       /**
        * A comment's identity uses only what GitHub leaves alone once the comment is written:
        * its id, its last edit, its author, its path, its body and, for a review comment, the
-       * line it was written against (`original_line`). GitHub sets `line` to null when a later
-       * push makes a review comment outdated, so the current line is no part of the identity:
-       * with it, the coder's own fix turned a handled comment into a new one (journal 215).
-       * The two lines are equal until that push, so identities issued earlier still match.
+       * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
+       * it moves it when the lines above shift and sets it to null when the comment becomes
+       * outdated. So the current line is no part of the identity: with it, the coder's own
+       * fix turned a handled comment into a new one (journal 215). An identity issued while
+       * the comment was still on the line it was written against is unchanged by this.
        */
       const identity = JSON.stringify({
         author: c.user?.login,

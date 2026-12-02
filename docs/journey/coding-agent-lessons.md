@@ -460,11 +460,12 @@ Evidence boundary:
 - **Measured locally, against a stand-in server:** the request comparison, and a 1.1.0 session continued on 1.5.2 whose requests pass the host's allowlist.
 - **Not measured:** a real coding job on 1.5.2; the effect of Pi's shorter system prompt on a job.
 
-**The same comment twice (3 December, [journal 215](215-outdated-review-comment-redelivered.md)).** A PR comment's feedback id was a hash that included its `line`. GitHub sets `line` to null when a later push makes a review comment outdated, so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before Devin had resolved the thread. On job `8966bd0f`, 3 of 6 feedback rounds delivered only repeats.
+**The same comment twice (3 December, [journal 215](215-outdated-review-comment-redelivered.md)).** A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before Devin had resolved the thread. On job `8966bd0f`, 3 of 6 feedback rounds delivered only repeats.
 
 - An identity must be built only from fields the other system never changes by itself. Read which fields a provider rewrites (here `line` and `position`, with `original_line` kept) before hashing a whole record.
 - The text shown to the model and the key that says "already delivered" are two things. Building one from the other ties delivery to every detail of presentation.
 - When a job repeats work, look for what made the input look new before adding anything that counts or limits the repeats.
+- The first write-up said the two line fields are equal until a comment is outdated. The reviewer found comments in this repository where they differ while the comment is current. A statement about another system's data needs a look at more than the one incident's rows.
 
 Evidence boundary:
 

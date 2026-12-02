@@ -198,14 +198,21 @@ test("a push that makes a review comment outdated leaves its identity alone; an 
   f.inline.push(finding);
   const [current] = (await f.gh.inspect(f.t)).feedback;
   assert.match(current.text, /"line":195/);
-  // A comment delivered before this change, while it was current, keeps the identity it had
-  // then (the hash of its id, last edit and delivered text), so no open PR sees it again.
+  // A comment delivered before this change, while it was on the line it was written against,
+  // keeps the identity it had then (the hash of its id, last edit and delivered text).
   assert.equal(
     current.id,
     createHash("sha256")
       .update(`4001:2026-11-27T12:59:58Z:${current.text}`)
       .digest("hex"),
   );
+  // A push that changes lines above it moves the comment and leaves it current.
+  finding.line = 210;
+  finding.position = 17;
+  finding.commit_id = "9".repeat(40);
+  const [moved] = (await f.gh.inspect(f.t)).feedback;
+  assert.match(moved.text, /"line":210/);
+  assert.equal(moved.id, current.id);
   finding.line = null;
   finding.position = null;
   finding.commit_id = "f".repeat(40);
