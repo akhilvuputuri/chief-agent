@@ -5,10 +5,10 @@
 const REDACTED = "[REDACTED_CREDENTIAL]";
 /** Shorter values are too likely to be ordinary words or settings. */
 const MIN_LENGTH = 12;
-const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS/;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS/i;
 /** Whether an environment variable holds a secret, by its name; DATABASE_URL carries a password. */
 export const isSecretName = (name: string) =>
-  name === "DATABASE_URL" || SECRET_NAME.test(name);
+  name.toUpperCase() === "DATABASE_URL" || SECRET_NAME.test(name);
 const values = new Set<string>();
 
 function add(value: unknown) {

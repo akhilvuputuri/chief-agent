@@ -15,12 +15,15 @@ import { runtimeContext } from "../src/runtime.js";
 import { readOperations, externalWrites } from "../src/execution.js";
 import {
   SHELL_HEAD_CHARS,
+  SHELL_SAVED_BYTES,
   SHELL_TAIL_CHARS,
+  Capture,
   ShellTool,
   shellEnvironment,
 } from "../src/shell-tool.js";
 import {
   clearSecretValues,
+  isSecretName,
   registerSecretValues,
 } from "../src/secret-values.js";
 import { ToolValidationError } from "../src/tool-errors.js";
@@ -94,7 +97,7 @@ test("a long output shows its start and end and is saved whole to a file the nex
     const result = await s.tool.run({
       command: `printf 'START'; head -c ${total - 8} /dev/zero | tr '\\0' 'x'; printf 'END'`,
     });
-    assert.equal(result.stdoutChars, total);
+    assert.equal(result.stdoutBytes, total);
     assert.ok(result.stdout.startsWith("START"));
     assert.ok(result.stdout.endsWith("END"));
     assert.match(result.stdout, /50000 characters not shown/);
@@ -105,6 +108,84 @@ test("a long output shows its start and end and is saved whole to a file the nex
     });
     assert.equal(read.stdout, `END${total}\n`);
   } finally {
+    await s.close();
+  }
+});
+
+test("a binary output is saved byte for byte, and a runaway output is saved only up to the bound", async () => {
+  const s = await shell();
+  try {
+    // 20,000 bytes that are not valid UTF-8: the file must hold them unchanged.
+    const binary = await s.tool.run({
+      command: "head -c 20000 /dev/zero | tr '\\0' '\\377'",
+    });
+    assert.equal(binary.stdoutBytes, 20000);
+    const saved = await readFile(binary.stdoutFile!);
+    assert.equal(saved.length, 20000);
+    assert.ok(saved.every((byte) => byte === 0xff));
+    // More than the bound: the count is the stream's, the file stops at the bound, and
+    // the result says so. In production the scratch directory is memory.
+    const total = SHELL_SAVED_BYTES + 1024 * 1024;
+    const big = await s.tool.run({
+      command: `head -c ${total} /dev/zero | tr '\\0' 'x'`,
+    });
+    assert.equal(big.exitCode, 0);
+    assert.equal(big.stdoutBytes, total);
+    assert.equal((await readFile(big.stdoutFile!)).length, SHELL_SAVED_BYTES);
+    assert.match(big.stdout, /the first 20971520 of its 22020096 bytes are in/);
+    assert.match(big.notice!, /Not all of the output was saved/);
+  } finally {
+    await s.close();
+  }
+});
+
+test("an output file that cannot be written never throws: the output is still shown and the failure is said", async () => {
+  // An unhandled stream error would end the gateway process (src/process-guard.ts).
+  const s = await shell();
+  try {
+    const capture = new Capture(join(s.home, "no-such-directory", "x.out"));
+    for (let i = 0; i < 5; i++)
+      capture.add(Buffer.from("line " + "y".repeat(8000) + "\n"));
+    // Let the open fail and its error event arrive.
+    await new Promise((done) => setTimeout(done, 50));
+    capture.add(Buffer.from("after the failure\n"));
+    await capture.close();
+    // A second close, and data after it, are harmless.
+    await capture.close();
+    capture.add(Buffer.from("late\n"));
+    assert.equal(capture.failed, "ENOENT");
+    assert.ok(capture.truncated);
+    assert.match(capture.shown(), /could not be saved to a file \(ENOENT\)/);
+    assert.ok(capture.shown().startsWith("line yyyy"));
+  } finally {
+    await s.close();
+  }
+});
+
+test("the command keeps the PATH it was given, with the home's own bin directories first, and secret names match in any case", async () => {
+  const s = await shell();
+  const before = process.env.PATH;
+  try {
+    process.env.PATH = `/chief-test-marker:${before}`;
+    const result = await s.tool.run({ command: 'printf "%s" "$PATH"' });
+    // Not a login shell: /etc/profile would have replaced the PATH on Debian.
+    assert.ok(
+      result.stdout.startsWith(
+        `${s.home}/.local/bin:${s.home}/bin:/chief-test-marker:`,
+      ),
+      result.stdout,
+    );
+    for (const name of [
+      "npm_config__authToken",
+      "database_url",
+      "Some_Api_Key",
+      "AWS_SESSION_TOKEN",
+    ])
+      assert.ok(isSecretName(name), name);
+    for (const name of ["PATH", "HOME", "TZ", "LANG", "NODE_ENV", "PORT"])
+      assert.ok(!isSecretName(name), name);
+  } finally {
+    process.env.PATH = before;
     await s.close();
   }
 });
@@ -210,7 +291,7 @@ test("shell is a core tool offered only where it is available, outside the write
   assert.match(description, /your own always-on machine/);
   assert.match(description, /exits non-zero is a result/);
   assert.throws(() =>
-    action.parse({ operation: "shell", command: "true", timeoutSeconds: 901 }),
+    action.parse({ operation: "shell", command: "true", timeoutSeconds: 601 }),
   );
   assert.throws(() => action.parse({ operation: "shell", command: "" }));
 });

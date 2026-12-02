@@ -36,24 +36,33 @@ Persistence was considered and left out of this step, at the owner's suggestion:
 
 ## Implementation and review
 
-- `src/shell-tool.ts`: `bash -lc` in its own process group; output streamed to files with the start and end kept for the result; timeout and cancel kill the group; the result returns when the command itself exits.
+- `src/shell-tool.ts`: `bash -c` in its own process group; output streamed to files with the start and end kept for the result; timeout and cancel kill the group; the result returns when the command itself exits.
 - **Secrets.** The child's environment omits every secret-named variable and `DATABASE_URL`; returned text has the host's secret values and credential shapes removed. [The design note](../shell.md) says plainly what this does not prevent.
 - **Wiring.** `shell` is a core tool (`src/tool-domains.ts`), offered when bash starts (`src/main.ts`, `src/runtime.ts`), listed with the reads so it is outside the uncertain-write lock (`src/execution.ts`), never retried by the host (`src/custom-agent.ts`) and never granted to a plugin agent (`src/plugins.ts`).
 - **Image.** `Dockerfile` installs `curl`, `jq`, `git`, `python3` with `pip` and `venv`, `ripgrep`, `unzip` and CA certificates. No Compose change: the container stays read-only and non-root, and the scratch home is under the existing memory-backed `/tmp`.
 - **Instructions.** "No shell" is removed from the coordinator's instructions; the tool description carries the facts and the two rules (do not send the machine's files or environment anywhere; do not use the shell to get round an approval card or a read-only rule).
 - **Rules.** `AGENTS.md` records the owner-approved exception; `docs/security.md` and `HANDOVER.md` have dated notes.
 
-Tests: `tests/shell-tool.test.ts` (eight tests; see the design note).
+Tests: `tests/shell-tool.test.ts` (eleven tests; see the design note).
 
 A boundary test was changed on purpose. `tests/core.test.ts` had asserted since the first version that a request with `operation: "shell"` fails schema validation. It now asserts that the shell operation is accepted with its strict schema, that an identity field on it is rejected, and that operations the host does not define (`exec`, `eval`, `run_command`, `sudo`) are rejected.
 
-Review: pending.
+Review (2 December, Claude Opus 5.5, head `789af967`): changes requested, with two blocking findings. Both were real.
+
+- **Blocking: a command's output could end the gateway.** The output files had no error listener. A write that failed, or data arriving after a file was ended, would have raised an unhandled stream error, and `src/process-guard.ts` exits the process on one. And every byte was saved to the scratch home, which is memory in production: a download printed to stdout would have filled half the host's RAM first. Now the capture records a write failure and never throws, stops writing once closed, and saves at most 20 MiB of each stream.
+- **Blocking: the notes promised what the mount does not allow.** Measured on the host: the gateway's `/tmp` is `noexec`, 954 MB. A script cannot be run as `./file`, a downloaded binary does not run, and a Python package with compiled parts does not import from there. The design note and the tool description now say so. The mount itself changes with Phase 3, which needs a Compose change.
+- **Should-fix, taken:** files are closed and removed on a failed start; a binary output is saved byte for byte and counted in bytes; one command may ask for at most 600 seconds, and the description says the time counts against the turn's allocation.
+- **Nits taken:** `bash -c`, because a login shell runs Debian's `/etc/profile`, which replaces `PATH`; secret names match in any letter case.
+- **Noted, not changed:** a secret that falls across the cut between the shown start and end of an output is only partly removed from the shown text; the design note says so.
+
+The corrected head was reviewed again; see the release closure.
 
 ## Verification and outcome
 
 - **Tested:** see the release closure once recorded.
-- **Not measured:** the tool in the production container (that bash and the installed tools start there under `cap_drop: ALL`, a read-only root and the `node` user); a real Telegram turn that answers from a public endpoint; memory used by a large download into the memory-backed scratch directory on the 2 GB host.
-- **Known limits of this step:** nothing in the scratch home survives a release; a scheduled check is still a routine (a full model turn, hourly at most, always replying) until Phase 2.
+- **Measured (host, read-only, 2 December):** in the production gateway container bash is at `/usr/bin/bash`, the user is `node`, and `/tmp` is a 954 MB tmpfs mounted `noexec`.
+- **Not measured:** the tool itself in the production container (the installed tools arrive with this release); a real Telegram turn that answers from a public endpoint; memory used by a large download into the memory-backed scratch directory on the 2 GB host.
+- **Known limits of this step:** nothing in the scratch home survives a release, it is memory, and files there cannot be executed (see the design note); a scheduled check is still a routine (a full model turn, hourly at most, always replying) until Phase 2.
 
 ## Follow-up and next iteration
 

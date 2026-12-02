@@ -3,7 +3,8 @@
 // always-on machine and can run anything there, so nothing here restricts the command or
 // the network. What this module does is practical: it keeps the host's secrets out of the
 // child's environment and out of the returned text, returns a failed command as a result,
-// and keeps a long output readable.
+// keeps a long output readable, and makes sure a command's output cannot take the gateway
+// down with it.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, type WriteStream } from "node:fs";
@@ -11,6 +12,7 @@ import { mkdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import { isSecretName, redactSecretValues } from "./secret-values.js";
 import { ToolValidationError } from "./tool-errors.js";
 import { scrubTrace } from "./trace-scrub.js";
@@ -19,6 +21,13 @@ import { scrubTrace } from "./trace-scrub.js";
 export const SHELL_HEAD_CHARS = 12000;
 export const SHELL_TAIL_CHARS = 4000;
 export const SHELL_DEFAULT_TIMEOUT_S = 120;
+/**
+ * Bytes of each stream this tool saves to its file. The scratch directory is memory in
+ * production (the gateway's /tmp is a tmpfs of half the host's RAM, 954 MB on 2 December
+ * 2026), so saving a runaway output whole would take that memory from the gateway and
+ * Postgres. A command that needs more than this kept redirects its own output to a file.
+ */
+export const SHELL_SAVED_BYTES = 20 * 1024 * 1024;
 
 export type ShellInput = {
   command: string;
@@ -35,50 +44,93 @@ export type ShellResult = {
   cwd: string;
   stdout: string;
   stderr: string;
-  /** Present when a stream was longer than what is shown: where all of it is, and its length. */
+  /** Present when a stream was longer than what is shown: where it was saved, and its size. */
   stdoutFile?: string;
-  stdoutChars?: number;
+  stdoutBytes?: number;
   stderrFile?: string;
-  stderrChars?: number;
+  stderrBytes?: number;
   notice?: string;
 };
 
-/** One stream: everything goes to a file, and its start and end are kept for the result. */
-class Capture {
+/**
+ * One stream. Its bytes go to a file as they arrive, up to SHELL_SAVED_BYTES, and the
+ * start and end of its text are kept for the result. A failure to write the file (a full
+ * disk, say) is recorded and never thrown: an unhandled stream error would end the gateway
+ * process (src/process-guard.ts).
+ */
+export class Capture {
   head = "";
   tail = "";
-  total = 0;
+  /** Decoded characters seen, for the count of what is not shown. */
+  chars = 0;
+  bytes = 0;
+  savedBytes = 0;
+  /** Why the file stopped being written, when it did. */
+  failed?: string;
+  private open = true;
+  private decoder = new StringDecoder("utf8");
   private file: WriteStream;
   constructor(readonly path: string) {
     this.file = createWriteStream(path);
+    this.file.on("error", (error: NodeJS.ErrnoException) => {
+      this.open = false;
+      this.failed = error.code ?? "write failed";
+    });
   }
-  add(chunk: string) {
-    this.total += chunk.length;
-    this.file.write(chunk);
-    if (this.head.length < SHELL_HEAD_CHARS) {
-      const room = SHELL_HEAD_CHARS - this.head.length;
-      this.head += chunk.slice(0, room);
-      chunk = chunk.slice(room);
+  add(chunk: Buffer) {
+    this.bytes += chunk.length;
+    const room = SHELL_SAVED_BYTES - this.savedBytes;
+    if (this.open && room > 0) {
+      // The file gets the bytes as they are, so a binary output is saved exactly.
+      const part = chunk.length <= room ? chunk : chunk.subarray(0, room);
+      this.savedBytes += part.length;
+      this.file.write(part);
     }
-    if (chunk) this.tail = (this.tail + chunk).slice(-SHELL_TAIL_CHARS);
+    let text = this.decoder.write(chunk);
+    this.chars += text.length;
+    if (this.head.length < SHELL_HEAD_CHARS) {
+      const space = SHELL_HEAD_CHARS - this.head.length;
+      this.head += text.slice(0, space);
+      text = text.slice(space);
+    }
+    if (text) this.tail = (this.tail + text).slice(-SHELL_TAIL_CHARS);
   }
+  /** Whether the result shows less than the stream held. */
   get truncated() {
-    return this.total > this.head.length + this.tail.length;
+    return this.chars > this.head.length + this.tail.length;
+  }
+  /** Whether the file holds every byte of the stream. */
+  get savedWhole() {
+    return !this.failed && this.savedBytes === this.bytes;
+  }
+  /** Where the rest is, in words, for the result. */
+  private where() {
+    if (this.failed)
+      return `it could not be saved to a file (${this.failed}); run the command again with its output redirected to a file`;
+    if (!this.savedWhole)
+      return `the first ${this.savedBytes} of its ${this.bytes} bytes are in ${this.path}; redirect the command's output to a file to keep all of it`;
+    return `the whole output is in ${this.path}`;
   }
   /** What the model is shown, with the host's secrets and credential shapes removed. */
   shown() {
     const clean = (text: string) =>
       scrubTrace(redactSecretValues(text)) as string;
     if (!this.truncated) return clean(this.head + this.tail);
-    const omitted = this.total - this.head.length - this.tail.length;
+    const omitted = this.chars - this.head.length - this.tail.length;
     return (
       clean(this.head) +
-      `\n[... ${omitted} characters not shown; the whole output is in ${this.path} ...]\n` +
+      `\n[... ${omitted} characters not shown; ${this.where()} ...]\n` +
       clean(this.tail)
     );
   }
+  /** Ends the file. Later data is counted and shown but no longer written. */
   close() {
-    return new Promise<void>((done) => this.file.end(done));
+    if (!this.open) return Promise.resolve();
+    this.open = false;
+    return new Promise<void>((done) => {
+      this.file.once("error", () => done());
+      this.file.end(() => done());
+    });
   }
 }
 
@@ -90,7 +142,13 @@ export function shellEnvironment(
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(env))
     if (value !== undefined && !isSecretName(name)) out[name] = value;
-  return { ...out, HOME: home, CHIEF_SHELL: "1" };
+  return {
+    ...out,
+    HOME: home,
+    // Where pip --user and a command's own tools put executables.
+    PATH: `${home}/.local/bin:${home}/bin:${out.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
+    CHIEF_SHELL: "1",
+  };
 }
 
 export class ShellTool {
@@ -119,31 +177,33 @@ export class ShellTool {
     const err = new Capture(join(this.home, ".outputs", `${id}.err`));
     const timeoutMs = (input.timeoutSeconds ?? SHELL_DEFAULT_TIMEOUT_S) * 1000;
     const started = Date.now();
-    // Its own process group, so a timeout or a cancelled turn ends everything it started.
-    const child = spawn("bash", ["-lc", input.command], {
-      cwd,
-      env: shellEnvironment(this.home),
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => out.add(chunk));
-    child.stderr.on("data", (chunk: string) => err.add(chunk));
     let timedOut = false;
-    const stop = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, timeoutMs);
-    signal?.addEventListener("abort", stop, { once: true });
+    let timer: NodeJS.Timeout | undefined;
+    let stop = () => {};
+    let keep = false;
     try {
+      // Not a login shell: /etc/profile would replace the PATH this process was given.
+      // Its own process group, so a timeout or a cancelled turn ends everything it started.
+      const child = spawn("bash", ["-c", input.command], {
+        cwd,
+        env: shellEnvironment(this.home),
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      child.stdout.on("data", (chunk: Buffer) => out.add(chunk));
+      child.stderr.on("data", (chunk: Buffer) => err.add(chunk));
+      stop = () => {
+        try {
+          if (child.pid) process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      };
+      timer = setTimeout(() => {
+        timedOut = true;
+        stop();
+      }, timeoutMs);
+      signal?.addEventListener("abort", stop, { once: true });
       const ended = await new Promise<{
         code: number | null;
         signal: string | null;
@@ -157,7 +217,26 @@ export class ShellTool {
           setTimeout(finish, 250);
         });
       });
+      // Whatever a background process prints from here on is not this call's output.
+      child.stdout.removeAllListeners("data");
+      child.stderr.removeAllListeners("data");
+      child.stdout.destroy();
+      child.stderr.destroy();
       await Promise.all([out.close(), err.close()]);
+      const unsaved = [out, err].filter((c) => c.truncated && !c.savedWhole);
+      const notices = [
+        ...(timedOut
+          ? [
+              `Stopped after ${timeoutMs / 1000} s. Set timeoutSeconds for longer work, or start it in the background and check on it.`,
+            ]
+          : []),
+        ...(unsaved.length
+          ? [
+              "Not all of the output was saved; the text above says how much. Redirect a large output to a file in the command itself.",
+            ]
+          : []),
+      ];
+      keep = true;
       const result: ShellResult = {
         exitCode: ended.code,
         ...(ended.signal ? { signal: ended.signal } : {}),
@@ -166,25 +245,23 @@ export class ShellTool {
         cwd,
         stdout: out.shown(),
         stderr: err.shown(),
-        ...(out.truncated
-          ? { stdoutFile: out.path, stdoutChars: out.total }
+        ...(out.truncated && !out.failed
+          ? { stdoutFile: out.path, stdoutBytes: out.bytes }
           : {}),
-        ...(err.truncated
-          ? { stderrFile: err.path, stderrChars: err.total }
+        ...(err.truncated && !err.failed
+          ? { stderrFile: err.path, stderrBytes: err.bytes }
           : {}),
-        ...(timedOut
-          ? {
-              notice: `Stopped after ${timeoutMs / 1000} s. Set timeoutSeconds for longer work, or start it in the background and check on it.`,
-            }
-          : {}),
+        ...(notices.length ? { notice: notices.join(" ") } : {}),
       };
-      // A short output needs no file.
-      if (!out.truncated) await rm(out.path, { force: true });
-      if (!err.truncated) await rm(err.path, { force: true });
       return result;
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
+      // On any path, the files are closed; one is kept only when the result points to it.
+      await Promise.all([out.close(), err.close()]);
+      for (const capture of [out, err])
+        if (!keep || !capture.truncated || capture.failed)
+          await rm(capture.path, { force: true }).catch(() => {});
     }
   }
 }

@@ -94,7 +94,9 @@ export const shellAction = z
     // Absolute, or relative to the shell's home directory; that directory when omitted.
     cwd: z.string().min(1).max(500).optional(),
     // Seconds before the command and everything it started are stopped; 120 when omitted.
-    timeoutSeconds: z.number().int().min(1).max(900).optional(),
+    // The time counts against the turn's allocation (15 minutes by default), so the most a
+    // single command may ask for leaves room for the turn to use its result.
+    timeoutSeconds: z.number().int().min(1).max(600).optional(),
   })
   .strict();
 /** The coordinator's browser (src/browser-tool.ts); one tool, its fields by action. */
