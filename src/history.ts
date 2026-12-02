@@ -4,8 +4,21 @@ import {
   boundHistory,
   ContextLimitError,
   contextHardLimit,
+  historyAllowanceChars,
 } from "./context.js";
-import { completeMessageGroups } from "./context-continuity.js";
+import {
+  compactToolGroup,
+  completeMessageGroups,
+} from "./context-continuity.js";
+
+/**
+ * Raw characters of stored messages read before older tool results are turned into
+ * excerpts; the excerpted history is then bounded by historyAllowanceChars. Six times that
+ * allowance, because one stored tool result can be tens of thousands of characters.
+ */
+const HISTORY_LOAD_CHARS = 1_200_000;
+/** Message ordinals per step of the older-history window's start (see `recent`). */
+const HISTORY_BLOCK = 40;
 
 // Tool outputs include copies of earlier search results. They remain immutable history,
 // but are not original conversational evidence and must never become fresh search hits.
@@ -313,18 +326,25 @@ export class HistoryStore {
             jsonb_build_object('offset',length(original->>'content')-300,'text',right(original->>'content',300)))
         ))::text) END AS payload FROM recoverable
     ), selected AS (
-      SELECT *,length(payload::text) AS characters,sum(length(payload::text)) OVER(ORDER BY ordinal DESC) AS chars,
-        count(*) FILTER(WHERE role='user') OVER(ORDER BY ordinal DESC) AS turns FROM projected
+      SELECT *,length(payload::text) AS characters,sum(length(payload::text)) OVER(ORDER BY ordinal DESC) AS chars
+        FROM projected
     ), limits AS (
       SELECT exchange_start,coalesce(sum(characters) FILTER(WHERE ordinal>=exchange_start),0) AS protected_chars
       FROM selected GROUP BY exchange_start
     ) SELECT s.ordinal,l.exchange_start,l.protected_chars,
       CASE WHEN $3-l.exchange_start<=1000 AND l.protected_chars<=$4
-        AND (s.ordinal>=l.exchange_start OR (s.chars<=100000 AND s.turns<=20))
+        AND (s.ordinal>=l.exchange_start OR s.chars<=$6)
         THEN s.payload ELSE NULL END AS payload
       FROM selected s CROSS JOIN limits l
       ORDER BY s.ordinal`,
-        [user, run ?? null, count, contextHardLimit, startOrdinal],
+        [
+          user,
+          run ?? null,
+          count,
+          contextHardLimit,
+          startOrdinal,
+          HISTORY_LOAD_CHARS,
+        ],
       )
     ).rows;
     const start = Number(rows[0]?.exchange_start ?? count);
@@ -344,12 +364,51 @@ export class HistoryStore {
     // PostgreSQL lengths count Unicode code points; check the actual JS/wire size too.
     if (exchangeSize >= contextHardLimit)
       throw new ContextLimitError({ protectedHistoryCharacters: exchangeSize });
-    const earlier = boundHistory(
-      projected.filter((row) => row.ordinal < start).map((row) => row.payload),
-      19,
-      Math.max(0, 100000 - exchangeSize),
+    // Older history (journal 211): every exchange keeps its text, a large tool result becomes
+    // the same excerpt with read references that the previous exchange uses in context.ts,
+    // and the newest groups that fit the allowance are kept.
+    const ordinals = new Map<Message, number>();
+    const older = completeMessageGroups(
+      projected
+        .filter((row) => row.ordinal < start)
+        .map((row) => {
+          ordinals.set(row.payload, Number(row.ordinal));
+          return row.payload as Message;
+        }),
+    ).flatMap((group) => {
+      const compact = compactToolGroup(group);
+      compact.forEach((m, i) => ordinals.set(m, ordinals.get(group[i]!)!));
+      return compact;
+    });
+    const bounded = boundHistory(
+      older,
+      Number.MAX_SAFE_INTEGER,
+      historyAllowanceChars,
     );
-    const messages = [...earlier.messages, ...exchange];
+    let earlier = bounded.messages;
+    // The window was cut when the allowance left an owner message out, when the query's
+    // own bounds did (a row returned without its payload), or when more than the 1,000
+    // messages read exist. Only then is its start aligned: a conversation that fits whole
+    // is sent whole. A leading reply with no question before it, which boundHistory always
+    // drops, is not a cut.
+    const kept = new Set(earlier);
+    const cut =
+      older.some((m) => m.role === "user" && !kept.has(m)) ||
+      count - startOrdinal > 1000 ||
+      rows.some((row) => row.ordinal < start && row.payload === null);
+    // A cut window starts on a block boundary of message ordinals, so it moves once every
+    // several turns and not on every turn: the provider's cached prefix then covers this
+    // history in between.
+    if (cut && earlier.length) {
+      const first = ordinals.get(earlier[0]!)!;
+      const boundary = Math.ceil(first / HISTORY_BLOCK) * HISTORY_BLOCK;
+      const aligned = earlier.findIndex(
+        (m) => m.role === "user" && ordinals.get(m)! >= boundary,
+      );
+      // A window shorter than one block keeps its natural start.
+      if (aligned > 0) earlier = earlier.slice(aligned);
+    }
+    const messages = [...earlier, ...exchange];
     return {
       messages,
       omitted: count - messages.length,

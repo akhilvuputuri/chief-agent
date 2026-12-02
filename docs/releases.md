@@ -1,3 +1,11 @@
+## Older conversation reaches the model (2 December 2026)
+
+- **Code.** `src/context.ts`: `historyAllowanceChars` (200,000 characters, no cap on turns) replaces the 48,000-character soft budget and the 6,000-character history floor; older history is dropped for the rest of a turn only when what was admitted no longer fits. `src/history.ts`: `recent` reads up to 1,200,000 raw characters, turns large tool results in older exchanges into excerpts with their read references, and starts the window on a multiple of 40 message ordinals. The `context.over_budget` event and log line are removed.
+- **Why.** The fixed prompt (about 121,000 characters on 30 November) exceeded the budget on every turn, so Chief was sent about 6,000 characters of earlier conversation while compaction starts at 1,080,000. All three weekly reviews list it first. See [journal 211](journey/211-older-conversation-reaches-the-model.md).
+- **Unchanged.** The preceding exchange and this turn's results are kept as before; stored messages are not modified; compaction and the hard limit. No database or Compose change.
+- **Not measured.** Input tokens, cached tokens and cost per turn with the larger history; whether replies use it.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## A failed write tells the model why, and locks only its own operation (2 December 2026)
 
 - **Code.** Schedule rejections are validation errors at the parser (`src/schedule.ts`). `TOOL_FAILED` carries the failing code's own reason, bounded and with the host's own secret values and credential shapes removed (`src/tool-errors.ts`, `src/secret-values.ts`); tool receipts still store no failure text; the scrubber now matches a Telegram bot token inside an API URL (`src/trace-scrub.ts`). Only writes to another service can be uncertain (`externalWrites` in `src/execution.ts`); an unclassified failure of any other write is a failure. Both are returned to the model and the turn continues. An uncertain call blocks only further calls of the same operation, and a pending Reader operation only Reader writes (`src/agent.ts`, `src/custom-agent.ts`). New operator command `dist/uncertain-cli.js` (`list`, `settle`).

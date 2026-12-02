@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 0: older conversation reaches the model — tested, not yet released, 2 December 2026
+
+Branch `feat/history-allowance`. Item 0.7 of [the upgrade plan](chief-computer-plan.md): older history gets its own 200,000-character allowance in place of the 48,000-character budget that left it a 6,000-character floor ([journal 211](journey/211-older-conversation-reaches-the-model.md)).
+
+Next: independent review and release; then read `context.selected` and `model.completed` usage for the first days.
+
 # Chief upgrade plan, Phase 0: failed writes reach the model — tested, not yet released, 2 December 2026
 
 Branch `fix/failed-writes-reach-model`. [The upgrade plan](chief-computer-plan.md) follows the owner's direction of 30 November: Chief owns the always-on machine it runs on and gets a shell there. That direction supersedes the parked "shell workspace on an isolated box" noted below on 22 November. Nothing of the shell is built yet.

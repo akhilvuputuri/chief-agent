@@ -11,7 +11,11 @@ import type { Message } from "../src/model.js";
 import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
-import { ContextLimitError, contextHardLimit } from "../src/context.js";
+import {
+  ContextLimitError,
+  contextHardLimit,
+  historyAllowanceChars,
+} from "../src/context.js";
 const migration = () =>
   readFile(new URL("../db/012_message_storage.sql", import.meta.url), "utf8");
 async function fixture(legacy = false) {
@@ -190,8 +194,16 @@ test("bounded reads omit complete tool groups without deleting originals; lexica
     await f.store.append("owner", null, 0, messages);
     const recent = await f.store.recent("owner");
     assert.ok(recent.omitted > 0);
-    assert.ok(JSON.stringify(recent.messages).length <= 100000);
-    assert.ok(recent.messages.filter((m) => m.role === "user").length <= 20);
+    // Bounded by characters, with no cap on turns (journal 211): about 49 of the 100
+    // exchanges fit the 200,000-character allowance.
+    assert.ok(
+      JSON.stringify(recent.messages).length <= historyAllowanceChars + 2000,
+    );
+    const turns = recent.messages.filter((m) => m.role === "user").length;
+    assert.ok(turns > 20 && turns < 60, String(turns));
+    // The window starts at an owner message on a block boundary, so it holds still
+    // across several turns.
+    assert.equal(recent.messages[0]!.role, "user");
     assert.ok(recent.messages.some((m) => m.tool_call_id === "a"));
     assert.equal(await f.store.count("owner"), 203);
     const matches = await f.store.search("owner", "zebras");
@@ -272,7 +284,11 @@ test("many turns read bounded state, append only new conversation events, retrie
     ).rows;
     for (const run of runs) {
       assert.deepEqual(run.messages, []);
-      assert.ok(run.message_count <= 42);
+      // All 30 short earlier exchanges fit the character allowance (journal 211).
+      assert.ok(
+        run.message_count >= 60 && run.message_count <= 70,
+        String(run.message_count),
+      );
     }
     const result = await tools.execute("owner", runs[0].id, {
       operation: "conversation_search",
@@ -301,7 +317,8 @@ test("many turns read bounded state, append only new conversation events, retrie
     assert.ok(
       (
         await f.db.query("SELECT data FROM events WHERE type='history.loaded'")
-      ).rows.every((r) => r.data.omitted > 0),
+      ).rows // Every stored message is loaded: thirty short exchanges fit the allowance.
+        .every((r) => r.data.omitted === 0),
     );
   } finally {
     await f.pg.close();
@@ -704,7 +721,128 @@ test("recent history projects old reasoning in SQL while keeping the exact excha
   }
 });
 
-test("the most recent complete tool exchange survives the optional 100k history allowance", async () => {
+test("older history keeps every exchange's text and turns a large old tool result into an excerpt with its read reference", async () => {
+  const f = await fixture();
+  try {
+    const observationId = randomUUID();
+    const big = JSON.stringify({
+      observationId,
+      text: "Old search result line. ".repeat(600),
+    });
+    const toolTurn = (id: string, content: string): Message[] => [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id,
+            type: "function",
+            function: { name: "gmail_search", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: id, content },
+    ];
+    const messages: Message[] = [
+      user("Find the order email"),
+      ...toolTurn("old", big),
+      answer("It was order 1112."),
+      user("And the newest one?"),
+      ...toolTurn("new", big),
+      answer("Order 1200."),
+    ];
+    await f.store.append("owner", null, 0, messages);
+    const recent = await f.store.recent("owner");
+    assert.equal(recent.omitted, 0);
+    assert.deepEqual(
+      recent.messages.map((m) => m.role),
+      messages.map((m) => m.role),
+    );
+    // The exchange before the previous one: text exact, tool result an excerpt.
+    assert.equal(recent.messages[0]!.content, "Find the order email");
+    assert.equal(recent.messages[3]!.content, "It was order 1112.");
+    const old = JSON.parse(String(recent.messages[2]!.content));
+    assert.equal(old.contextProjection, "earlier tool result excerpts");
+    assert.equal(old.totalCharacters, big.length);
+    assert.ok(JSON.stringify(old.references).includes(observationId));
+    assert.ok(String(recent.messages[2]!.content).length < 3000);
+    // The previous exchange is left exact here; context.ts decides its projection.
+    assert.equal(recent.messages[6]!.content, big);
+    // Nothing stored was changed.
+    const stored = (
+      await f.db.query(
+        "SELECT c.payload FROM conversation_messages e JOIN message_contents c USING(user_id,hash) WHERE e.user_id='owner' ORDER BY ordinal",
+      )
+    ).rows.map((row) => row.payload);
+    assert.deepEqual(stored, messages);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("the older-history window starts at the same message for several turns, then moves by a block", async () => {
+  const f = await fixture();
+  try {
+    const exchange = (i: number) => [
+      user(`question ${i}`),
+      answer(`answer ${i} ` + "x".repeat(4000)),
+    ];
+    const messages: Message[] = [];
+    for (let i = 0; i < 100; i++) messages.push(...exchange(i));
+    await f.store.append("owner", null, 0, messages);
+    const starts: string[] = [];
+    for (let i = 100; i < 112; i++) {
+      const recent = await f.store.recent("owner");
+      assert.equal(recent.messages[0]!.role, "user");
+      assert.ok(
+        JSON.stringify(recent.messages).length <= historyAllowanceChars + 5000,
+      );
+      starts.push(String(recent.messages[0]!.content));
+      await f.store.append(
+        "owner",
+        null,
+        await f.store.count("owner"),
+        exchange(i),
+      );
+    }
+    // Twelve turns add 24 messages. An unaligned window would start somewhere new on
+    // every one of them; a 40-message block allows at most one move.
+    const distinct = [...new Set(starts)];
+    assert.ok(distinct.length <= 2, distinct.join(" | "));
+    // And it does not run backwards.
+    const numbers = starts.map((s) => Number(s.split(" ")[1]));
+    assert.deepEqual(
+      numbers,
+      [...numbers].sort((a, b) => a - b),
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a conversation that fits the allowance is read whole, from its first message", async () => {
+  const f = await fixture();
+  try {
+    const messages: Message[] = [];
+    for (let i = 0; i < 60; i++)
+      messages.push(user(`short question ${i}`), answer(`short answer ${i}`));
+    await f.store.append("owner", null, 0, messages);
+    const recent = await f.store.recent("owner");
+    // 120 messages span three 40-message blocks; nothing was cut, so nothing is aligned away.
+    assert.equal(recent.omitted, 0);
+    assert.deepEqual(recent.messages, messages);
+    // The same when the conversation opens with a message from Chief: that reply has no
+    // question before it and is left out, which is not a cut, so everything after it stays.
+    const opened = [answer("Good morning. Two things today."), ...messages];
+    await f.store.append("other", null, 0, opened);
+    const second = await f.store.recent("other");
+    assert.deepEqual(second.messages, messages);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("the most recent complete tool exchange is read whole however large, with older history beside it", async () => {
   const f = await fixture();
   try {
     const call: Message = {
@@ -739,14 +877,16 @@ test("the most recent complete tool exchange survives the optional 100k history 
     const old = [user("Unrelated earlier topic"), answer("Earlier answer")];
     await f.store.append("owner", null, 0, [...old, ...latest]);
     const recent = await f.store.recent("owner");
-    const expected = latest.map(
+    const expected = [...old, ...latest].map(
       ({ reasoning_details: _reasoning, ...message }: Message) => message,
     );
+    // The exchange is larger than 100,000 characters and stays exact; the older exchange
+    // is no longer dropped to make room for it (journal 211).
     assert.deepEqual(recent.messages, expected);
     assert.ok(JSON.stringify(recent.messages).length > 100000);
     assert.ok(JSON.stringify(recent.messages).length < contextHardLimit);
-    assert.equal(recent.omitted, old.length);
-    assert.equal(recent.messages[2]!.content, result.content);
+    assert.equal(recent.omitted, 0);
+    assert.equal(recent.messages[4]!.content, result.content);
     const stored = (
       await f.db.query(
         "SELECT c.payload FROM conversation_messages e JOIN message_contents c USING(user_id,hash) WHERE e.user_id='owner' ORDER BY ordinal",

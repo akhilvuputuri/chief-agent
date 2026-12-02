@@ -70,13 +70,14 @@ export function boundHistory(
   const messages = selected.flat();
   return { messages, omitted: history.length - messages.length };
 }
-/** Soft target for optional history; protected conversation continuity may exceed it. */
-export const contextBudget = 48000;
 /**
- * Older verbatim history kept even when the fixed envelope fills the soft budget. Before this
- * floor, 142 of 151 foreground calls (5–17 October 2026) sent no older history at all.
+ * Characters of older conversation a call may carry, after large tool results in it have
+ * become excerpts (src/history.ts). It replaces a 48,000-character budget for the whole
+ * request, which the fixed prompt alone had outgrown: older history then fell to a
+ * 6,000-character floor on every call, while compaction starts at 1,080,000 (journal 211;
+ * weekly reviews of 17 and 21 October and 22 November 2026).
  */
-export const historyFloor = 6000;
+export const historyAllowanceChars = 200_000;
 /**
  * Characters past which earlier results become excerpts (about 300k tokens at ~3.6 characters
  * per token; owner decision, journal 113). The 120k it replaced was crossed by ordinary
@@ -121,7 +122,6 @@ type ContextSelection = {
   historySize: number;
   /** Messages of older history admitted (before the preceding exchange). */
   historyMessages: number;
-  overBudget: boolean;
   fixedSize: number;
   fixedParts: FixedParts;
   reservedSize: number;
@@ -325,8 +325,7 @@ export function context(
     (m) => m.role === "tool" && m.content?.includes('"contextProjection"'),
   ).length;
   const protectedSize = reservedSize + exchangeSize + workingSize;
-  const overBudget = fixedSize + protectedSize >= contextBudget;
-  // The floor never pushes a request into wire compaction, which would shrink this
+  // Older history never pushes a request into wire compaction, which would shrink this
   // turn's own results to make room for lower-priority older history.
   // Kept reasoning never counts against older history: it is dropped before it could
   // force compaction anyway (journal 108).
@@ -354,18 +353,22 @@ export function context(
   // older history is dropped once and stays out for the rest of the turn (latched at 0):
   // one prefix shift instead of a shrink on every call.
   const wanted =
-    request.historyAllowance ??
-    Math.max(
-      Math.min(historyFloor, headroom),
-      contextBudget - fixedSize - protectedSize,
-      0,
-    );
-  const historyAllowance = wanted <= headroom ? wanted : 0;
-  const bounded = boundHistory(
+    request.historyAllowance ?? Math.min(historyAllowanceChars, headroom);
+  const admitted = boundHistory(
     earlier.map(withoutReasoning),
-    20,
-    historyAllowance,
+    Number.MAX_SAFE_INTEGER,
+    wanted,
   );
+  // What decides is the history actually admitted, not the cap it was admitted under: a
+  // cap equal to the first call's headroom would otherwise drop a small history the
+  // moment this turn's results grew at all.
+  const admittedSize = admitted.messages.length
+    ? JSON.stringify(admitted.messages).length
+    : 0;
+  const historyAllowance = admittedSize <= headroom ? wanted : 0;
+  const bounded = historyAllowance
+    ? admitted
+    : { messages: [] as Message[], omitted: earlier.length };
   const current: ModelMessage[] = [
     ...bounded.messages,
     ...exchange,
@@ -406,7 +409,7 @@ export function context(
         "\nSingapore time: " +
         new Date().toLocaleString("en-SG", { timeZone: "Asia/Singapore" }) +
         (digest ? "\n" + digest : "") +
-        `\n${omitted} older messages or tool results omitted${overBudget ? "; protected recent conversation and current tool results exceed the soft allowance and remain included" : ""}. ${compacted} older tool results use source-linked excerpts. Retrieve exact evidence via observation_read or source_read; never infer missing results.`,
+        `\n${omitted} older messages or tool results omitted. ${compacted} older tool results use source-linked excerpts. Retrieve exact evidence via observation_read or source_read; never infer missing results.`,
     },
   ];
   // Final textual wire accounting includes JSON escaping and tool wrappers. The reserve covers
@@ -468,7 +471,6 @@ export function context(
       ? JSON.stringify(bounded.messages).length
       : 0,
     historyMessages: bounded.messages.length,
-    overBudget,
     fixedSize,
     fixedParts,
     reservedSize,

@@ -1074,6 +1074,12 @@ test("follow-up retrieves the exact saved answer after its large tool group leav
   const sections = [
     { title: "First", body: "A".repeat(10000) + "FIRST_DETAIL_MARKER" },
     { title: "Second", body: "B".repeat(10000) + "SECOND_DETAIL_MARKER" },
+    // Ten more, so this one answer is larger than the whole older-history allowance and
+    // leaves the context; an ordinary earlier answer now stays in it (journal 211).
+    ...Array.from({ length: 10 }, (_, i) => ({
+      title: `Part ${i + 3}`,
+      body: String(i).repeat(20000),
+    })),
   ];
   const f = await fixture({
     generate: async (input) => {
