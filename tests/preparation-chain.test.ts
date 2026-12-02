@@ -766,7 +766,10 @@ test("runtime can correct rejected preparation inputs without an uncertain-write
   }
 });
 
-test("ambiguous preparation database acknowledgement still pauses as an uncertain write", async () => {
+test("a lost acknowledgement of a preparation save is reported to the model with its reason, which is told to inspect before repeating", async () => {
+  // Until 2 December 2026 this ended the turn and left the call uncertain, which locked
+  // every later write. The save is in Chief's own tables, so the model can read whether
+  // it landed (journal 209).
   const { Assistant } = await import("../src/agent.js");
   const { CustomAgent } = await import("../src/custom-agent.js");
   const { JobTools } = await import("../src/tools.js");
@@ -784,9 +787,33 @@ test("ambiguous preparation database acknowledgement still pauses as an uncertai
     const assistant = new Assistant(
       db,
       new CustomAgent({
-        generate: async () => {
+        generate: async (input: {
+          messages: Array<{ role: string; content?: unknown }>;
+        }) => {
           calls++;
-          assert.equal(calls, 1, "must not blindly dispatch another write");
+          if (calls === 2) {
+            const shown = JSON.parse(
+              String(
+                input.messages.findLast((m) => m.role === "tool")?.content,
+              ),
+            );
+            assert.equal(shown.error.code, "TOOL_FAILED");
+            assert.match(
+              shown.error.message,
+              /Simulated lost database acknowledgement/,
+            );
+            assert.match(
+              shown.error.message,
+              /Inspect saved state before repeating writes/,
+            );
+            return {
+              message: {
+                role: "assistant" as const,
+                content: "The save may not have landed; I will check.",
+              },
+            };
+          }
+          assert.equal(calls, 1, "the host must not dispatch another write");
           return {
             message: {
               role: "assistant" as const,
@@ -818,14 +845,14 @@ test("ambiguous preparation database acknowledgement still pauses as an uncertai
       }),
     );
     await assistant.respond("owner", "Save preparation.");
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
     assert.equal(
       (
         await f.db.query(
           "SELECT state FROM runtime_calls WHERE operation='prep_task_save'",
         )
       ).rows[0].state,
-      "uncertain",
+      "failed",
     );
     assert.equal(
       (await f.db.query("SELECT count(*)::int n FROM preparation_tasks"))

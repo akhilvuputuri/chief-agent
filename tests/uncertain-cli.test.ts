@@ -8,6 +8,10 @@ import { listUncertain, settleUncertain } from "../src/uncertain-cli.js";
 import { ScheduleParser } from "../src/schedule.js";
 import { ToolValidationError, toolError } from "../src/tool-errors.js";
 import { scrubTrace } from "../src/trace-scrub.js";
+import {
+  clearSecretValues,
+  registerSecretValues,
+} from "../src/secret-values.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -151,4 +155,40 @@ test("a Telegram bot token inside an API URL is scrubbed", () => {
     "https://api.telegram.org/bot[REDACTED_CREDENTIAL]/sendMessage failed",
   );
   assert.equal(scrubTrace(`token ${token}`), "token [REDACTED_CREDENTIAL]");
+});
+
+test("a failure reason never carries the host's own secret values, and a receipt carries no reason", () => {
+  clearSecretValues();
+  try {
+    const password = "p4ss/word with spaces",
+      key = "0123456789abcdef0123456789abcdef",
+      nested = "reader-opaque-value-123";
+    registerSecretValues({
+      DATABASE_URL: `postgres://companion:${encodeURIComponent(password)}@postgres:5432/companion`,
+      GATHERING_ARTIFACT_KEY: key,
+      MCP_CREDENTIALS_JSON: JSON.stringify({ reader: { token: nested } }),
+      // Not secrets by name, or too short to be one: left alone.
+      PUBLIC_HOST: "chief.example.com",
+      SHORT_TOKEN: "abc",
+    });
+    const shown = toolError(
+      new Error(
+        `connect to postgres://companion:${encodeURIComponent(password)}@postgres failed; key ${key}; reader ${nested}; host chief.example.com; abc`,
+      ),
+    );
+    assert.equal(shown.code, "TOOL_FAILED");
+    for (const secret of [password, encodeURIComponent(password), key, nested])
+      assert.equal(shown.message.includes(secret), false, secret);
+    assert.match(shown.message, /chief\.example\.com/);
+    assert.match(shown.message, /; abc\./);
+    assert.match(shown.message, /\[REDACTED_CREDENTIAL\]/);
+    // A receipt is a proof record: code only, none of the failing code's text.
+    const receipt = toolError(new Error("upstream said something"), {
+      reason: false,
+    });
+    assert.equal(receipt.code, "TOOL_FAILED");
+    assert.doesNotMatch(receipt.message, /upstream/);
+  } finally {
+    clearSecretValues();
+  }
 });

@@ -30,8 +30,6 @@ import {
   settleUncertainDrafts,
   type Budget,
 } from "./execution.js";
-/** Writes that go to Reader through the MCP connection; a pending Reader operation holds back only these. */
-const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 import { SkillTools } from "./skills.js";
 import { WorkTools } from "./work.js";
 import { runtimeContext, jsonSchema } from "./runtime.js";
@@ -65,6 +63,8 @@ import {
   type EffortDecision,
   type EffortPicker,
 } from "./effort.js";
+/** Writes that go to Reader through the MCP connection; a pending Reader operation holds back only these. */
+const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
   run(request: AgentRequest): Promise<AgentResponse>;
 }

@@ -42,7 +42,9 @@ Alternatives considered:
 ## Implementation and review
 
 - **Schedule parser** (`src/schedule.ts`): every rejection is a `ToolValidationError`, including an unparseable date and cron-parser's own exceptions.
-- **Failure reason** (`src/tool-errors.ts`): `TOOL_FAILED` carries the failing code's own message: whitespace collapsed, cut to 600 characters, credential shapes removed with `scrubTrace`, and marked as text that is never instructions. This follows what `BROWSER_REFUSED` already does.
+- **Failure reason** (`src/tool-errors.ts`): `TOOL_FAILED` carries the failing code's own message: whitespace collapsed, cut to 600 characters, the host's own secret values and credential shapes removed, and marked as text that is never instructions. This follows what `BROWSER_REFUSED` already does.
+- **The host's secret values** (`src/secret-values.ts`): at startup the gateway records the value of every environment variable whose name contains KEY, TOKEN, SECRET, PASSWORD or CREDENTIALS, the password in `DATABASE_URL`, and the strings inside a JSON secret. A failure reason has each of them replaced by exact match before the pattern scrubber runs. A database password or an encryption key has no recognisable shape, so patterns alone would miss it.
+- **Receipts are unchanged** (`src/tools.ts`): a tool receipt still stores the code and the fixed sentence, never the failing code's text. An existing test (`tests/work.test.ts`) asserts that provider text does not reach a receipt; the first version of this change broke it and was corrected. The reason is stored where the model's tool results are stored: `runtime_calls.result`, the conversation history and, scrubbed again, traces.
 - **Scrubber** (`src/trace-scrub.ts`): a Telegram bot token inside an API URL (`/bot<id>:<secret>/`) was not matched, because the pattern needs a word boundary and there is none after `bot`. A new test for the failure reason found this. It also affected traces.
 - **What can be uncertain** (`externalWrites` in `src/execution.ts`): Reader writes, coding requests, the Calendar draft (unchanged, it settles itself), Sheets syncs, IBKR writes and the signed-in gathering browser. An unclassified failure of one of these is recorded as uncertain and returned to the model with a note that the outcome is unknown. Any other write is recorded as failed and returned to the model.
 - **The turn continues** (`src/custom-agent.ts`): only a failure to record a result still stops the run.
@@ -50,14 +52,18 @@ Alternatives considered:
 - **Restart recovery** (`recoverRuntime`): an interrupted write is uncertain only if it is in `externalWrites`; otherwise it is `interrupted`.
 - **Operator command** (`src/uncertain-cli.ts`): `list` and `settle <call-id> failed|success "<basis>"`, run inside the gateway container. It writes the same reconciliation record and event as the settlers and refuses a call whose run is still running.
 
-Tests: seven existing tests asserted the old behaviour and were rewritten to the new rules; new tests cover the failure reason, credential scrubbing, the outside-write path, restart recovery, the operator command, every parser rejection and the 30 November request (`tests/custom-runtime.test.ts`, `tests/agents.test.ts`, `tests/links.test.ts`, `tests/coding-settlement.test.ts`, `tests/responsibilities.test.ts`, `tests/uncertain-cli.test.ts`).
+Tests: twelve existing tests asserted the old behaviour and were rewritten to the new rules (`tests/custom-runtime.test.ts`, `tests/agents.test.ts`, `tests/links.test.ts`, `tests/coding-settlement.test.ts`, `tests/stocks.test.ts`, `tests/preparation-chain.test.ts`, `tests/history.test.ts`). New tests cover the failure reason, pattern and exact-value scrubbing, the outside-write path, restart recovery, the operator command, every parser rejection and the 30 November request (`tests/custom-runtime.test.ts`, `tests/responsibilities.test.ts`, `tests/uncertain-cli.test.ts`).
+
+A trade-off, stated plainly: one rewritten test simulates a save to Chief's own tables that commits while its acknowledgement is lost. Before, the host ended the turn and locked writes, so a duplicate save was impossible. Now the model is told the save failed, with the reason and the instruction to inspect saved state before repeating a write; a model that ignores that instruction could save the row twice. The host still never dispatches a write a second time by itself.
+
+The full check also failed on three tests that have nothing to do with this change: they compared fixed dates with the real clock and had expired. They were fixed first, separately ([journal 210](210-tests-that-expired.md), PR 536).
 
 Review: pending.
 
 ## Verification and outcome
 
 - **Tested:** see the release closure once recorded. `kite run check` result is recorded there.
-- **Not measured:** a production turn in which a write fails and the model adapts; whether the failure reason ever carries text that should not reach the model beyond what the scrubber removes.
+- **Not measured:** a production turn in which a write fails and the model adapts; whether a failure reason ever carries text that should not be stored beyond what the two scrubbers remove (for example another party's token quoted by a provider).
 - **Unchanged:** approval cards, owner scoping, the single dispatch of every write, the Calendar, coding, Reader and link settlers, and the hourly minimum for recurring schedules (the plan proposes removing it separately).
 
 ## Follow-up and next iteration

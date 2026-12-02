@@ -12,6 +12,8 @@ Branch `fix/date-dependent-tests`. Two memory-repair tests and one subscriptions
 
 Next: independent review and release.
 
+> **Update, 2 December 2026:** live in `6e4c5c20` (PR 536, reviewed head `506b7536`); `checks` and `release` succeeded and the gateway is healthy on it.
+
 # Google connect from chat — tested, not yet released, 22 November 2026
 
 Branch `feat/google-connect`. `/google` in Telegram, or asking Chief, sends a host-built button that opens Google's account picker in the phone's browser; the callback stores the sealed refresh token and Chief confirms. Gmail, Calendar and Sheets prefer a stored connection over the `.env` token, and a broken grant sends the owner one reconnect button ([journal 208](journey/208-google-connect-from-chat.md), [design](google-integrations.md#connecting-from-the-chat-22-november-2026)).
