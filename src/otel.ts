@@ -18,10 +18,12 @@ import { createHash, randomBytes } from "node:crypto";
 import type { ModelMessage } from "./model.js";
 import { finishName, opsLog, providerName } from "./ops-log.js";
 import {
+  type ChatMessage,
   chatMessage,
   contentText,
   messagesJson,
   toolArguments,
+  userMessage,
   userMessageJson,
 } from "./otel-content.js";
 
@@ -697,11 +699,24 @@ export function runConversation(run: string, conversation: string) {
   }
 }
 
-/** The owner's message for a turn's root span, when content is captured. */
+/**
+ * A message the owner sent for a turn, added to its root span's input when content is
+ * captured: the first message, then each follow-up the running turn adopts, in order.
+ */
 export function runContent(run: string, message: string) {
   if (!contentCaptured()) return;
   try {
-    if (runs.has(run)) hold(`run-in:${run}`, userMessageJson(message));
+    if (!runs.has(run)) return;
+    const earlier = take(`run-in:${run}`);
+    hold(
+      `run-in:${run}`,
+      earlier === undefined
+        ? userMessageJson(message)
+        : messagesJson([
+            ...(JSON.parse(earlier) as ChatMessage[]),
+            userMessage(message),
+          ]).json,
+    );
   } catch {
     /* Tracing is not the action ledger. */
   }

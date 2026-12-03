@@ -59,6 +59,9 @@ function scrubText(full: string) {
 /** Credentials and inline data removed at any depth, including credential-named keys. */
 export function scrubContent(value: unknown): unknown {
   if (typeof value === "string") return scrubText(value);
+  // A date has no own keys, so the object rule below would export it as {}; JSON's form.
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (Array.isArray(value)) return value.map(scrubContent);
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -196,9 +199,15 @@ export function messagesJson(messages: ChatMessage[]) {
   };
 }
 
+/** One message from the owner, scrubbed and capped. */
+export function userMessage(text: string): ChatMessage {
+  return {
+    role: "user",
+    parts: [{ type: "text", content: contentText(text) }],
+  };
+}
+
 /** The owner's message as an input message list. */
 export function userMessageJson(text: string) {
-  return messagesJson([
-    { role: "user", parts: [{ type: "text", content: contentText(text) }] },
-  ]).json;
+  return messagesJson([userMessage(text)]).json;
 }

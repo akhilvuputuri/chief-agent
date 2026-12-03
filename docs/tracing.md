@@ -80,7 +80,11 @@ Off by default. With `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` (
 | `chat <model>`                       | `gen_ai.input.messages`: the messages sent (system prompt, history, tool results); `gen_ai.output.messages`: the reply, with any tool calls; `chief.content.truncated` when older messages were dropped |
 | `execute_tool <operation>`           | `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` as JSON text                                                                                                                                    |
 
+> **Update, 3 December 2026 ([journal 218](journey/218-traces-carry-what-the-turn-acted-on.md)):** a turn's root `gen_ai.input.messages` now also holds each follow-up the owner sent while the turn was running and the turn adopted, as further `user` messages in the order the turn took them. Before, it held only the first message.
+
 Code: [src/otel-content.ts](../src/otel-content.ts). Every text is scrubbed before it is cut (each string first bounded to 36,000 characters, so scrubbing costs at most a few milliseconds whatever a tool returns): the event journal's credential patterns (`scrubTrace`) plus Google, AWS and Slack token shapes, and any value under a credential-named key (`password`, `token`, `access_token`, `cookie`, `authorization` and similar) at any depth, including inside tool results and arguments that are JSON text. Inline `data:` URLs and unbroken runs of 2,000 or more base64 characters (which also catches long hex strings and very long words) are replaced by placeholders, and image parts are never sent. Each text part, argument or result is capped at 32,000 characters, and each message list at 128,000, keeping the newest messages; a single message larger than that has its parts cut to fit. The gateway logs `contentCaptured` in `trace.export_enabled`.
+
+> **Update, 3 December 2026 ([journal 218](journey/218-traces-carry-what-the-turn-acted-on.md)):** a date in a tool result is exported as its ISO string (an invalid date as `null`), as JSON writes it. Before, scrubbing rebuilt it from its own keys, of which it has none, so every date arrived as `{}`.
 
 Scrubbing is best effort. Once content is on, the owner's own data is exported as the tools return it: email and calendar contents, including one-time codes or reset links in an email, and the full tool result rather than the shortened observation the model saw. The root span's output is the run's last successful model output, usually its `finish_turn` call; if the final model call fails, it is an earlier output. Tool arguments are the object the model sent.
 
@@ -95,6 +99,9 @@ agentwatch can ask a model about each new conversation turn and store its answer
 The owner approved one judge on 30 October; it has been on since 31 October:
 
 - **What it judges:** conversation turns only (`sessions_only`): a turn's root carries the owner's message and the final model output; background jobs have no question and are skipped. Every new turn is sampled, from when the judge is switched on; history is not judged.
+
+  > **Update, 3 December 2026 ([journal 218](journey/218-traces-carry-what-the-turn-acted-on.md)):** the owner's message on a turn's root now includes the follow-ups the turn adopted while running, so the judge sees every message the turn acted on. Until this change it saw only the first, and wrongly failed turns that did what a follow-up asked.
+
 - **Model:** `openai/gpt-6.1-sol`, a different family from Chief's main model, so it is not grading its own answers.
 - **Question:** judging only from the owner's message and the final output, did the assistant do what was asked, correctly and completely; a `true`/`false` score named `answer_ok`, with a one-sentence explanation. It does not see tool results, so it cannot check facts: it is told not to mark an answer wrong for that, and to look for a missed or misread request, an incomplete answer, or a contradiction.
 - **Limit:** 20 model calls in any 24 hours, failures included; beyond that, turns are recorded `OVER_LIMIT` and never judged later.
