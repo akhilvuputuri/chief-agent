@@ -97,12 +97,31 @@ function fakeHost() {
   return { host, calls };
 }
 
-test("the bridge runs a tool for the owner and run a command's token names, and for no one else", async () => {
+/** A listening bridge over the fake host, closed when `body` ends. */
+async function withBridge(
+  body: (f: {
+    bridge: ToolBridge;
+    calls: unknown[];
+    token: string;
+    host: BridgeHost;
+  }) => Promise<void>,
+) {
   const { host, calls } = fakeHost();
   const bridge = new ToolBridge(socketPath(), host);
-  const other = new ToolBridge(socketPath(), host);
   await bridge.listen();
   try {
+    const token = bridge.grant({
+      user: "owner",
+      run: "run-1",
+    }).CHIEF_TOOLS_TOKEN!;
+    await body({ bridge, calls, token, host });
+  } finally {
+    await bridge.close();
+  }
+}
+
+test("the bridge runs a tool for the owner and run a command's token names", () =>
+  withBridge(async ({ bridge, calls }) => {
     // Only the gateway's own user can open the socket.
     assert.equal(statSync(bridge.socket).mode & 0o777, 0o600);
     const env = bridge.grant({ user: "owner", run: "run-1" });
@@ -155,10 +174,13 @@ test("the bridge runs a tool for the owner and run a command's token names, and 
       (await ask(bridge.socket, "GET", "/tools/nope", token)).status,
       404,
     );
+  }));
 
+test("a token this gateway did not sign for that owner and run is refused before any tool runs", () =>
+  withBridge(async ({ bridge, calls, token, host }) => {
+    const other = new ToolBridge(socketPath(), host);
     // No token, a changed token, a token that names another run, and one another gateway
-    // signed are all refused before any tool runs.
-    const before = calls.length;
+    // signed.
     const [payload, signature] = token.split(".");
     const forged = Buffer.from(
       JSON.stringify({ user: "owner", run: "run-2" }),
@@ -180,9 +202,11 @@ test("the bridge runs a tool for the owner and run a command's token names, and 
       assert.equal(refused.status, 401, String(bad));
       assert.equal(refused.body.error.code, "UNAUTHORIZED");
     }
-    assert.equal(calls.length, before);
+    assert.equal(calls.length, 0);
+  }));
 
-    // Requests that are not a tool call.
+test("a request that is not a tool call is answered with what is wrong", () =>
+  withBridge(async ({ bridge, calls, token }) => {
     assert.equal(
       (await ask(bridge.socket, "POST", "/tool", token, "not json")).status,
       400,
@@ -195,6 +219,11 @@ test("the bridge runs a tool for the owner and run a command's token names, and 
       (await ask(bridge.socket, "GET", "/elsewhere", token)).status,
       404,
     );
+    assert.equal(calls.length, 0);
+  }));
+
+test("arguments over the size limit are taken in whole and refused with the reason", () =>
+  withBridge(async ({ bridge, calls, token }) => {
     const large = await ask(
       bridge.socket,
       "POST",
@@ -205,11 +234,14 @@ test("the bridge runs a tool for the owner and run a command's token names, and 
     // The whole request is taken in and the reason returned; the connection is not cut.
     assert.equal(large.status, 413);
     assert.match(large.body.error.message, /^The arguments are 3145728 bytes/);
-    assert.equal(calls.length, before);
-  } finally {
-    await bridge.close();
-  }
-  // Closing removes the socket.
+    assert.equal(calls.length, 0);
+  }));
+
+test("closing removes the socket, and a file left at its path is replaced", async () => {
+  const { host } = fakeHost();
+  const bridge = new ToolBridge(socketPath(), host);
+  await bridge.listen();
+  await bridge.close();
   assert.ok(!existsSync(bridge.socket));
   // A file left at the path by a process that is gone is replaced.
   writeFileSync(bridge.socket, "left behind");
