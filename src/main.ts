@@ -18,6 +18,8 @@ import { formatTelegram } from "./telegram-format.js";
 import { recordFeedSent } from "./telegram-feeds.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ToolBridge } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
@@ -851,6 +853,26 @@ const shellCandidate = shellHome
   ? new ShellTool(shellHome, true)
   : new ShellTool();
 const shellTool = shellCandidate.supported() ? shellCandidate : undefined;
+// The tool bridge (src/tool-bridge.ts): a socket in this container through which a command
+// calls Chief's tools with `chief tool`. If it cannot listen, commands still run; they
+// only cannot call tools, and the shell's description does not mention it.
+const toolBridge = shellTool
+  ? await (async () => {
+      const bridge = new ToolBridge(join(tmpdir(), "chief-tools.sock"), {
+        tools: () => assistant.bridgeTools(),
+        call: (scope, operation, args) =>
+          assistant.bridgeCall(scope, operation, args),
+      });
+      try {
+        await bridge.listen();
+        shellTool.bridge = bridge;
+        return bridge;
+      } catch (error) {
+        opsLog("bridge.unavailable", "warn", errorFields(error));
+        return undefined;
+      }
+    })()
+  : undefined;
 // The coordinator's browser shares the container (docs/public-browser.md).
 const browserTool = publicBrowserRpc
   ? new BrowserTool(
@@ -968,6 +990,7 @@ const availability: Record<string, boolean> = {
   ...(gathering ? { gathering: true } : {}),
   ...(shellTool ? { shell: true } : {}),
   ...(shellTool?.persistent ? { shellHome: true } : {}),
+  ...(toolBridge ? { toolBridge: true } : {}),
 };
 const assistant = new Assistant(
   db,
@@ -1707,6 +1730,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
       if (boxTimer) clearInterval(boxTimer);
       shutdown.abort();
       assistant.shutdown();
+      void toolBridge?.close();
       const result = await stopGateway({
         stopIntake: async () => runner?.stop(),
         handlersRunning: () => runner?.size() ?? 0,

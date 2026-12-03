@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 5 (a command calls Chief's tools) — tested, not yet released, 3 December 2026
+
+Branch `feat/tool-bridge`. `chief tool NAME 'JSON'` in a command asks the gateway to run one of Chief's tools, over a Unix socket in the gateway's own container, with the checks a model's call gets ([journal 226](journey/226-a-command-calls-chiefs-tools.md)). It works in a routine's command. No database or Compose change; the image gains `bin/chief`.
+
+Next: independent review and release; then `chief notify`, and a real script that uses Gmail from a scheduled command. Retiring any tool waits for the owner's decisions D7 and D8.
+
 # Chief upgrade plan, Phase 4 (skills in the home) — tested, not yet released, 3 December 2026
 
 Branch `feat/home-skills`. The owner decided that skills Chief writes itself need no approval. A skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists them, and Chief reads one with `file_read` ([journal 225](journey/225-skills-chief-writes-itself.md)). With a home the draft-and-approve skill tools are not offered. No database, Compose or image change.

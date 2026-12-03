@@ -667,6 +667,8 @@ export class JobTools {
       return this.shell.run(
         { command: a.command, cwd: a.cwd, timeoutSeconds: a.timeoutSeconds },
         signal,
+        // Tool calls the command makes with `chief tool` belong to this run.
+        { user, run },
       );
     }
     if (

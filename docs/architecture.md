@@ -40,6 +40,8 @@ The main model and agent tiers come from the reviewed [model policy](deployment.
 
 The model never receives an execution capability, token or owner selector. The host supplies a callback closed over the authenticated user and run. No HTTP tool-execution endpoint exists. Tool schemas exclude identity fields, and the dispatcher rejects extra arguments. A child agent's calls are checked against the tool list the host recorded when it started.
 
+> **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** two sentences above changed with the tool bridge ([the shell](shell.md#update-3-december-2026-a-command-calls-chiefs-tools)). A command the shell starts now receives a token in its environment, and the gateway answers tool requests on a Unix socket inside its own container; the public HTTP server still has no tool route. The token cannot select an owner: it names the owner and run the host gave the command, signed with a key the gateway makes at start, and it works only on that socket. The host validates and checks each such call as it does a model's.
+
 `Agent.run` returns a reply, updated history and a stop reason: answer, awaiting_user, awaiting_approval, budget_exhausted, cancelled or failed. `ModelAdapter.generate` receives normalized messages, named tools, reasoning and an AbortSignal. Available provider and usage data are recorded without inventing cost.
 
 ## Context

@@ -242,7 +242,12 @@ export class RoutineScheduler {
     if (!this.shell) problem = "this machine has no shell";
     else
       try {
-        result = await this.shell.run({ command: r.command });
+        // No model turn runs here, so tool calls the command makes with `chief tool` are
+        // recorded under a run of their own, which takes the occurrence's id.
+        result = await this.shell.run({ command: r.command }, undefined, {
+          user: r.user_id,
+          run: occurrence,
+        });
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
       }

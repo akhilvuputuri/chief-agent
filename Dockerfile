@@ -35,6 +35,8 @@ COPY config/model-policy.json config/tool-picker.json config/decisions.json conf
 COPY skills ./skills
 COPY plugins ./plugins
 COPY web ./web
+# `chief tool`: how a command the shell runs calls Chief's own tools (src/tool-bridge.ts).
+COPY --chmod=755 bin/chief /usr/local/bin/chief
 # Set by the release build; the gateway reports it in operational logs.
 ARG RELEASE_SHA=
 ENV RELEASE_SHA=$RELEASE_SHA

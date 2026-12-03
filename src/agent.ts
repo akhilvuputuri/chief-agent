@@ -6,7 +6,14 @@ import {
 } from "./telegram-feeds.js";
 import { InputInbox } from "./input-inbox.js";
 import { ContextLimitError } from "./context.js";
-import { NotDispatchedError, WriteBlockedError } from "./tool-errors.js";
+import {
+  NotDispatchedError,
+  OUTCOME_UNKNOWN,
+  ToolValidationError,
+  WriteBlockedError,
+  toolError,
+} from "./tool-errors.js";
+import type { BridgeOutcome, BridgeScope, BridgeTool } from "./tool-bridge.js";
 import { alignmentContext } from "./alignment.js";
 import {
   conversationState,
@@ -50,6 +57,7 @@ import type { Database } from "./db.js";
 import { ensureUser, event } from "./db.js";
 import { errorFields, opsLog } from "./ops-log.js";
 import {
+  action,
   type AgentRequest,
   type AgentResponse,
   type ImageAttachment,
@@ -1607,6 +1615,28 @@ export class Assistant {
       throw new NotDispatchedError("cancelled");
     if (!scope || scope.expires < Date.now())
       throw new Error("Invalid run capability");
+    return this.callScoped(scope, input, childRun);
+  }
+  /**
+   * The checks every tool call gets before the dispatcher, and the dispatch: the state of
+   * the run's task, an earlier write of the same kind left with an unknown outcome, a
+   * cancelled or interrupted turn. A model's call arrives here through its turn's
+   * capability, a command's call through the tool bridge (bridgeCall below).
+   */
+  private async callScoped(
+    scope: { user: string; run: string },
+    input: unknown,
+    childRun?: string,
+    /**
+     * True for a call a command makes through the bridge. New input from the owner makes
+     * the model skip its remaining calls and steer; a command that is already running
+     * cannot steer, so its calls go on until the command ends. A cancelled turn still
+     * refuses them.
+     */
+    fromCommand = false,
+  ) {
+    if (this.controllers.get(scope.run)?.signal.aborted)
+      throw new NotDispatchedError("cancelled");
     const turn = (
       await this.db.query(
         `SELECT t.status,t.pause_reason,t.revision,w.revision turn_revision FROM work_turns w JOIN work_tasks t ON t.id=w.task_id WHERE w.run_id=$1`,
@@ -1726,7 +1756,7 @@ export class Assistant {
     if (this.controllers.get(scope.run)?.signal.aborted)
       throw new NotDispatchedError("cancelled");
     const active = this.foreground.get(scope.user);
-    if (active?.run === scope.run && active.yield)
+    if (!fromCommand && active?.run === scope.run && active.yield)
       throw new NotDispatchedError("interrupted");
     const result = await this.tools.execute(
       scope.user,
@@ -1745,4 +1775,151 @@ export class Assistant {
     }
     return result;
   }
+  private bridged?: { key: string; tools: BridgeTool[] };
+  /**
+   * The tools a command may call through the bridge (src/tool-bridge.ts): every tool
+   * enabled in this deployment, the ones Chief reaches through an agent included, except
+   * those in NOT_BRIDGED.
+   */
+  bridgeTools(): BridgeTool[] {
+    // Availability changes while the gateway runs (the browser is checked again every few
+    // minutes), so the list is kept only for as long as it is the same.
+    const key = JSON.stringify(this.availability);
+    if (this.bridged?.key !== key)
+      this.bridged = {
+        key,
+        tools: (
+          runtimeContext(this.availability, null, undefined, undefined, true)
+            .allTools ?? []
+        )
+          .filter((tool) => !notBridged(tool.name))
+          .map(({ name, description, parameters }) => ({
+            name,
+            description,
+            parameters,
+          })),
+      };
+    return this.bridged.tools;
+  }
+  /**
+   * A tool call made by a command through the bridge. It is validated, checked and
+   * dispatched as a model's call is (callScoped), and recorded as a call of the run the
+   * command belongs to. It takes nothing from the run's tool allocation: no model step asked
+   * for it, and the command's own time is already counted. A failed call is returned to
+   * the command, never thrown. A call refused before it is validated (an unknown tool,
+   * arguments that do not fit) is answered and leaves no record.
+   */
+  async bridgeCall(
+    scope: BridgeScope,
+    operation: string,
+    args: unknown,
+  ): Promise<BridgeOutcome> {
+    const execution = new Execution(
+      this.db,
+      scope.user,
+      scope.run,
+      new AbortController().signal,
+    );
+    let journal: string | undefined;
+    let dispatched = false;
+    try {
+      const reason = notBridged(operation);
+      if (reason) throw new ToolValidationError(reason);
+      if (!this.bridgeTools().some((tool) => tool.name === operation))
+        throw new ToolValidationError(
+          `No tool named ${operation} is available here; \`chief tools\` lists the ones that are`,
+        );
+      if (!args || typeof args !== "object" || Array.isArray(args))
+        throw new ToolValidationError(
+          'The arguments must be one JSON object, such as \'{"query":"x"}\'',
+        );
+      if (Object.hasOwn(args, "operation"))
+        throw new ToolValidationError(
+          "Leave operation out of the arguments; the tool's name gives it",
+        );
+      const input = action.parse({ ...args, operation });
+      // A command the host ran with no model turn (a routine's) has no run until it calls
+      // a tool; this is its record. A turn's run already exists.
+      await this.db.query(
+        "INSERT INTO runtime_runs(id,user_id,state,stop_reason) VALUES($1,$2,'stopped','command') ON CONFLICT (id) DO NOTHING",
+        [scope.run, scope.user],
+      );
+      journal = await execution.beginCall(`chief-${randomUUID()}`, operation, {
+        raw: JSON.stringify(args),
+        from: "chief tool",
+      });
+      dispatched = true;
+      const outcome = (await this.callScoped(
+        scope,
+        input,
+        undefined,
+        true,
+      )) as {
+        result: unknown;
+        receiptId?: string;
+      };
+      await execution.endCall(journal, outcome);
+      return outcome;
+    } catch (error) {
+      // Refused before the dispatcher (the turn was cancelled): nothing ran, so nothing
+      // is unknown. The agent loop handles this error apart from a tool's failure too.
+      if (error instanceof NotDispatchedError) dispatched = false;
+      const failure =
+        error instanceof NotDispatchedError
+          ? {
+              code: "NOT_DISPATCHED",
+              message:
+                "Not run: the turn this command belongs to was cancelled.",
+            }
+          : (toolError(error) as { code: string; message: string });
+      // As in the agent loop: only a write to another service can be left unknown.
+      const unknown =
+        dispatched &&
+        failure.code === "TOOL_FAILED" &&
+        externalWrites.has(operation);
+      // The action ran but its result could not be recorded: unknown for any write.
+      const unrecorded =
+        dispatched &&
+        failure.code === "RESULT_UNRECORDED" &&
+        !readOperations.has(operation);
+      if (unknown) failure.message += OUTCOME_UNKNOWN;
+      if (journal)
+        await execution
+          .endCall(
+            journal,
+            { error: failure },
+            unknown || unrecorded ? "uncertain" : "failed",
+          )
+          .catch((recording) =>
+            opsLog("bridge.record_failed", "warn", errorFields(recording)),
+          );
+      return { error: failure };
+    }
+  }
+}
+/**
+ * Why a tool is not callable through the bridge, or undefined when it is. These are the
+ * calls that mean something only inside a model's turn, and the machine's own tools, which
+ * a command already has.
+ */
+function notBridged(operation: string) {
+  if (["shell", "file_read", "file_write", "file_edit"].includes(operation))
+    return `${operation} is not called through chief: a command already has the machine and its files`;
+  if (
+    [
+      "finish_turn",
+      "tools_load",
+      "agent_run",
+      "job_alignment_start",
+      "job_alignment_resume",
+      "job_alignment_read",
+    ].includes(operation)
+  )
+    return `${operation} is run by a model's turn and cannot be called from a command`;
+  if (
+    operation.startsWith("work_") ||
+    ["browser", "public_browser", "file_send"].includes(operation)
+  )
+    return `${operation} belongs to the turn that is running (its plan, its browser session, the files that follow its reply) and cannot be called from a command; call it yourself`;
+  return undefined;
 }
