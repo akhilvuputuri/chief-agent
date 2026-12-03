@@ -14,6 +14,7 @@ import { action } from "../src/protocol.js";
 import { WorkWorker } from "../src/work-worker.js";
 import { recoverRuntime } from "../src/execution.js";
 import type { ShellResult } from "../src/shell-tool.js";
+import { commandNotifier } from "../src/tool-bridge.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -989,6 +990,21 @@ test("a routine with a command runs it with no model turn, and a quiet result le
     // The command runs as the routine's owner; tools it calls are recorded under a run
     // that takes the occurrence's id.
     assert.deepEqual(c.scopes, [{ user: "a", run: o.id }]);
+    // A message that command sends with `chief notify` names the routine it came from.
+    const told: { reply: string; sourceLabel?: string }[] = [];
+    const notify = commandNotifier(f.db, async (_user, delivery) => {
+      told.push(delivery);
+    });
+    assert.deepEqual(await notify({ user: "a", run: o.id }, "Gate B4 now."), {
+      result: { sent: true },
+    });
+    assert.deepEqual(
+      told.map((d) => [d.sourceLabel, d.reply]),
+      [["From routine 'Flight check':", "Gate B4 now."]],
+    );
+    // Another owner's command cannot borrow the name.
+    await notify({ user: "b", run: o.id }, "x");
+    assert.equal(told[1]!.sourceLabel, "From a command Chief ran:");
     assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 0);
     assert.equal(
       (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,

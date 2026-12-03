@@ -35,6 +35,8 @@
 
 > **Update, 3 December 2026 (a command calls Chief's tools, released):** live in `45499884` (PR 561). No command has called a tool in production yet. Next: `chief notify`; retiring any tool waits for the owner's decisions D7 and D8.
 
+> **Update, 3 December 2026 (a command tells the owner something):** `chief notify 'text'` is built on branch `feat/chief-notify` ([journal 227](docs/journey/227-a-command-tells-the-owner.md)): a command sends the owner one message through the bridge, labelled with where it came from, and prints nothing. Tested, not yet released; an ordinary release.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

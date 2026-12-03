@@ -19,6 +19,9 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import type { Delivery } from "./answer.js";
+import type { Database } from "./db.js";
+import { event } from "./db.js";
 import { errorFields, opsLog } from "./ops-log.js";
 
 /** Whose call it is: the owner, and the run its record is kept under. */
@@ -40,7 +43,75 @@ export type BridgeHost = {
     operation: string,
     args: unknown,
   ): Promise<BridgeOutcome>;
+  /** Sends the owner a message from a command (`chief notify`); absent where nothing can send. */
+  notify?(scope: BridgeScope, text: unknown): Promise<BridgeOutcome>;
 };
+
+/** The longest message a command may send; a routine's sent output has the same bound. */
+export const NOTIFY_MAX = 50_000;
+
+/**
+ * `chief notify`: a command tells the owner something itself, when no turn is running to
+ * say it (a background job that finished, one branch of a scheduled command). The message
+ * goes out as a routine's sent output does, labelled with where it came from, and whatever
+ * approval cards are waiting go out with it. It is not added to the conversation: as with
+ * a routine's sent output, a later turn is not shown it.
+ */
+export function commandNotifier(
+  db: Database,
+  send: (user: string, delivery: Delivery) => Promise<unknown>,
+) {
+  return async (scope: BridgeScope, text: unknown): Promise<BridgeOutcome> => {
+    const refuse = (message: string): BridgeOutcome => ({
+      error: { code: "INVALID_INPUT", message },
+    });
+    if (typeof text !== "string" || !text.trim())
+      return refuse("There is no text to send");
+    if (text.length > NOTIFY_MAX)
+      return refuse(
+        `The message is ${text.length} characters; the most one message can carry is ${NOTIFY_MAX}. Send a summary, and keep the rest in a file.`,
+      );
+    // A routine's command runs under its occurrence's id (src/routines.ts).
+    const routine = (
+      await db.query(
+        "SELECT r.name FROM routine_occurrences o JOIN agent_routines r ON r.id=o.routine_id WHERE o.id::text=$1 AND o.user_id=$2",
+        [scope.run, scope.user],
+      )
+    ).rows[0]?.name as string | undefined;
+    try {
+      await send(scope.user, {
+        reply: text.trim(),
+        reason: "answer",
+        destination: { kind: "general" },
+        sourceLabel: routine
+          ? `From routine '${routine.slice(0, 120)}':`
+          : "From a command Chief ran:",
+      });
+    } catch (error) {
+      opsLog("command.notify_failed", "warn", {
+        runId: scope.run,
+        ...errorFields(error),
+      });
+      return {
+        error: {
+          code: "DELIVERY_FAILED",
+          message:
+            "Sending the message failed; it may not have reached the owner.",
+        },
+      };
+    }
+    opsLog("command.notified", "info", {
+      runId: scope.run,
+      characters: text.length,
+    });
+    // The record of what a command told the owner; a failure to write it changes nothing.
+    await event(db, scope.user, scope.run, "command.notified", {
+      characters: text.length,
+      routine: routine ?? null,
+    }).catch(() => {});
+    return { result: { sent: true } };
+  };
+}
 
 /** The largest request body read. The longest tool argument is a 200,000-character file. */
 const BODY_MAX = 2 * 1024 * 1024;
@@ -122,7 +193,11 @@ export class ToolBridge {
             `No tool named ${name} can be called here; \`chief tools\` lists them.`,
           );
     }
-    if (request.method !== "POST" || path !== "/tool")
+    if (
+      request.method !== "POST" ||
+      (path !== "/tool" && path !== "/notify") ||
+      (path === "/notify" && !this.host.notify)
+    )
       return refuse(404, "NOT_FOUND", "Unknown request");
     const chunks: Buffer[] = [];
     let size = 0;
@@ -138,11 +213,15 @@ export class ToolBridge {
         "INVALID_INPUT",
         `The arguments are ${size} bytes; the most a call can carry is ${BODY_MAX}. Pass a large input as a file's path instead.`,
       );
-    let body: { operation?: unknown; arguments?: unknown };
+    let body: { operation?: unknown; arguments?: unknown; text?: unknown };
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch {
       return refuse(400, "INVALID_INPUT", "The request is not JSON");
+    }
+    if (path === "/notify") {
+      const sent = await this.host.notify!(scope, body?.text);
+      return send("error" in sent ? 422 : 200, sent);
     }
     if (typeof body?.operation !== "string" || !body.operation)
       return refuse(400, "INVALID_INPUT", "The request names no tool");
@@ -152,7 +231,7 @@ export class ToolBridge {
       body.arguments ?? {},
     );
     // A tool that failed is an answer the command reads, as it is for the model.
-    send("error" in outcome ? 422 : 200, outcome);
+    return send("error" in outcome ? 422 : 200, outcome);
   }
   /** Starts listening. A socket file left by an earlier process is replaced. */
   async listen() {
