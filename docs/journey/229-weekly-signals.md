@@ -1,7 +1,7 @@
 # 229 — How do we know Chief is getting better, without asking the owner?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested; a script, so nothing is released. Phase 7 ("Automatic signals from production") of [the upgrade plan](../chief-computer-plan.md).
+Status: merged 3 December 2026 as `72040e19` (PR 567); a script, so no runtime behaviour changed. Phase 7 ("Automatic signals from production") of [the upgrade plan](../chief-computer-plan.md).
 
 ## User-visible problem and preceding iteration
 
@@ -71,6 +71,8 @@ An independent review (Claude Opus 5.5) of head `f5899037` requested changes for
 
 - **Test.** Seeded with turns of each ending, calls of each state, the owner's messages, final replies and the new commands' records, the script returns the expected count in every row. The same test seeds marked text in every message, request, reply, argument and error, and checks that none of it is printed.
 - **Production.** The script ran read-only against the live database on 3 December and every query returned.
+
+The review of the corrected head `d0077bde` approved it. [PR 567](https://github.com/akhilvuputuri/chief-agent/pull/567) merged as `72040e19` with every check run on that head successful; `checks` run 47109361722 and `release` run 47110222697 then redeployed the same application, and the host was healthy on it.
 
 ## Follow-up and next iteration
 

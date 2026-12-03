@@ -253,6 +253,8 @@ Owner decisions: D9.
 
 > **Update, 3 December 2026 ([journal 230](journey/230-what-is-waiting-as-a-tool.md)):** built and tested, not yet released: `open_loops` is a read tool that returns what is waiting on the owner, so a routine's run can check it, and a routine's command can with `chief tool open_loops` and no model turn. With it the proactive check is a routine Chief creates when asked; how often is still D9.
 
+> **Update, 3 December 2026 (released):** `open_loops` is live in `f1b272cd` (PR 568). No proactive check exists yet.
+
 ### Phase 7: prove it (runs alongside every phase)
 
 Goal: know that Chief is better, without the owner rating anything.

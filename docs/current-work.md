@@ -4,6 +4,8 @@ Branch `feat/open-loops-tool`. `open_loops` is a read tool that returns what is 
 
 Next: independent review and release. The proactive check itself is then a routine Chief creates when asked; how often is the owner's decision D9.
 
+> **Update, 3 December 2026:** live in `f1b272cd` (PR 568, reviewed head `e04c5c3e`); the gateway is healthy on it. Not called in production yet.
+
 # Chief upgrade plan, Phase 7 (weekly signals) — a script, nothing to release, 3 December 2026
 
 Branch `feat/weekly-signals`. `scripts/weekly-signals.sql` computes, week by week and from what the host already records, how turns ended, which tool calls failed and with what code, which owner messages signal a miss, which replies push work back, and whether the shell, file tools and `chief` commands are used ([journal 229](journey/229-weekly-signals.md)). It prints no text. A test runs every statement against the migrated test database.
