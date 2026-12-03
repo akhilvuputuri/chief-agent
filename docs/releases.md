@@ -1,3 +1,12 @@
+## A command tells the owner something (3 December 2026)
+
+- **Code.** `commandNotifier` in `src/tool-bridge.ts` and `chief notify` in `bin/chief`: a command sends the owner one message through the bridge and prints nothing. It goes out through `sendWorkMessage`, to the general chat, under a line naming the routine or saying a command sent it; waiting approval cards go out with it.
+- **Why.** A routine's command could send only its whole output, and a job left running in the background could not reach the owner at all. See [journal 227](journey/227-a-command-tells-the-owner.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `4a38c4cd` with three notes, then the corrected head `f2352f20`.
+- **Release.** [PR 563](https://github.com/akhilvuputuri/chief-agent/pull/563) merged as `dfef56eb`; `checks` run 47097954803 and `release` run 47098796042 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning. The `chief` command in the container has `notify`.
+- **Not measured.** A message sent from a command in production.
+
 ## A command calls Chief's tools (3 December 2026)
 
 - **Code.** `src/tool-bridge.ts` and `bin/chief`: `chief tool NAME 'JSON'` in a shell command or a routine's command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools. `Assistant.callScoped` holds the checks a model's call gets, and the bridge uses it too. Calls are recorded in `runtime_calls` under the run; a routine's command gets a run that takes the occurrence's id.
