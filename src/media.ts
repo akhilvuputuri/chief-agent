@@ -287,7 +287,7 @@ export async function delegateMedia(
             t.targetId,
             t.kind,
             result.stopReason === "interrupted"
-              ? "Specialist paused for newer input; its completed reads remain available"
+              ? "Specialist paused for newer input before it reported; its completed source reads, if any, are listed in observedSources"
               : "Specialist stopped without a validated report",
           ),
         );
@@ -339,7 +339,7 @@ export async function delegateMedia(
     targets: compact,
     notice:
       result.stopReason === "interrupted"
-        ? "The specialist paused for newer input. Completed source reads remain available; the parent can use the current attachments when reconsidering the updated request."
+        ? "The specialist paused for newer input. Its completed source reads, if any, are listed in observedSources; the parent can use the current attachments when reconsidering the updated request."
         : result.status !== "reported"
           ? "The specialist stopped without a validated report. Images cannot be reprocessed after this turn unless the user resends them."
           : usable
