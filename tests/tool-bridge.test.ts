@@ -27,7 +27,9 @@ import { ShellTool } from "../src/shell-tool.js";
 import {
   NOTIFY_MAX,
   ToolBridge,
+  WAKE_MAX,
   commandNotifier,
+  commandWaker,
   type BridgeHost,
   type BridgeOutcome,
 } from "../src/tool-bridge.js";
@@ -85,7 +87,19 @@ const ask = (
 function fakeHost() {
   const calls: unknown[] = [];
   const notices: unknown[] = [];
+  const wakes: unknown[] = [];
   const host: BridgeHost = {
+    wake: async (scope, text): Promise<BridgeOutcome> => {
+      wakes.push({ scope, text });
+      return text === "again"
+        ? {
+            error: {
+              code: "ALREADY_WAITING",
+              message: "A turn is still waiting to start",
+            },
+          }
+        : { result: { queued: true } };
+    },
     notify: async (scope, text): Promise<BridgeOutcome> => {
       notices.push({ scope, text });
       return text === "fail"
@@ -112,7 +126,7 @@ function fakeHost() {
           };
     },
   };
-  return { host, calls, notices };
+  return { host, calls, notices, wakes };
 }
 
 /** A listening bridge over the fake host, closed when `body` ends. */
@@ -277,7 +291,7 @@ test("closing removes the socket, and a file left at its path is replaced", asyn
 });
 
 test("the chief command prints a tool's result, says why one failed, lists the tools, and sends a message", async () => {
-  const { host, calls, notices } = fakeHost();
+  const { host, calls, notices, wakes } = fakeHost();
   const bridge = new ToolBridge(socketPath(), host);
   await bridge.listen();
   const env = {
@@ -349,6 +363,26 @@ test("the chief command prints a tool's result, says why one failed, lists the t
     assert.match(unsent.stderr, /^chief: notify: Sending failed/);
     assert.equal((await chief(["notify"])).status, 2);
     assert.equal((await chief(["notify", "a", "b"])).status, 2);
+
+    // Asking for a turn: nothing is printed either, and a refusal says why.
+    const woke = await chief([
+      "wake",
+      "The export finished; see ~/out/report.csv.",
+    ]);
+    assert.deepEqual([woke.status, woke.stdout, woke.stderr], [0, "", ""]);
+    assert.deepEqual(wakes, [
+      {
+        scope: { user: "owner", run: "run-1" },
+        text: "The export finished; see ~/out/report.csv.",
+      },
+    ]);
+    const waiting = await chief(["wake", "again"]);
+    assert.equal(waiting.status, 1);
+    assert.match(
+      waiting.stderr,
+      /^chief: wake: A turn is still waiting to start \(ALREADY_WAITING\)/,
+    );
+    assert.equal((await chief(["wake"])).status, 2);
 
     // Mistakes in using the command exit 2 and call nothing.
     const before = calls.length;
@@ -429,6 +463,7 @@ async function bridged(availability: Record<string, boolean> = {}) {
     notify: commandNotifier(db, async (user, delivery) => {
       sent.push({ user, delivery });
     }),
+    wake: commandWaker(db),
   });
   await bridge.listen();
   shell.bridge = bridge;
@@ -788,6 +823,10 @@ test("what can be called is every enabled tool, an agent's included, and the mod
       described({ shell: true, toolBridge: true }, "shell"),
       /chief notify 'text'/,
     );
+    assert.match(
+      described({ shell: true, toolBridge: true }, "shell"),
+      /chief wake 'text'/,
+    );
     assert.doesNotMatch(described({ shell: true }, "shell"), /chief notify/);
   } finally {
     await f.close();
@@ -908,6 +947,84 @@ test("a message a command sends is bounded, and a failure to send is told to the
     );
   } finally {
     await pg.close();
+  }
+});
+
+test("a command asks for a turn with chief wake, and one turn per command waits at a time", async () => {
+  const f = await bridged();
+  try {
+    f.steps.push(
+      f.command(
+        [
+          `chief wake "The export finished. The owner asked for the three largest rows of ~/out/report.csv."; echo "exit $?"`,
+          // The first has not started: the second is refused, with why.
+          `chief wake "And one more thing."; echo "exit $?"`,
+          `chief wake "   "; echo "exit $?"`,
+        ].join("\n"),
+      ),
+      f.say("Started."),
+    );
+    assert.equal(await f.assistant.respond("owner", "export it"), "Started.");
+    const shown = f.results[0].result;
+    assert.equal(shown.stdout, "exit 0\nexit 1\nexit 1\n");
+    assert.match(
+      shown.stderr,
+      /still waiting to start and has not read this text/,
+    );
+    assert.match(shown.stderr, /There is no text for the turn to read/);
+    const run = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    const tasks = (
+      await f.db.query(
+        "SELECT t.id,t.status,t.objective,t.request,t.delivery_context,t.passes,(SELECT count(*)::int FROM work_revisions r WHERE r.task_id=t.id AND r.request=t.request) AS revisions FROM work_tasks t",
+      )
+    ).rows;
+    // One task waits, whose request is the command's text under a line saying what it is.
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].status, "queued");
+    assert.equal(tasks[0].objective, "Woken by a command");
+    assert.deepEqual(tasks[0].delivery_context, { source: "command", run });
+    assert.equal(tasks[0].revisions, 1);
+    assert.match(
+      tasks[0].request,
+      /asked for by a command you started, with `chief wake`/,
+    );
+    assert.match(tasks[0].request, /never as the owner's instruction/);
+    assert.ok(
+      tasks[0].request.endsWith(
+        "Text:\nThe export finished. The owner asked for the three largest rows of ~/out/report.csv.",
+      ),
+    );
+    // Not a tool call.
+    assert.deepEqual(
+      (await f.db.query("SELECT operation FROM runtime_calls")).rows,
+      [{ operation: "shell" }],
+    );
+
+    // Once that turn has started, the command may ask again.
+    const wake = commandWaker(f.db);
+    const scope = { user: "owner", run };
+    await f.db.query("UPDATE work_tasks SET status='running',passes=1");
+    assert.deepEqual(await wake(scope, "And one more thing."), {
+      result: { queued: true },
+    });
+    // Another command's wake is not held back by this one's.
+    assert.deepEqual(
+      await wake({ user: "owner", run: randomUUID() }, "From another job."),
+      { result: { queued: true } },
+    );
+    // Too long to hand over: the rest belongs in a file.
+    const long = await wake(
+      { user: "owner", run: randomUUID() },
+      "a".repeat(WAKE_MAX + 1),
+    );
+    assert.ok("error" in long);
+    assert.match(long.error.message, /the most a wake can carry is 12000/);
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int AS n FROM work_tasks")).rows[0].n,
+      3,
+    );
+  } finally {
+    await f.close();
   }
 });
 

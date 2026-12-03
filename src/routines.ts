@@ -425,6 +425,31 @@ export class RoutineDelivery {
         [task, user],
       )
     ).rows[0];
+    // A run a command asked for with `chief wake` (src/tool-bridge.ts) is finished once it
+    // has answered, as a routine's run is; without this its task would stay paused.
+    const woken =
+      !o &&
+      (
+        await this.db.query(
+          "SELECT 1 FROM work_tasks WHERE id=$1 AND user_id=$2 AND delivery_context->>'source'='command'",
+          [task, user],
+        )
+      ).rows.length > 0;
+    const finished = () =>
+      this.db.query(
+        `UPDATE work_tasks SET status='done',pause_reason=NULL WHERE id=$1 AND user_id=$2
+      AND status NOT IN ('cancelled','done') AND pause_reason IS NULL AND NOT EXISTS(SELECT 1 FROM work_steps WHERE task_id=$1)
+      AND EXISTS(SELECT 1 FROM runtime_runs WHERE id=$3 AND user_id=$2 AND task_id=$1 AND stop_reason='answer')`,
+        [task, user, payload.runId ?? null],
+      );
+    if (woken && payload.silent) {
+      await finished();
+      opsLog("command.wake_silent", "info", {
+        taskId: task,
+        runId: payload.runId ?? undefined,
+      });
+      return true;
+    }
     if (o && payload.silent) {
       // Nothing to report: the run is finished and nothing is saved for sending. The same
       // conditions as a delivered run decide whether the task is done.
@@ -489,6 +514,7 @@ export class RoutineDelivery {
         "INSERT INTO work_deliveries(id,user_id,task_id,run_id,payload) VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(run_id) DO NOTHING",
         [randomUUID(), user, task, payload.runId, JSON.stringify(payload)],
       );
+      if (woken) await finished();
       return true;
     }
     await this.db.query(

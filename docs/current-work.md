@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 6 (a command asks for a turn) — tested, not yet released, 3 December 2026
+
+Branch `feat/chief-wake`. `chief wake 'text'` in a command queues a background turn of Chief's own with that text, so a job left running can have Chief look at its result. The turn runs as a routine's run does and may end with nothing sent ([journal 228](journey/228-a-command-asks-for-a-turn.md)). No database, Compose or image-layout change.
+
+Next: independent review and release; then a real use. Webhooks and the proactive check wait for the owner's decision D9.
+
 # Chief upgrade plan, Phase 5 (a command tells the owner something) — tested, not yet released, 3 December 2026
 
 Branch `feat/chief-notify`. `chief notify 'text'` in a command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it ([journal 227](journey/227-a-command-tells-the-owner.md)). No database, Compose or image-layout change.

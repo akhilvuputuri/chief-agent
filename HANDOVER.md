@@ -39,6 +39,8 @@
 
 > **Update, 3 December 2026 (a command tells the owner something, released):** live in `dfef56eb` (PR 563). Neither bridge command (`chief tool`, `chief notify`) has been used in production yet; a real request is the test. Retiring any tool waits for the owner's decisions D7 and D8.
 
+> **Update, 3 December 2026 (a command asks for a turn):** `chief wake 'text'` is built on branch `feat/chief-wake` ([journal 228](docs/journey/228-a-command-asks-for-a-turn.md)): a command queues a background turn of Chief's own, which runs as a routine's run does and may end silently. One such turn per command waits at a time. Tested, not yet released; an ordinary release.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
