@@ -85,6 +85,7 @@ import { rejectionReason } from "./rejection-reason.js";
 import { CodingModelFailure, type CodingFailureCode } from "./model-failure.js";
 import { boxView } from "./box-sandbox.js";
 import { runtimeMemory } from "./memory-schema.js";
+import { shownCodingJob } from "../open-loops.js";
 
 /**
  * Worker text (plans, findings, check output, summaries) is made storable: Postgres
@@ -546,6 +547,7 @@ export class CodingController {
       delete row.runtime_phase;
       row.mergeFlow = row.merge_flow ?? "draft_only";
       delete row.merge_flow;
+      Object.assign(row, shownCodingJob(row));
     }
     if (id && !rows.length) throw new Error("Coding job unavailable");
     if (!id) return rows;
@@ -576,7 +578,8 @@ export class CodingController {
     return {
       ...job,
       ...(box ? { box } : {}),
-      plan: stored.checkpoint.plan,
+      // A job that has not started has no plan; an empty field read as a plan still to come.
+      ...(stored.checkpoint.plan ? { plan: stored.checkpoint.plan } : {}),
       ...(stored.checkpoint.piState?.reportDocument
         ? {
             reportDocument: {

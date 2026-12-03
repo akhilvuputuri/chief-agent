@@ -45,7 +45,7 @@ test("coding_start creates a job waiting for Start, with one Start card and noth
     objective: "Fix a synthetic bug",
     context: "Synthetic evidence",
   });
-  assert.equal(job.state, "plan_ready");
+  assert.equal(job.state, "awaiting_start");
   assert.equal(job.stage, "awaiting_start");
   const row = await f.row(job.id);
   assert.equal(row.mode, "plan");
@@ -128,7 +128,7 @@ test("a message before Start joins the request and replaces the card; the old ca
       message,
     }) as Promise<any>;
   const replied = await reply("more", "Also cover the empty list");
-  assert.equal(replied.state, "plan_ready");
+  assert.equal(replied.state, "awaiting_start");
   assert.equal(replied.revision, 2);
   const row = await f.row(r.jobId);
   assert.equal(
@@ -325,7 +325,7 @@ test("on a legacy runtime, a reply to a stopped job after Start returns it to a 
     requestKey: "answer",
     message: "The shopping list",
   });
-  assert.equal(replied.state, "plan_ready");
+  assert.equal(replied.state, "awaiting_start");
   assert.equal(replied.stage, "awaiting_start");
   const row = await f.row(started.id);
   assert.equal(row.mode, "plan");

@@ -16,6 +16,8 @@ If an earlier approval is still unresolved, `calendar_draft` first settles it as
 
 Draft receipts prove only that a draft was saved. Recent Calendar approval outcomes are included in runtime context so the model can distinguish pending, denied and created events. A successful callback resumes only its linked task, subject to remaining execution budget. The existing query tool can check actual calendar state.
 
+> **Update, 3 December 2026 ([journal 217](journey/217-cards-and-jobs-as-they-are.md)):** until now the per-turn `calendarApprovals` listed only cards that were pending and unexpired, so an approved, denied or expired card dropped out of Chief's view. It now lists the last day's cards (up to five, newest first, `recentCalendarApprovals` in `src/calendar-actions.ts`) with their status (`pending`, `approved`, `denied`, or `expired` for a pending card past its expiry), `expires_at`, `execution` and result. The `calendar_draft` result also carries `expiresAt`, so the reply can give the deadline. The 15-minute lifetime is unchanged.
+
 ### Troubleshooting a missing event
 
 Use the [shared incident runbook](troubleshooting.md#calendar-event-incident) to determine whether the request reached `calendar_draft`, whether its preview was delivered, whether the owner clicked the exact button, and whether `calendar.created` plus a receipt exist. Do not assume a successful `calendar_list` proves the write-capable credential or Google scope was installed. The repo records the consent procedure but does not assert the current production token's scope or validity.
