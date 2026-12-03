@@ -114,6 +114,8 @@ Verification: unit tests for each; then on production, a write that fails shows 
 
 Owner decisions: D1, D2, D3 (section 7).
 
+> **Update, 3 December 2026 (item 0.11, images):** with the owner's approval, the unused images were removed on the host, each by name with `docker rmi` and no force: five superseded agentwatch digests, four `chief-agent-coding` digests (coding workers run on boxes, and none was a current pin), `chief-kite-debug:browser`, five `chief-gathering-app` tags (no Compose service uses that image), four old `chief-gathering-browser` tags, three old `chief-gathering-proxy` tags and `node:22-bookworm-slim`. Kept: every image a container runs, every `rollback` tag, the previous agentwatch image, the two base images the host builds from, the build cache, and four untagged images that five stopped containers from 28 October still use. Measured: disk use fell from 48 GB to 36 GB of 58 GB (83% to 62%, 22 GB free), images from 40 to 18, and all seven services stayed healthy with no warning or error from the gateway. Still open in 0.11: streaming the backup and the request bodies in `coding_model_calls`. Nothing removes a superseded agentwatch digest or an old gathering tag after an update, so these will collect again.
+
 ### Phase 1: the shell
 
 Goal: Chief can run a command on its own machine in any turn, live or scheduled.
