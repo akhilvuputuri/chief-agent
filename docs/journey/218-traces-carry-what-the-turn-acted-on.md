@@ -36,6 +36,12 @@ Independent review: pending.
 - **Tested:** `tests/otel-content.test.ts` checks that dates at any depth export as ISO strings and an invalid date as `null`. `tests/otel.test.ts` checks that three messages recorded for one run arrive as three `user` messages in order, with a planted credential scrubbed. `tests/conversation-control.test.ts` drives a real foreground turn, sends a follow-up while its first model call is held, and checks that the turn's root span carries both messages in order; it fails with the `agent.ts` call removed.
 - **Not verified:** no production trace has been read since the change, and none can be until it is released. Whether the answer judge's verdicts on such turns improve is a hypothesis until turns with follow-ups are judged after release.
 
+### Release closure — 3 December 2026
+
+[PR 546](https://github.com/akhilvuputuri/chief-agent/pull/546), approved head `87486b93` (independent review, Claude Opus 5.5: **approve**, no defects), merged as `1106a0ef`, live since `a9435672` (release run 47015955799). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet.
+
+Reviewer's notes, not changed: when the growing message list passes its cap, the root span does not set `chief.content.truncated` (the first-message path already behaved so); if the held first input were dropped under memory pressure, the span would show the follow-ups without it.
+
 ## Follow-up and next iteration
 
 - **Approval decisions and unprompted messages (issue #512, problem 4) are not traced yet.** Approval decisions are made in at least six places (the generic `/approve` path in `src/tools.ts`, `src/calendar-actions.ts`, `src/library-actions.ts`, `src/portfolio.ts`, `src/responsibilities.ts` and the coding merge card), each with its own triggered write running outside any traced run. Unprompted sends go through about ten delivery paths wired in `src/main.ts` and their modules (routines, watch findings, briefings, work progress and paused notices, news, stock alerts and rules, box notices, the coding outbox, trace alerts). Each needs a span with no run around it, so a new span shape (a trace of its own, or a link to the run that created the approval or routine) has to be chosen first. That is more than a modest change and is left for its own pull request.

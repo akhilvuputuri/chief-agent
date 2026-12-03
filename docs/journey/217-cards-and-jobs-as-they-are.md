@@ -38,6 +38,15 @@ Each turn Chief receives a block of state about things that wait on the owner: c
 - **Not verified**: whether Chief, given this state, stops appending job news, resolves "try again" to an expired card, gives the deadline in its reply, or stops saying a job will plan first. These need live turns after release; re-reading traces for the same patterns over the following weeks is the check.
 - **Not addressed**: issue 509 problem 3 (Chief stating a card's or job's state from earlier context without reading it in that turn). Accurate state should reduce it; that is a hypothesis. The calendar agent's own instructions (`plugins/core/agents/calendar.md`) still say its state lists "pending Calendar approvals"; changing them needs a plugin hash update and was left out to keep this change small.
 
+### Release closure — 3 December 2026
+
+[PR 551](https://github.com/akhilvuputuri/chief-agent/pull/551), approved head `260eabdc` (independent review, Claude Opus 5.5: **approve**, no defects; it traced every use of the shown coding state and found none in host logic), merged as `d5df7929`, live since `be32b61f` (release run 47018117405). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet.
+
+Reviewer's notes, not changed:
+
+- `plugins/core/agents/calendar.md` still says its state lists "pending Calendar approvals"; it now also gets approved, denied and expired cards, each with a `status`. A one-line follow-up would remove the contradiction.
+- If a job ever failed while still in mode `plan`, "failed; coding_resume retries it" would be wrong; no path that produces such a job was found.
+
 ## Follow-up and next iteration
 
 After release, look for: replies to non-coding messages that mention a coding job; "try again" after an expired card; drafts whose reply gives the deadline; any "will plan first". If job paragraphs persist with the new wording, the cause is elsewhere (for example the most-recent-exchange rule in `src/context.ts` that the issue also names).

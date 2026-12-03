@@ -41,6 +41,16 @@ Independent review: pending.
 - **Tested:** `kite test tests/responsibilities.test.ts` (38 pass, 0 fail), including four new tests: a run that read nothing records could-not-check, cannot resolve, tells the owner once per streak and is not deduplicated; the next working check is unchanged again; a watch can read an exact link from its outcome but not another; the card wording, the create description and the `end` schema description; and, through the real loop, a flat report, a garbled report plus `finish_turn` in one step that does not end the run, and a corrected report that saves the finding and completes the task. Related suites (custom runtime, routines, memory repair, tool domains, cache key, context budget, canvases, steering) pass.
 - **Not verified:** a real scheduled watch in production; whether models now send the flat report on the first call (hypothesis: yes, as for every other flat tool); whether the model sets `couldNotCheck` itself when a search succeeds but says nothing about the thing (in the incident the permitted search returned nothing about the thing; the host rule covers only runs that read nothing successfully).
 
+### Release closure — 3 December 2026
+
+[PR 549](https://github.com/akhilvuputuri/chief-agent/pull/549), approved head `435169f2` (independent review, Claude Opus 5.5: **approve**, no defects), merged as `a9435672`, live since `a9435672` (release run 47015955799). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet.
+
+Reviewer's notes, not changed:
+
+- **The schema change reaches further than this entry said.** `jsonSchema()` copying `.describe()` text exposes, besides `finish_turn.silent`: `spec.end` on `responsibility_create` and `responsibility_update`, `responsibility_report.couldNotCheck`, several fields of `judge_fact`, `judge_turn` and `repair_fact`, and (by reading the code) fields of `learn_fact` and `learn_procedure`. None is wrong and the longest is 351 characters. The memory judge, repair and learner therefore see descriptions they did not see before, with no prompt version change, which could shift their measured baselines.
+- Existing watches gain read access to links in their outcome though the card the owner confirmed did not list them; the owner did see the outcome text.
+- A could-not-check finding that coincides with a parcel's completion gets both lines in its reply.
+
 ## Follow-up and next iteration
 
 Decision D7 (retire watches for routines) remains with the owner. If watches stay, measure first-call report success and could-not-check notices over a few weeks of real runs.

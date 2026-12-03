@@ -55,6 +55,17 @@ Tested (local, PGlite and mocks): `kite test tests/agents.test.ts tests/quote-ma
 
 Not verified: no production run has exercised these paths yet. Whether the coordinator now reads an interrupted helper's observations instead of rerunning the brief is a hypothesis until a trace shows it. A quote matched against a write tool's result can echo the helper's own input; that is the tool's real result, not an outside source.
 
+### Release closure — 3 December 2026
+
+[PR 550](https://github.com/akhilvuputuri/chief-agent/pull/550), approved head `0ce9133e` (independent review, Claude Opus 5.5: **approve**, no defects), merged as `4326f526`, live since `a9435672` (release run 47015955799). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet.
+
+Reviewer's notes, not changed:
+
+- A quote checked against a write tool's result can repeat the helper's own input (`calendar_draft`, `item_save`, `job_save`, `subscription_record`, `parcel_record`, `stock_rule_add`, `portfolio_order_draft`, text typed into a gathering browser page). The quote is true of the saved record, but the coordinator's notice does not say which tool it came from.
+- The note in `docs/agents.md` says this path is for tools without a `sourceId`; the code accepts any tool but `public_browser`.
+- A single ref holding two IDs passes when one of them was shown.
+- `src/learning.ts` uses the same quote normaliser, so memory's substring checks now also ignore `*`, an edge `_` and link syntax.
+
 ## Follow-up and next iteration
 
 - After release, check agentwatch for interrupted helper spans followed by a repeated brief, and for `agent_report` refusals by cause.
