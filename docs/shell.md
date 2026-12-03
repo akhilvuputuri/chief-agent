@@ -183,3 +183,5 @@ Tests: `tests/home-skills.test.ts`.
 Not built: `chief notify`, a command that messages the owner. Not tested: an approval card requested from a routine's command.
 
 Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
+
+> **Update, 3 December 2026 (released):** this section is live in `45499884` (PR 561). On the host `chief` is on the gateway container's PATH and the socket exists with mode 600. No command has called a tool in production yet.
