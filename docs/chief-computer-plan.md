@@ -174,6 +174,8 @@ Owner decisions: D5.
 
 > **Update, 3 December 2026:** the volume, the executable home and item 2.3 (scheduled commands) are built in one change with one operator rollout ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)). Decision D5 is taken as recommended: the home only, no writable root. File tools, the Telegram file bridges, history and the backup are not in it; 2.7 (pruning) waits for real numbers.
 
+> **Update, 3 December 2026 ([journal 222](journey/222-files-in-and-out-of-the-home.md)):** the bridges are built and tested, not yet released, as an ordinary release with no database or Compose change. Files the owner sends are kept in `~/inbox`, any type; tools write to `~/files`; a `fileId` is a path, so `file_send` sends any file. The in-memory file space remains only for a host without the home. File tools, history and the backup are still to do.
+
 ### Phase 4: skills that carry scripts
 
 Goal: Chief learns a method once and reuses it, including the code.

@@ -8,6 +8,7 @@ import { LinkResolver, postEvidenceSchema } from "./link-resolution.js";
 import { PublicBrowser } from "./public-browser/client.js";
 import { BrowserTool } from "./browser-tool.js";
 import { ShellTool } from "./shell-tool.js";
+import { FileSpace } from "./file-space.js";
 import { McpTools, loadMcpRegistry, parseMcpCredentials } from "./mcp.js";
 import { Gathering } from "./gathering/controller.js";
 import { FileVault } from "./gathering/vault.js";
@@ -1011,7 +1012,11 @@ const assistant = new Assistant(
     publicBrowser,
     linkTools,
     media,
-    undefined,
+    // With a persistent home, tools write files to ~/files and file ids are paths.
+    new FileSpace(
+      undefined,
+      shellTool?.persistent ? shellTool.home : undefined,
+    ),
     browserTool,
     googleConnect,
     shellTool,

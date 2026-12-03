@@ -1,11 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import type { Api } from "grammy";
 import { migratedPGlite } from "./helpers/pglite.js";
 import { ensureUser, type Database } from "../src/db.js";
-import { FileSpace, IDLE_MS } from "../src/file-space.js";
+import { FileSpace, IDLE_MS, saveInbound } from "../src/file-space.js";
 import { GmailTools } from "../src/gmail.js";
 import { Gathering } from "../src/gathering/controller.js";
 import { FileVault } from "../src/gathering/vault.js";
@@ -61,6 +70,235 @@ test("the file space keeps files per owner, expires idle ones and drops the olde
     space.list("owner").map((f) => f.name),
     ["big3", "big4", "big5", "big1", "big6"],
   );
+});
+
+test("with a home, the file space is ~/files and a fileId is a path", () => {
+  const home = mkdtempSync(join(tmpdir(), "chief-files-"));
+  try {
+    const space = new FileSpace(() => Date.now(), home);
+    const put = (name: string, text = "data") =>
+      space.put("owner", {
+        name,
+        mimeType: "application/pdf",
+        bytes: Buffer.from(text),
+        source: "gmail:primary:m1:2",
+      });
+    // A tool's file is written under ~/files and its id is the path.
+    const a = put("in/voice.pdf");
+    assert.equal(a.fileId, join(home, "files", "in_voice.pdf"));
+    assert.equal(a.name, "in_voice.pdf");
+    assert.equal(readFileSync(a.fileId, "utf8"), "data");
+    // The same name again is written beside it.
+    const b = put("in/voice.pdf", "second");
+    assert.equal(b.fileId, join(home, "files", "in_voice (2).pdf"));
+    assert.deepEqual(
+      space
+        .list("owner")
+        .map((f) => [f.name, f.bytes, f.source])
+        .sort(),
+      [
+        ["in_voice (2).pdf", 6, "gmail:primary:m1:2"],
+        ["in_voice.pdf", 4, "gmail:primary:m1:2"],
+      ],
+    );
+    // It is read back by that path, with where it came from.
+    const got = space.get("owner", a.fileId);
+    assert.equal(got.bytes.toString(), "data");
+    assert.equal(got.source, "gmail:primary:m1:2");
+    assert.equal(got.mimeType, "application/pdf");
+
+    // A tool's file keeps the type the tool gave it, even with no ending to guess from.
+    const bare = space.put("owner", {
+      name: "statement",
+      mimeType: "application/pdf",
+      bytes: Buffer.from("%PDF-1.4"),
+      source: "gmail:primary:m2:1",
+    });
+    assert.equal(space.get("owner", bare.fileId).mimeType, "application/pdf");
+    assert.equal(
+      space.list("owner").find((f) => f.name === "statement")!.mimeType,
+      "application/pdf",
+    );
+    // Two ids that name one file give it once.
+    assert.deepEqual(
+      space
+        .getAll("owner", [bare.fileId, "files/statement", "~/files/statement"])
+        .map((f) => f.fileId),
+      [bare.fileId],
+    );
+
+    // Any other file is named by its path: absolute, relative to the home, or with ~/.
+    mkdirSync(join(home, "reports"));
+    writeFileSync(join(home, "reports", "week.csv"), "a,b\n1,2\n");
+    for (const id of [
+      join(home, "reports", "week.csv"),
+      "reports/week.csv",
+      "~/reports/week.csv",
+    ]) {
+      const file = space.get("owner", id);
+      assert.equal(file.fileId, join(home, "reports", "week.csv"));
+      assert.equal(file.name, "week.csv");
+      assert.equal(file.mimeType, "text/csv");
+      assert.equal(file.source, `file:${join(home, "reports", "week.csv")}`);
+      assert.equal(file.bytes.toString(), "a,b\n1,2\n");
+    }
+    // The shell changed a file a tool wrote: the file tools see the change.
+    writeFileSync(a.fileId, "edited by the shell");
+    assert.equal(
+      space.get("owner", a.fileId).bytes.toString(),
+      "edited by the shell",
+    );
+    // What is not a readable file of a size the tools carry is refused with the reason.
+    assert.throws(
+      () => space.get("owner", "nowhere.pdf"),
+      /No file at .*nowhere\.pdf/,
+    );
+    assert.throws(() => space.get("owner", "reports"), /No file at/);
+    assert.throws(() => space.get("owner", "f-0123456789ab"), /No file at/);
+    writeFileSync(join(home, "empty"), "");
+    assert.throws(() => space.get("owner", "empty"), /is empty/);
+    writeFileSync(join(home, "big.bin"), Buffer.alloc(20 * MiB + 1));
+    assert.throws(() => space.get("owner", "big.bin"), /larger than 20 MiB/);
+    assert.throws(
+      () =>
+        space.put("owner", {
+          name: "big",
+          mimeType: "x",
+          bytes: Buffer.alloc(20 * MiB + 1),
+          source: "t",
+        }),
+      /20 MiB/,
+    );
+    // The list is ~/files only, and directories there are left out.
+    mkdirSync(join(home, "files", "folder"));
+    assert.equal(space.list("owner").length, 3);
+
+    // A file the owner sent goes to ~/inbox, never over an earlier one of the same name.
+    assert.equal(
+      saveInbound(home, "notes.docx", Buffer.from("one")),
+      join(home, "inbox", "notes.docx"),
+    );
+    assert.equal(
+      saveInbound(home, "notes.docx", Buffer.from("two")),
+      join(home, "inbox", "notes (2).docx"),
+    );
+    assert.equal(
+      readFileSync(join(home, "inbox", "notes.docx"), "utf8"),
+      "one",
+    );
+    assert.equal(
+      space.get("owner", "inbox/notes (2).docx").bytes.toString(),
+      "two",
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("with a home, the file tools are described by paths and the shell's files can be sent", async () => {
+  const home = mkdtempSync(join(tmpdir(), "chief-send-"));
+  const pg = await migratedPGlite();
+  try {
+    const db = pg as unknown as Database;
+    await ensureUser(db, "123");
+    const media = new MediaOutbox();
+    const tools = new JobTools(
+      db,
+      { call: async () => ({}) },
+      // gmail to link tools: twenty collaborators this test does not use
+      ...([undefined, undefined, undefined, undefined, undefined] as const),
+      ...([undefined, undefined, undefined, undefined, undefined] as const),
+      ...([undefined, undefined, undefined, undefined, undefined] as const),
+      ...([undefined, undefined, undefined, undefined, undefined] as const),
+      media,
+      new FileSpace(undefined, home),
+    );
+    assert.equal(tools.files.home, home);
+    const run = randomUUID();
+    const call = (input: object) =>
+      tools.execute("123", run, input) as Promise<any>;
+    // A file the shell made, sent by its path relative to the home.
+    writeFileSync(join(home, "report.csv"), "a,b\n");
+    writeFileSync(join(home, "chart.png"), "png-bytes");
+    const sent = await call({
+      operation: "file_send",
+      // The first file is named twice, by two forms of its path, and is sent once.
+      fileIds: ["report.csv", join(home, "chart.png"), "~/report.csv"],
+      caption: "This week",
+    });
+    assert.deepEqual(
+      sent.queued.map((f: any) => [f.name, f.mimeType, f.fileId]),
+      [
+        ["report.csv", "text/csv", join(home, "report.csv")],
+        ["chart.png", "image/png", join(home, "chart.png")],
+      ],
+    );
+    const queued = media.take([run]);
+    assert.deepEqual(
+      queued.map((m) => [m.kind, m.filename, m.bytes.toString(), m.caption]),
+      [
+        ["document", "report.csv", "a,b\n", "This week"],
+        ["document", "chart.png", "png-bytes", ""],
+      ],
+    );
+    // A ZIP of them is written to ~/files and can be read by the shell.
+    const zip = await call({
+      operation: "file_zip",
+      fileIds: ["report.csv", "chart.png"],
+      name: "week",
+    });
+    assert.equal(zip.fileId, join(home, "files", "week.zip"));
+    assert.equal(readFileSync(zip.fileId).subarray(0, 2).toString(), "PK");
+    const listed = await call({ operation: "file_list" });
+    assert.deepEqual(
+      listed.files.map((f: any) => f.fileId),
+      [zip.fileId],
+    );
+    assert.match(listed.note, /~\/files/);
+    assert.match(listed.note, /~\/inbox/);
+    await assert.rejects(
+      call({ operation: "file_send", fileIds: ["gone.pdf"] }),
+      /No file at/,
+    );
+
+    // The model is told what a fileId is on this machine.
+    const described = (shellHome: boolean) =>
+      Object.fromEntries(
+        runtimeContext(
+          {
+            browser: true,
+            gmail: true,
+            gathering: true,
+            shell: true,
+            shellHome,
+          },
+          null,
+          undefined,
+          undefined,
+          true,
+        ).tools.map((t) => [t.name, t.description]),
+      );
+    const withHome = described(true);
+    const without = described(false);
+    for (const op of [
+      "file_list",
+      "file_send",
+      "file_save",
+      "file_zip",
+      "file_merge",
+    ]) {
+      assert.match(withHome[op]!, /path/, op);
+      assert.doesNotMatch(withHome[op]!, /held in memory|an hour/, op);
+      assert.doesNotMatch(without[op]!, /~\/files/, op);
+    }
+    assert.match(withHome.file_list!, /~\/inbox/);
+    assert.match(withHome.browser!, /the file space is the directory ~\/files/);
+    assert.doesNotMatch(without.browser!, /~\/files/);
+    assert.match(without.file_list!, /held in memory/);
+  } finally {
+    await pg.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 /** A one-page PDF, as tests/gathering.test.ts builds one. */

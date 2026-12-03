@@ -230,6 +230,8 @@ The owner asked for a space where the agent can work on files and then send or k
 
 Tested (`tests/file-tools.test.ts`, `tests/media-outbox.test.ts`): put, list, expiry and eviction in the space; `gmail_attachment` with `toFile` putting a PDF and a PNG from mocked Gmail; a ZIP whose entries and CRCs read back; documents queued by `file_send` delivered through a fake Telegram API to the owner's chat and thread with the caption on the first; a PDF kept with its name and source and a PNG refused; the coordinator offered the tools and no plugin agent granted them. Not measured: real use, memory on the host, or whether the model reaches for the tools (no paid eval was run).
 
+> **Update, 3 December 2026 ([journal 222](journey/222-files-in-and-out-of-the-home.md)):** tested, not yet released. Where Chief has a persistent home ([the shell](shell.md)), the file space is the directory `~/files` there and not the gateway's memory: `put` writes a file and returns its path as the `fileId`, `get` reads any file by its path, nothing expires and there is no per-owner total. The 20 MiB bound per file stays. The description above still holds where there is no home.
+
 ## Browser and `file_merge`
 
 Written 22 November 2026 ([journal 204](journey/204-email-search-redesign.md)). Tested, not reviewed or released. Branch `feat/browser`, on top of the file-tools branch. Code: `src/browser-tool.ts`, `src/public-browser/commands.ts`, `src/public-browser/engine.ts`, `src/public-browser/service.ts`, `src/gmail.ts` (`printable`), `src/protocol.ts`, `src/runtime.ts`, `src/tools.ts`, `src/main.ts`, `Dockerfile.browser` and the skill `plugins/core/skills/browsing-and-files/SKILL.md`.

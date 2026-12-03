@@ -84,8 +84,8 @@ const monitoringWindow = z
   })
   .strict();
 const text = z.string().min(1).max(20000);
-// A file space handle (src/file-space.ts).
-const fileId = z.string().regex(/^f-[a-f0-9]{12}$/);
+// A file space handle, or with a home directory a file's path (src/file-space.ts).
+const fileId = z.string().min(1).max(1000);
 /** The coordinator's shell (src/shell-tool.ts): one command run with bash on Chief's machine. */
 export const shellAction = z
   .object({
