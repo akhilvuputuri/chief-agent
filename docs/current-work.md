@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 7 (weekly signals) — a script, nothing to release, 3 December 2026
+
+Branch `feat/weekly-signals`. `scripts/weekly-signals.sql` computes, week by week and from what the host already records, how turns ended, which tool calls failed and with what code, which owner messages signal a miss, which replies push work back, and whether the shell, file tools and `chief` commands are used ([journal 229](journey/229-weekly-signals.md)). It prints no text. A test runs every statement against the migrated test database.
+
+Next: read the coming weeks with it. The most common call that did not succeed over the last eight weeks was a helper's report refused by validation, which journal 216 fixed on 3 December; the `failures` row should show whether that worked. The replay suite waits for the owner's decision D10.
+
 # Chief upgrade plan, Phase 6 (a command asks for a turn) — tested, not yet released, 3 December 2026
 
 Branch `feat/chief-wake`. `chief wake 'text'` in a command queues a background turn of Chief's own with that text, so a job left running can have Chief look at its result. The turn runs as a routine's run does and may end with nothing sent ([journal 228](journey/228-a-command-asks-for-a-turn.md)). No database, Compose or image-layout change.
