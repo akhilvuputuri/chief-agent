@@ -196,6 +196,8 @@ The note tells Chief to:
 - mention an expired card only when relevant, without re-sending it. A `due` card is mentioned once, briefly, with an offer to check it now;
 - use a listed question if the current message answers it, and otherwise ask it again briefly when the owner asks for status or the subject comes up.
 
+> **Update, 3 December 2026 ([journal 217](journey/217-cards-and-jobs-as-they-are.md)):** the coding `awaiting` labels now state the job's state instead of telling Chief what to offer ("paused; coding_resume continues it" replaced "paused; offer to resume or start fresh", and likewise for failed jobs, expired or undelivered cards and no-change pauses). The note says coding jobs are raised when the owner asks about jobs or status, or when the current message is about that job, and that a reply about something else does not mention them. A job waiting for Start is shown with state `awaiting_start` (stored as `plan_ready`).
+
 No message is sent proactively. If the owner does not write while a card is due, nothing reminds them.
 
 The section is omitted when empty and is bounded to a few kilobytes. A failed read logs `context.open_loops_failed` without failing the turn.

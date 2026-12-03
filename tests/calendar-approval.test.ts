@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { migratedPGlite } from "./helpers/pglite.js";
 import { ensureUser, type Database } from "../src/db.js";
-import { CalendarActions } from "../src/calendar-actions.js";
+import {
+  CalendarActions,
+  recentCalendarApprovals,
+} from "../src/calendar-actions.js";
 import { CalendarNotSentError, CalendarTools } from "../src/calendar.js";
 import { ToolValidationError, toolError } from "../src/tool-errors.js";
 import { dayAfter, dayBefore, validateDraft } from "../src/calendar-draft.js";
@@ -293,6 +296,58 @@ test("drafts of any length save; invalid shapes are definite validation failures
       (await db.query("SELECT count(*)::int AS n FROM approvals")).rows[0].n,
       3,
     );
+  } finally {
+    await pg.close();
+  }
+});
+test("a draft carries its deadline, and recent cards stay visible with their real status (journal 217)", async () => {
+  const { pg, db } = await fixture();
+  const calendar = {
+    create: async (_u: string, id: string) => ({ id: id.replaceAll("-", "") }),
+    findCreated: async () => null,
+  };
+  try {
+    const actions = new CalendarActions(db, calendar, "123");
+    const before = Date.now();
+    const pending = await actions.draft("123", randomUUID(), draft);
+    // The card's lifetime is unchanged (15 minutes); the result now says when it ends.
+    const left = Date.parse(pending.expiresAt) - before;
+    assert.ok(left > 14 * 60_000 && left <= 15 * 60_000 + 5_000, String(left));
+    assert.match(pending.note, /before expiresAt/);
+    const approved = await actions.draft("123", randomUUID(), draft);
+    assert.equal(
+      (await actions.decide("123", approved.approvalId, true)).status,
+      "created",
+    );
+    const denied = await actions.draft("123", randomUUID(), draft);
+    await actions.decide("123", denied.approvalId, false);
+    const expired = await actions.draft("123", randomUUID(), draft);
+    await db.query(
+      "UPDATE approvals SET expires_at=now()-interval '3 hours',created_at=now()-interval '3 hours' WHERE id=$1",
+      [expired.approvalId],
+    );
+    const old = await actions.draft("123", randomUUID(), draft);
+    await db.query(
+      "UPDATE approvals SET expires_at=now()-interval '2 days',created_at=now()-interval '2 days' WHERE id=$1",
+      [old.approvalId],
+    );
+    await db.query(
+      "INSERT INTO approvals(id,user_id,run_id,operation,payload) VALUES($1,'456',$2,'calendar_create','{}'::jsonb)",
+      [randomUUID(), randomUUID()],
+    );
+    const rows = await recentCalendarApprovals(db, "123");
+    assert.deepEqual(
+      rows.map((r) => [r.id, r.status]),
+      [
+        [denied.approvalId, "denied"],
+        [approved.approvalId, "approved"],
+        [pending.approvalId, "pending"],
+        [expired.approvalId, "expired"],
+      ],
+    );
+    const done = rows.find((r) => r.id === approved.approvalId);
+    assert.equal(done.execution, "created");
+    assert.ok(rows.every((r) => r.expires_at));
   } finally {
     await pg.close();
   }

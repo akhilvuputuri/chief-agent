@@ -87,7 +87,7 @@ test("lost provisioning acknowledgement reconciles one sandbox, cleans up and re
     message: "Use a synthetic regression",
   });
   assert.equal(r.revision, 2);
-  assert.equal(r.mode, "plan");
+  assert.equal(r.mode, "not_started");
   assert.equal(
     (
       (await f.c.call("a", f.run, {

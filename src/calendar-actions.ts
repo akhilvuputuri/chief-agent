@@ -39,6 +39,23 @@ function cause(e: unknown) {
     httpStatus: e instanceof GoogleHttpError ? e.status : undefined,
   };
 }
+/**
+ * The owner's recent calendar approval cards with their real status, for each turn's state:
+ * pending, approved, denied, or expired (a pending card past its expiry). Listing only live
+ * pending cards made an approved or expired card vanish, so Chief could not explain it or
+ * resolve "try again" to it (journal 217).
+ */
+export async function recentCalendarApprovals(db: Database, user: string) {
+  return (
+    await db.query(
+      `SELECT id,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' ELSE status END AS status,
+         created_at,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution,payload->'result' AS result
+       FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND created_at > now() - interval '1 day'
+       ORDER BY created_at DESC LIMIT 5`,
+      [user],
+    )
+  ).rows;
+}
 export class CalendarActions {
   constructor(
     private db: Database,
@@ -75,15 +92,18 @@ export class CalendarActions {
       );
     }
     const id = randomUUID();
-    await this.db.query(
-      "INSERT INTO approvals(id,user_id,run_id,operation,payload) VALUES($1,$2,$3,'calendar_create',$4::jsonb)",
-      [id, user, run, JSON.stringify({ draft, execution: "not_started" })],
-    );
+    const saved = (
+      await this.db.query(
+        "INSERT INTO approvals(id,user_id,run_id,operation,payload) VALUES($1,$2,$3,'calendar_create',$4::jsonb) RETURNING expires_at",
+        [id, user, run, JSON.stringify({ draft, execution: "not_started" })],
+      )
+    ).rows[0];
     return {
       approvalId: id,
       status: "awaiting_approval",
+      expiresAt: new Date(saved.expires_at).toISOString(),
       preview: calendarPreview(draft),
-      note: "Only saved a draft. The user must approve the exact event using the Telegram button. No event exists yet.",
+      note: "Only saved a draft. The user must approve the exact event using the Telegram button before expiresAt; after that the button no longer works and a new draft is needed. No event exists yet.",
     };
   }
   async decide(user: string, id: string, approve: boolean): Promise<Decision> {

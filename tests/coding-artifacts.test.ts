@@ -206,7 +206,7 @@ test("a long owner request and a long follow-up are kept whole and wait for Star
     objective,
     context,
   });
-  assert.equal(job.state, "plan_ready");
+  assert.equal(job.state, "awaiting_start");
   const stored = await f.row(job.id);
   assert.equal(stored.objective, objective);
   assert.equal(stored.context, context);
@@ -219,7 +219,7 @@ test("a long owner request and a long follow-up are kept whole and wait for Star
     message,
   });
   assert.equal(replied.revision, 2);
-  assert.equal(replied.state, "plan_ready");
+  assert.equal(replied.state, "awaiting_start");
   assert.equal(
     (await f.row(job.id)).context,
     `${context}\nOwner follow-up: ${message}`,

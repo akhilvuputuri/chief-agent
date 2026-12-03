@@ -20,6 +20,7 @@ import { spending, Spending } from "./spending.js";
 import { recordContext } from "./record-context.js";
 import { compactWork } from "./observations.js";
 import { codingWaitsOnOwner, openLoops } from "./open-loops.js";
+import { recentCalendarApprovals } from "./calendar-actions.js";
 import {
   Execution,
   Stop,
@@ -977,12 +978,7 @@ export class Assistant {
               ? "This is a separate background job. Your reply arrives amid the rolling chat; identify which job the update concerns in natural language."
               : "Answer the current user message; saved jobs are independent and must be explicitly selected.",
         },
-        calendarApprovals: (
-          await this.db.query(
-            "SELECT id,status,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution,payload->'result' AS result FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='pending' AND expires_at>now() ORDER BY created_at DESC LIMIT 3",
-            [user],
-          )
-        ).rows,
+        calendarApprovals: await recentCalendarApprovals(this.db, user),
         libraryApprovals: (
           await this.db.query(
             "SELECT id,operation,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution,payload->>'source' AS source FROM approvals WHERE user_id=$1 AND operation LIKE 'library\\_%' AND status='pending' AND expires_at>now() ORDER BY created_at DESC LIMIT 5",
@@ -1183,12 +1179,10 @@ export class Assistant {
               })()
             : agentId === "core/calendar"
               ? {
-                  calendarApprovals: (
-                    await this.db.query(
-                      "SELECT id,status,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='pending' AND expires_at>now() ORDER BY created_at DESC LIMIT 3",
-                      [user],
-                    )
-                  ).rows,
+                  calendarApprovals: await recentCalendarApprovals(
+                    this.db,
+                    user,
+                  ),
                 }
               : agentId === "core/library"
                 ? {

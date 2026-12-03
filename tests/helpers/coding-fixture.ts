@@ -351,7 +351,7 @@ export async function fixture(
       objective: "Fix a synthetic bug",
       context: "Synthetic evidence",
     })) as any;
-    if (!waiting && result.state === "plan_ready") {
+    if (!waiting && result.state === "awaiting_start") {
       await db.query(
         "UPDATE coding_jobs SET mode='implement',state='queued',stage='queued',summary='Started by the owner; implementation queued' WHERE id=$1",
         [result.id],
@@ -440,7 +440,7 @@ export async function startCard(
     objective,
     context: "Synthetic scope",
   });
-  assert.equal(job.state, "plan_ready");
+  assert.equal(job.state, "awaiting_start");
   assert.equal(job.stage, "awaiting_start");
   await f.c.tick();
   await f.c.tick();

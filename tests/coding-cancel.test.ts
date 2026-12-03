@@ -248,7 +248,7 @@ test("a reply that restarts a stale job also needs the confirmation", async (t) 
   // The answer joins the request and the job waits for a new Start (interim, journal 191).
   assert.equal(
     ((await reply({ confirmStale: true })) as any).state,
-    "plan_ready",
+    "awaiting_start",
   );
 });
 
