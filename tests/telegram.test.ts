@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "./helpers/pglite.js";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSpace } from "../src/file-space.js";
@@ -669,8 +669,95 @@ test("photos and PDF documents reach the agent as bounded, owner-scoped attachme
         ).rows[0]!.n,
         2,
       );
+      // The scanned PDF is recorded as unreadable only, as it was when it was refused.
+      assert.deepEqual(
+        (
+          await pg.query(
+            "SELECT type FROM events WHERE type LIKE 'document.%' ORDER BY id",
+          )
+        ).rows.map((r: any) => r.type),
+        [
+          "document.extracted",
+          "document.unreadable",
+          "document.extracted",
+          "document.unreadable",
+        ],
+      );
+
+      // A file larger than Telegram serves is refused with that reason, before any download.
+      const downloads = fetched.length;
+      await bot.handleUpdate(
+        update(16, {
+          document: {
+            file_id: "doc",
+            file_unique_id: "d4",
+            file_name: "huge.docx",
+            mime_type: "application/msword",
+            file_size: 30 * 1024 * 1024,
+          },
+        }),
+      );
+      assert.equal(requests.length, 7);
+      assert.match(
+        replies.at(-1)!,
+        /^huge\.docx is 30\.0 MB, and Telegram lets me download files of at most 20\.0 MB/,
+      );
+      assert.equal(fetched.length, downloads);
     } finally {
       await rm(home, { recursive: true, force: true });
+    }
+
+    // A home that cannot be written: each file is handled as it is without a home.
+    const broken = await mkdtemp(join(tmpdir(), "chief-inbox-"));
+    try {
+      await writeFile(join(broken, "inbox"), "not a directory");
+      (tools as { files: FileSpace }).files = new FileSpace(undefined, broken);
+      const before = requests.length;
+      await bot.handleUpdate(
+        update(21, {
+          document: {
+            file_id: "doc",
+            file_unique_id: "d5",
+            file_name: "notes.docx",
+            mime_type: "application/msword",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, before);
+      assert.match(replies.at(-1)!, /I can read photos, image files/);
+      await bot.handleUpdate(
+        update(22, {
+          document: {
+            file_id: "scanned",
+            file_unique_id: "s3",
+            file_name: "scan.pdf",
+            mime_type: "application/pdf",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, before);
+      assert.match(replies.at(-1)!, /no selectable text/);
+      await bot.handleUpdate(
+        update(23, {
+          caption: "And this",
+          photo: [
+            {
+              file_id: "photo",
+              file_unique_id: "b",
+              width: 9,
+              height: 9,
+              file_size: 12,
+            },
+          ],
+        }),
+      );
+      assert.equal(requests.length, before + 1);
+      assert.match(requests.at(-1).message, /^And this\n\n\[Attached image/);
+      assert.doesNotMatch(requests.at(-1).message, /saved at/);
+    } finally {
+      await rm(broken, { recursive: true, force: true });
     }
   } finally {
     globalThis.fetch = originalFetch;

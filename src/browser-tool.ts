@@ -323,7 +323,7 @@ export class BrowserTool {
   }
   /** PDFs from the file space joined in order into a new one, by qpdf in the browser container. */
   async merge(user: string, fileIds: string[], name: string, files: FileSpace) {
-    const pdfs = [...new Set(fileIds)].map((id) => files.get(user, id));
+    const pdfs = files.getAll(user, fileIds);
     const other = pdfs.find((f) => !isPdf(f.bytes));
     if (other)
       throw new ToolValidationError(

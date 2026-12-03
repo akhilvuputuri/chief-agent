@@ -1142,8 +1142,12 @@ export function telegram(
             await refuse();
             return;
           }
-          if (file.bytes > limits.fileBytes)
-            throw new Error("Attachment too large");
+          if (file.bytes > limits.fileBytes) {
+            await reject(
+              `${file.name} is ${describeBytes(file.bytes)}, and Telegram lets me download files of at most ${describeBytes(limits.fileBytes)}. Send a smaller file or a link to it.`,
+            );
+            return;
+          }
           const bytes = await download(file.fileId, limits.fileBytes);
           const savedAt = keep(file.name, bytes);
           if (!savedAt) {
@@ -1188,6 +1192,7 @@ export function telegram(
             ["ChatGPT", "Anthropic", "DigitalOcean"],
           );
           const caption = ctx.message.caption ?? "";
+          let scanned = false;
           // Only a reply to a gathering delivery, or an explicit collection/task reference,
           // supplies gathering context. An unrelated paused collection is not upload intent.
           const contextText =
@@ -1230,6 +1235,7 @@ export function telegram(
                 );
                 return;
               }
+              scanned = true;
               message = fileMessage(
                 ctx.message.caption ?? "",
                 {
@@ -1260,13 +1266,14 @@ export function telegram(
               );
             }
           }
-          await event(db, user, randomUUID(), "document.extracted", {
-            bytes: bytes.length,
-            pages: extracted.pages,
-            extractedPages: extracted.extractedPages,
-            characters: extracted.text.length,
-            truncated: extracted.truncated,
-          });
+          if (!scanned)
+            await event(db, user, randomUUID(), "document.extracted", {
+              bytes: bytes.length,
+              pages: extracted.pages,
+              extractedPages: extracted.extractedPages,
+              characters: extracted.text.length,
+              truncated: extracted.truncated,
+            });
         }
         if (ctx.message.voice) {
           if (!voice.transcriptionReady) {

@@ -107,6 +107,26 @@ test("with a home, the file space is ~/files and a fileId is a path", () => {
     assert.equal(got.source, "gmail:primary:m1:2");
     assert.equal(got.mimeType, "application/pdf");
 
+    // A tool's file keeps the type the tool gave it, even with no ending to guess from.
+    const bare = space.put("owner", {
+      name: "statement",
+      mimeType: "application/pdf",
+      bytes: Buffer.from("%PDF-1.4"),
+      source: "gmail:primary:m2:1",
+    });
+    assert.equal(space.get("owner", bare.fileId).mimeType, "application/pdf");
+    assert.equal(
+      space.list("owner").find((f) => f.name === "statement")!.mimeType,
+      "application/pdf",
+    );
+    // Two ids that name one file give it once.
+    assert.deepEqual(
+      space
+        .getAll("owner", [bare.fileId, "files/statement", "~/files/statement"])
+        .map((f) => f.fileId),
+      [bare.fileId],
+    );
+
     // Any other file is named by its path: absolute, relative to the home, or with ~/.
     mkdirSync(join(home, "reports"));
     writeFileSync(join(home, "reports", "week.csv"), "a,b\n1,2\n");
@@ -151,7 +171,7 @@ test("with a home, the file space is ~/files and a fileId is a path", () => {
     );
     // The list is ~/files only, and directories there are left out.
     mkdirSync(join(home, "files", "folder"));
-    assert.equal(space.list("owner").length, 2);
+    assert.equal(space.list("owner").length, 3);
 
     // A file the owner sent goes to ~/inbox, never over an earlier one of the same name.
     assert.equal(
@@ -202,7 +222,8 @@ test("with a home, the file tools are described by paths and the shell's files c
     writeFileSync(join(home, "chart.png"), "png-bytes");
     const sent = await call({
       operation: "file_send",
-      fileIds: ["report.csv", join(home, "chart.png")],
+      // The first file is named twice, by two forms of its path, and is sent once.
+      fileIds: ["report.csv", join(home, "chart.png"), "~/report.csv"],
       caption: "This week",
     });
     assert.deepEqual(

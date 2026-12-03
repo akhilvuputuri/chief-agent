@@ -99,8 +99,11 @@ export function saveInbound(home: string, name: string, bytes: Uint8Array) {
  */
 export class FileSpace {
   private readonly owners = new Map<string, Map<string, SpaceFile>>();
-  /** Where a file written here came from, by path. Forgotten on restart. */
-  private readonly sources = new Map<string, string>();
+  /** Where a file written here came from and its type, by path. Forgotten on restart. */
+  private readonly sources = new Map<
+    string,
+    { source: string; mimeType: string }
+  >();
   constructor(
     private readonly now: () => number = Date.now,
     readonly home?: string,
@@ -119,7 +122,7 @@ export class FileSpace {
       );
     if (this.home) {
       const path = writeUnique(join(this.home, "files"), file.name, file.bytes);
-      this.sources.set(path, file.source);
+      this.sources.set(path, { source: file.source, mimeType: file.mimeType });
       return {
         fileId: path,
         name: basename(path),
@@ -180,9 +183,9 @@ export class FileSpace {
     return {
       fileId: path,
       name: spaceName(basename(path)),
-      mimeType: typeOf(path),
+      mimeType: this.sources.get(path)?.mimeType ?? typeOf(path),
       bytes: readFileSync(path),
-      source: this.sources.get(path) ?? `file:${path}`,
+      source: this.sources.get(path)?.source ?? `file:${path}`,
       createdAt: at,
       touchedAt: at,
     };
@@ -205,6 +208,16 @@ export class FileSpace {
     files.delete(fileId);
     files.set(fileId, file);
     return file;
+  }
+
+  /** Several files, each once: two ids that name the same file give it one time. */
+  getAll(user: string, fileIds: string[]) {
+    const files = new Map<string, SpaceFile>();
+    for (const id of fileIds) {
+      const file = this.get(user, id);
+      if (!files.has(file.fileId)) files.set(file.fileId, file);
+    }
+    return [...files.values()];
   }
 
   list(user: string) {
@@ -234,9 +247,9 @@ export class FileSpace {
         .map(({ path, name, stat }) => ({
           fileId: path,
           name,
-          mimeType: typeOf(name),
+          mimeType: this.sources.get(path)?.mimeType ?? typeOf(name),
           bytes: stat.size,
-          source: this.sources.get(path) ?? `file:${path}`,
+          source: this.sources.get(path)?.source ?? `file:${path}`,
           ageMinutes: Math.max(0, Math.floor((at - stat.mtimeMs) / 60_000)),
         }));
     }

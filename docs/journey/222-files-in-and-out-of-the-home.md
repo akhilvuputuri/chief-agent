@@ -55,6 +55,18 @@ The file space and the home were two places for the same thing, and only one of 
 
 Tests: `tests/file-tools.test.ts` (a tool's file written to `~/files` and read back by path with its source; the same name written beside the first; a file elsewhere in the home read by absolute, relative and `~/` paths; a change made on disk seen by the tools; a missing path, a directory, an empty file and one over 20 MiB refused with the reason; `saveInbound`; files the shell made sent through `file_send` and zipped into `~/files`; the tool descriptions for each kind of home). `tests/telegram.test.ts` (with a home: a photo, a PDF, a scanned PDF and a Word document each saved in `~/inbox` and reaching the model with the path, nothing refused, and a second file of the same name kept beside the first; without a home: the earlier behaviour, unchanged).
 
+Review (3 December, Claude Opus 5.5, head `2a2ec63f`): approved, with one should-fix item and nits. All taken unless noted.
+
+- **A file too large to download got the wrong reply.** With a home, a 30 MB Word document fell through to the general failure message, which speaks of images and PDFs. It is now refused before any download with its size and the 20 MB that Telegram serves.
+- **Nits taken:**
+  - a tool's file keeps the type the tool gave it, so an email attachment named without an ending still opens in the browser as the PDF it is;
+  - a scanned PDF is recorded as `document.unreadable` only, as it was when it was refused;
+  - two ids that name one file (`report.pdf` and its absolute path) send, zip or merge it once;
+  - tests for a home that cannot be written (each file handled as it is without a home) and for the size refusal.
+- **Noted, not tested:** that an invoice PDF on the private path is not copied to the home. The Telegram test has no vault; the code path does not call the save.
+
+The corrected head was reviewed again; see the release closure.
+
 ## Verification and outcome
 
 - **Tested:** see the release closure once recorded.

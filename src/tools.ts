@@ -501,9 +501,7 @@ export class JobTools {
       };
     if (a.operation === "file_send") {
       if (!this.media) throw new Error("Sending files is not configured");
-      const files = [...new Set(a.fileIds)].map((id) =>
-        this.files.get(user, id),
-      );
+      const files = this.files.getAll(user, a.fileIds);
       files.forEach((file, i) =>
         this.media!.put(run, {
           kind: "document",
@@ -541,9 +539,7 @@ export class JobTools {
       };
     }
     if (a.operation === "file_zip") {
-      const files = [...new Set(a.fileIds)].map((id) =>
-        this.files.get(user, id),
-      );
+      const files = this.files.getAll(user, a.fileIds);
       const used = new Set<string>();
       const unique = (name: string) => {
         let candidate = name;
