@@ -47,7 +47,22 @@ Status: tested; not yet reviewed, merged or rolled out. Phase 3 (first part) and
 
 Tests: `tests/routines.test.ts` (a quiet command leaves only its record and starts no task; output sent as it is; output waking Chief, with the command, exit code and output in the request; a failed command waking Chief even when the routine says send; overlap while a command runs and closing after a restart; a command needing a shell and an empty command removing it; and a real command through the real shell that prints once and then stays quiet, keeping its state in a file). `tests/shell-tool.test.ts` (the description for each kind of home). `scripts/test-deploy-chief-home.py` (19 offline cases for the rollout).
 
-Review: see the release closure once recorded.
+Review (3 December, Claude Opus 5.5, head `a921cf0a`): approved, with two should-fix items and nits. All taken unless noted.
+
+- **A woken run that stayed silent overwrote the command's result.** The quiet-run note was written to the same column without a condition. It is now written only for a run with no command, so the occurrence keeps the command's output and exit code.
+- **A result that could not be recorded left the routine stuck.** If the write after the command failed, the occurrence stayed open and every later slot was an overlap until the next restart. The occurrence is now closed on any failure of the command path.
+- **Nits taken:**
+  - the description tells the model to make the command exit 0 when it has nothing to report, since a `grep -q` that finds nothing exits 1 and would wake Chief on every slot;
+  - a routine cancelled or paused while its command runs has its result recorded and nothing sent or woken;
+  - an output too long to show whole wakes Chief and is not sent as it is, because the shown text would point the owner at a file only Chief can read;
+  - a command is trimmed, so one of only spaces is refused;
+  - the gateway refuses to start without migration 038, with the same message form as the other migrations.
+- **Noted, not changed:**
+  - a restart in the moment between a command finishing and its output being saved for sending loses that one result;
+  - a routine edited while its command runs acts on the result with the instruction it had when the command started.
+- **Could not be checked by the reviewer or here (no Docker):** that the gateway's user can write the new volume, and that `pip install` falls back to the home. The first is what the rollout's probe tests; the second is first tried after the rollout.
+
+The corrected head was reviewed again; see the release closure.
 
 ## Operator rollout
 

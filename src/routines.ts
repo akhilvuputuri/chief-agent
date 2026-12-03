@@ -264,7 +264,9 @@ export class RoutineScheduler {
       ? "failed"
       : !text
         ? "quiet"
-        : r.on_output === "send"
+        : // An output too long to show whole is not sent as it is: the shown text would
+          // point the owner at a saved file only Chief can read.
+          r.on_output === "send" && !result?.stdoutFile
           ? "send"
           : "wake";
     opsLog("routine.command", failed ? "warn" : "info", {
@@ -273,6 +275,13 @@ export class RoutineScheduler {
       durationMs: Date.now() - started,
     });
     if (outcome === "quiet") return;
+    // The owner or the routine itself may have stopped it while the command ran.
+    const now = (
+      await this.db.query("SELECT status FROM agent_routines WHERE id=$1", [
+        r.id,
+      ])
+    ).rows[0];
+    if (now && ["cancelled", "paused"].includes(now.status)) return;
     if (outcome === "send" && this.send) {
       await this.send(r.user_id, occurrence, r.name, text);
       return;
@@ -368,12 +377,20 @@ export class RoutineScheduler {
         // A routine with a command: the host runs it, and no task exists unless its result
         // wakes Chief. Not awaited, so one slow command does not hold up the other routines.
         const running: Promise<void> = this.command(r, o.occurrence, due)
-          .catch((error) =>
+          .catch(async (error) => {
             opsLog("routine.command_failed", "error", {
               ref: o.occurrence,
               ...errorFields(error),
-            }),
-          )
+            });
+            // Whatever went wrong, the occurrence is closed: left open it would make every
+            // later slot of the routine an overlap until the next restart.
+            await this.db
+              .query(
+                "UPDATE routine_occurrences SET finished_at=now() WHERE id=$1 AND finished_at IS NULL",
+                [o.occurrence],
+              )
+              .catch(() => {});
+          })
           .finally(() => this.commands.delete(running));
         this.commands.add(running);
       }
@@ -412,9 +429,10 @@ export class RoutineDelivery {
       AND EXISTS(SELECT 1 FROM runtime_runs WHERE id=$3 AND user_id=$2 AND task_id=$1 AND stop_reason='answer')`,
         [task, user, payload.runId ?? null],
       );
-      // Its one line stays on the occurrence, where routine_history shows it.
+      // Its one line stays on the occurrence, where routine_history shows it. A run woken
+      // by a command keeps the command's own result there instead.
       await this.db.query(
-        "UPDATE routine_occurrences SET output=$2,finished_at=now() WHERE id=$1",
+        "UPDATE routine_occurrences SET output=$2,finished_at=now() WHERE id=$1 AND command IS NULL",
         [o.id, payload.reply.slice(0, 2000)],
       );
       opsLog("routine.silent", "info", {

@@ -1228,3 +1228,146 @@ test("a real command through the real shell: prints once, then stays quiet", asy
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("a woken run that stays silent keeps the command's result; a routine stopped mid-command acts on nothing", async () => {
+  // Both found in review of journal 215.
+  const f = await fixture();
+  try {
+    const woken = await scheduledCommand(f, async () => ({
+      stdout: "price 412",
+    }));
+    let scheduler = woken.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    const task = (await f.db.query("SELECT * FROM work_tasks")).rows[0];
+    const worker = new WorkWorker(
+      f.db,
+      async (user, id) => {
+        const run = randomUUID();
+        await f.db.query(
+          "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,$2,$3,'stopped','answer')",
+          [run, user, id],
+        );
+        return { reply: "No change.", runId: run, silent: true };
+      },
+      async () => {},
+      (user, id, p) => woken.delivery.capture(user, id, p),
+    );
+    await worker.tick();
+    const [o] = await woken.occurrences();
+    assert.equal(o.task_id, task.id);
+    assert.equal(o.output, "price 412");
+    assert.equal(o.exit_code, 0);
+    assert.equal(
+      (await f.db.query("SELECT status FROM work_tasks")).rows[0].status,
+      "done",
+    );
+
+    // Cancelled while its command was running: the result is recorded and nothing is sent.
+    let finish!: () => void;
+    const held = new Promise<void>((done) => (finish = done));
+    const stopped = await scheduledCommand(
+      f,
+      async () => {
+        await held;
+        return { stdout: "too late" };
+      },
+      "send",
+    );
+    scheduler = stopped.scheduler();
+    await scheduler.tick();
+    await stopped.tools.call("a", f.run, {
+      operation: "routine_update",
+      id: stopped.routine.id,
+      status: "cancelled",
+    });
+    finish();
+    await scheduler.idle();
+    assert.equal((await stopped.occurrences())[0].output, "too late");
+    assert.equal(
+      (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,
+      0,
+    );
+    assert.equal(
+      (await f.db.query("SELECT * FROM work_tasks WHERE status='queued'")).rows
+        .length,
+      0,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("an output too long to show whole wakes Chief instead of being sent, and a failed record still closes the occurrence", async () => {
+  const f = await fixture();
+  try {
+    const long = await scheduledCommand(
+      f,
+      async () => ({
+        stdout: "start [... 90000 characters not shown ...] end",
+        stdoutFile: "/home/chief/.outputs/abc.out",
+        stdoutBytes: 100000,
+      }),
+      "send",
+    );
+    const scheduler = long.scheduler();
+    await scheduler.tick();
+    await scheduler.idle();
+    assert.equal(
+      (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,
+      0,
+    );
+    assert.equal(
+      (await f.db.query("SELECT * FROM work_tasks WHERE status='queued'")).rows
+        .length,
+      1,
+    );
+    await f.db.query("UPDATE work_tasks SET status='done'");
+
+    // The result cannot be recorded (a database error): the occurrence is still closed, so
+    // the routine's next slot is not held back as an overlap.
+    const c = await scheduledCommand(f, async () => ({ stdout: "x" }));
+    let failed = false;
+    const db = {
+      query: async (sql: string, values?: unknown[]) => {
+        if (sql.startsWith("UPDATE routine_occurrences SET exit_code")) {
+          failed = true;
+          throw new Error("connection lost");
+        }
+        return f.db.query(sql, values);
+      },
+    } as Database;
+    const broken = new RoutineScheduler(db, () => true, undefined, {
+      run: async () => ({
+        exitCode: 0,
+        timedOut: false,
+        durationMs: 1,
+        cwd: "/",
+        stdout: "x",
+        stderr: "",
+      }),
+    });
+    await broken.tick();
+    await broken.idle();
+    assert.equal(failed, true);
+    assert.ok((await c.occurrences())[0].finished_at);
+    const next = c.scheduler(5 * 60000);
+    await next.tick();
+    await next.idle();
+    assert.deepEqual(
+      (await c.occurrences()).map((o) => o.disposition),
+      ["launched", "launched"],
+    );
+    assert.throws(() =>
+      action.parse({
+        operation: "routine_create",
+        name: "x",
+        instruction: "x",
+        schedule: "every 5m",
+        command: "   ",
+      }),
+    );
+  } finally {
+    await f.pg.close();
+  }
+});

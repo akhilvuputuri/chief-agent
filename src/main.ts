@@ -218,6 +218,14 @@ if (
     "Stock watchlist migration 018 must be applied with the gateway stopped",
   );
 if (
+  !(await db.query("SELECT 1 FROM runtime_migrations WHERE version=38")).rows
+    .length
+)
+  throw startupError(
+    "STARTUP_MIGRATION_038",
+    "Scheduled-command migration 038 must be applied with the gateway stopped",
+  );
+if (
   !(await db.query("SELECT 1 FROM runtime_migrations WHERE version=20")).rows
     .length
 )
