@@ -251,6 +251,8 @@ Owner decisions: D9.
 
 > **Update, 3 December 2026 (released):** `chief wake` is live in `a6c420d8` (PR 565). Not used in production yet. For the proactive check, part of what it needs already exists: a routine Chief creates can finish silently and has the calendar and mail tools. It does not have the open-loops context, which is built for conversation turns only (`src/agent.ts`, "Foreground only"), so the check as described above needs that context given to a routine's run, or tools that rebuild it. How often it runs is still the owner's decision D9.
 
+> **Update, 3 December 2026 ([journal 230](journey/230-what-is-waiting-as-a-tool.md)):** built and tested, not yet released: `open_loops` is a read tool that returns what is waiting on the owner, so a routine's run can check it, and a routine's command can with `chief tool open_loops` and no model turn. With it the proactive check is a routine Chief creates when asked; how often is still D9.
+
 ### Phase 7: prove it (runs alongside every phase)
 
 Goal: know that Chief is better, without the owner rating anything.

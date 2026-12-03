@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 6 (what is waiting, as a tool) — tested, not yet released, 3 December 2026
+
+Branch `feat/open-loops-tool`. `open_loops` is a read tool that returns what is waiting on the owner: coding jobs that need them, monitoring proposals never confirmed, and Chief's own unanswered questions. Until now only a conversation turn was shown these, so a scheduled check could not see them ([journal 230](journey/230-what-is-waiting-as-a-tool.md)). A routine's command can call it with `chief tool open_loops`. No database, Compose or image-layout change.
+
+Next: independent review and release. The proactive check itself is then a routine Chief creates when asked; how often is the owner's decision D9.
+
 # Chief upgrade plan, Phase 7 (weekly signals) — a script, nothing to release, 3 December 2026
 
 Branch `feat/weekly-signals`. `scripts/weekly-signals.sql` computes, week by week and from what the host already records, how turns ended, which tool calls failed and with what code, which owner messages signal a miss, which replies push work back, and whether the shell, file tools and `chief` commands are used ([journal 229](journey/229-weekly-signals.md)). It prints no text. A test runs every statement against the migrated test database.

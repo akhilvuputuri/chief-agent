@@ -45,6 +45,8 @@
 
 > **Update, 3 December 2026 (weekly signals):** `scripts/weekly-signals.sql` ([journal 229](docs/journey/229-weekly-signals.md)) prints, per week and with no text, how turns ended, failed tool calls by code, owner messages that signal a miss, replies that push work back, and use of the shell, file tools and `chief` commands. Run it read-only with `psql -At -F ' | '`; keep its output off the repository. Its first run showed a helper's report refused by validation as the most common call that did not succeed over eight weeks; that is the fault journal 216 fixed the same day, so later weeks should show it fall.
 
+> **Update, 3 December 2026 (what is waiting, as a tool):** `open_loops` is built on branch `feat/open-loops-tool` ([journal 230](docs/journey/230-what-is-waiting-as-a-tool.md)): a read tool returning what is waiting on the owner, so a routine's run or a routine's command (`chief tool open_loops`) can check it. Tested, not yet released; an ordinary release.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
