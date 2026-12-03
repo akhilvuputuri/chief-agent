@@ -166,6 +166,13 @@ export class ShellTool {
    * home is memory and is emptied on restart.
    */
   readonly history?: HomeHistory;
+  /**
+   * The tool bridge (src/tool-bridge.ts), set once it listens: what a command's environment
+   * gains so that `chief tool` can call Chief's tools as the owner and run it belongs to.
+   */
+  bridge?: {
+    grant(scope: { user: string; run: string }): Record<string, string>;
+  };
   constructor(home = join(tmpdir(), "chief"), persistent = false) {
     this.home = home;
     this.persistent = persistent;
@@ -187,7 +194,15 @@ export class ShellTool {
         await rm(path, { force: true }).catch(() => {});
     }
   }
-  async run(input: ShellInput, signal?: AbortSignal): Promise<ShellResult> {
+  /**
+   * `scope` is whose command this is: the owner, and the run that tool calls the command
+   * makes through the bridge are recorded under. Without it the command cannot call tools.
+   */
+  async run(
+    input: ShellInput,
+    signal?: AbortSignal,
+    scope?: { user: string; run: string },
+  ): Promise<ShellResult> {
     await mkdir(join(this.home, ".outputs"), { recursive: true });
     await this.prune();
     const cwd = input.cwd
@@ -213,7 +228,10 @@ export class ShellTool {
       // Its own process group, so a timeout or a cancelled turn ends everything it started.
       const child = spawn("bash", ["-c", input.command], {
         cwd,
-        env: shellEnvironment(this.home),
+        env: {
+          ...shellEnvironment(this.home),
+          ...(scope ? this.bridge?.grant(scope) : {}),
+        },
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       });

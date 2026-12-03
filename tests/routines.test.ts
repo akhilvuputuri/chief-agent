@@ -926,16 +926,25 @@ async function scheduledCommand(
     [routine.id],
   );
   const delivery = new RoutineDelivery(f.db, async () => {});
+  // Whose command each run was said to be (the tool bridge's scope, journal 226).
+  const scopes: unknown[] = [];
   const shell = {
-    run: async (input: { command: string }) => ({
-      exitCode: 0,
-      timedOut: false,
-      durationMs: 1,
-      cwd: "/home/chief",
-      stdout: "",
-      stderr: "",
-      ...(await run(input.command)),
-    }),
+    run: async (
+      input: { command: string },
+      _signal?: AbortSignal,
+      scope?: { user: string; run: string },
+    ) => (
+      scopes.push(scope),
+      {
+        exitCode: 0,
+        timedOut: false,
+        durationMs: 1,
+        cwd: "/home/chief",
+        stdout: "",
+        stderr: "",
+        ...(await run(input.command)),
+      }
+    ),
   };
   const scheduler = (ms = 0) =>
     new RoutineScheduler(
@@ -953,7 +962,7 @@ async function scheduledCommand(
         [routine.id],
       )
     ).rows;
-  return { routine, tools, delivery, scheduler, occurrences };
+  return { routine, tools, delivery, scheduler, occurrences, scopes };
 }
 
 test("a routine with a command runs it with no model turn, and a quiet result leaves only its record", async () => {
@@ -977,6 +986,9 @@ test("a routine with a command runs it with no model turn, and a quiet result le
     assert.equal(o.output, "");
     assert.ok(o.finished_at);
     assert.equal(o.task_id, null);
+    // The command runs as the routine's owner; tools it calls are recorded under a run
+    // that takes the occurrence's id.
+    assert.deepEqual(c.scopes, [{ user: "a", run: o.id }]);
     assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 0);
     assert.equal(
       (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,

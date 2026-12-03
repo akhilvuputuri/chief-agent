@@ -156,3 +156,28 @@ Not built: first skills shipped with the release. Chief writes each one from a r
 > **Update, 3 December 2026 (released):** this section is live in `76dc0c62` (PR 559). The home holds no skill yet. With a home, the summary of the `skills` tool domain names the shipped skills' history; what `skill_history` and `skill_version_read` read is the versions saved in the database, of which there are none.
 
 Tests: `tests/home-skills.test.ts`.
+
+## Update, 3 December 2026: a command calls Chief's tools
+
+[Journal 226](journey/226-a-command-calls-chiefs-tools.md). Tested, not yet released. The first step of Phase 5 of [the plan](chief-computer-plan.md).
+
+- **The command.** `chief tool NAME 'JSON arguments'` prints the tool's result as one line of JSON. `-` reads the arguments from standard input, and no arguments means `{}`. A tool that fails prints its reason on standard error and exits 1; a mistake in using the command exits 2. `chief tools` lists the tools, one per line with the first sentence of its description, and `chief tools NAME` shows one's description and arguments.
+- **The path.** The gateway listens on a Unix socket, `chief-tools.sock` in its own `/tmp`, readable and writable by its own user only. A command the shell starts gets `CHIEF_TOOLS_SOCKET` and `CHIEF_TOOLS_TOKEN` in its environment. Nothing outside the gateway's container can reach the socket, and a command still holds no credential.
+- **The token** names the owner and the run, signed with a key made when the gateway starts. It ends with the process. A job left in the background keeps its access until then.
+- **Checks.** The host validates the arguments against the tool's schema and applies what a model's call gets (`callScoped` in `src/agent.ts`): the state of the run's task, a cancelled turn, and an earlier write of the same kind with an unknown outcome. What needs the owner's approval still waits for it.
+- **Record.** Each call is a row in `runtime_calls` under the run, with a `call_id` starting `chief-` and `from: "chief tool"` in its arguments. A write to another service that fails without a classified reason is left "uncertain", as for the model.
+- **Allocation.** A command's calls take nothing from the run's tool allocation. Gmail's 40 API requests per run still apply.
+- **In a routine's command** there is no model turn. Its calls are recorded under a run that takes the occurrence's id, created at the first call with stop reason `command`.
+- **What can be called.** Every tool enabled in the deployment, the ones Chief reaches through an agent included.
+
+| Not callable                                                                | Why                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `shell`, `file_read`, `file_write`, `file_edit`                             | A command already has the machine and its files                                                   |
+| `finish_turn`, `tools_load`, `agent_run`, `job_alignment_start/resume/read` | A model's turn runs them                                                                          |
+| `work_*`, `browser`, `public_browser`, `file_send`                          | They belong to the turn that is running: its plan, its browser session, the files after its reply |
+
+- **If the bridge cannot listen** the gateway logs `bridge.unavailable`, commands run as before, and the descriptions do not mention `chief tool`.
+
+Not built: `chief notify`, a command that messages the owner. Not tested: an approval card requested from a routine's command.
+
+Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.

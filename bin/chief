@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""chief: call Chief's own tools from a command or a script (docs/shell.md).
+
+  chief tool NAME [JSON]   run a tool; JSON is its arguments as one object ("-" reads
+                           them from standard input, nothing means {}). The result is
+                           printed as JSON. A tool that fails prints its reason on
+                           standard error and exits 1.
+  chief tools              list the tools that can be called
+  chief tools NAME         show one tool's description and arguments
+
+The gateway runs the tool, with the same checks as when Chief calls it. This command only
+carries the request: it reads the socket and the token the shell put in the environment
+(CHIEF_TOOLS_SOCKET, CHIEF_TOOLS_TOKEN) and holds no credential. Standard library only.
+"""
+
+import http.client
+import json
+import os
+import socket
+import sys
+from urllib.parse import quote
+
+
+class Unix(http.client.HTTPConnection):
+    """HTTP over the gateway's Unix socket."""
+
+    def __init__(self, path):
+        super().__init__("chief")
+        self.unix_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(self.unix_path)
+
+
+def fail(message, code=2):
+    print(f"chief: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def request(method, path, body=None):
+    path_to_socket = os.environ.get("CHIEF_TOOLS_SOCKET")
+    token = os.environ.get("CHIEF_TOOLS_TOKEN")
+    if not path_to_socket or not token:
+        fail(
+            "tools can be called only from a command Chief's shell started "
+            "(CHIEF_TOOLS_SOCKET and CHIEF_TOOLS_TOKEN are not set)"
+        )
+    connection = Unix(path_to_socket)
+    headers = {"authorization": f"Bearer {token}"}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["content-type"] = "application/json"
+    try:
+        connection.request(method, path, body=data, headers=headers)
+        response = connection.getresponse()
+        text = response.read().decode("utf-8", "replace")
+    except OSError as error:
+        fail(f"the gateway could not be reached at {path_to_socket}: {error}")
+    finally:
+        connection.close()
+    try:
+        return response.status, json.loads(text)
+    except ValueError:
+        fail(f"the gateway answered {response.status} with no readable body")
+
+
+def refused(name, answer):
+    error = answer.get("error") if isinstance(answer, dict) else None
+    error = error if isinstance(error, dict) else {}
+    message = error.get("message") or "the call failed"
+    code = error.get("code")
+    fail(f"{name}: {message}" + (f" ({code})" if code else ""), 1)
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] == "tool" and len(argv) <= 3:
+        name = argv[1]
+        raw = argv[2] if len(argv) == 3 else "{}"
+        if raw == "-":
+            raw = sys.stdin.read()
+        try:
+            arguments = json.loads(raw) if raw.strip() else {}
+        except ValueError as error:
+            fail(f"the arguments are not JSON: {error}")
+        status, answer = request(
+            "POST", "/tool", {"operation": name, "arguments": arguments}
+        )
+        if status != 200:
+            refused(name, answer)
+        print(json.dumps(answer.get("result"), ensure_ascii=False))
+        return
+    if argv and argv[0] == "tools" and len(argv) <= 2:
+        if len(argv) == 2:
+            status, answer = request("GET", "/tools/" + quote(argv[1], safe=""))
+            if status != 200:
+                refused(argv[1], answer)
+            print(json.dumps(answer, ensure_ascii=False, indent=2))
+            return
+        status, answer = request("GET", "/tools")
+        if status != 200:
+            refused("tools", answer)
+        for tool in answer.get("tools", []):
+            # The first sentence says what the tool is; `chief tools NAME` has the rest.
+            first = tool.get("description", "").split(". ")[0].rstrip(".")
+            print(f"{tool.get('name')}\t{first}")
+        return
+    fail(
+        "usage: chief tool NAME [JSON | -]    run a tool with JSON arguments\n"
+        "       chief tools [NAME]            list the tools, or show one's arguments"
+    )
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader went away (`chief tools | head`): not an error of this command.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

@@ -223,6 +223,8 @@ Goal: the tool list shrinks to general capabilities plus real integrations.
 - **Method.** For each domain: write the skill and scripts, run both paths on real requests for a week, retire the tool when the skill matches. State tables stay where they hold real state.
 - **Also removed.** `tools_load` and the tool picker, which are switched off in production and are dead weight.
 
+> **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** the tool bridge is built and tested, not yet released, as an ordinary release. `chief tool NAME 'JSON'` in a command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools with the checks a model's call gets; `chief tools` lists them. It works in a routine's command, where the calls are recorded under a run that takes the occurrence's id. Not built: `chief notify`. Retiring any tool still waits for D7 and D8.
+
 Success is not a tool count. It is the replay suite (Phase 7) holding or improving while the fixed context shrinks.
 
 Release: ordinary per domain; table drops later by operator rollout.
