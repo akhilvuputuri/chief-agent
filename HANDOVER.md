@@ -17,6 +17,10 @@
 
 > **Update, 3 December 2026 (files):** the next part of Phase 3 is built on branch `feat/home-files` ([journal 222](docs/journey/222-files-in-and-out-of-the-home.md)): files the owner sends are kept in `~/inbox`, tools write to `~/files`, and a `fileId` is a path. Tested, not yet released; an ordinary release.
 
+> **Update, 3 December 2026 (files, released):** live in `8b2fb408` (PR 554). Not yet used by a real message.
+
+> **Update, 3 December 2026 (backup):** the nightly backup held the whole dump in memory and stalled the host for 12 to 16 minutes every morning ([journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md)). The fix, one flag in `deploy/backup-database.sh`, is on branch `fix/backup-streams`: tested, not yet released. After its release, read the next run with `journalctl -u hermes-backup.service`.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -1,3 +1,12 @@
+## Files in and out of Chief's home (3 December 2026)
+
+- **Code.** `src/file-space.ts`: with a home, the file space is `~/files` and a `fileId` is a path. `src/telegram.ts`, `src/attachments.ts`: files the owner sends are kept in `~/inbox`, and a type that was refused, or a scanned PDF, reaches the model as a file. `src/runtime.ts`, `src/tools.ts`, `src/browser-tool.ts`, two core skills: the descriptions and notes for a home. `src/protocol.ts`: a `fileId` is any string of up to 1,000 characters.
+- **Why.** A file the owner sent never reached the machine, a file the shell made could not be sent, and a file a tool made could not be worked on. See [journal 222](journey/222-files-in-and-out-of-the-home.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `2a2ec63f` with one should-fix item and the corrected head `8f3ee984`.
+- **Release.** [PR 554](https://github.com/akhilvuputuri/chief-agent/pull/554) merged as `8b2fb408`; `checks` run 47028926715 and `release` run 47029533214 succeeded. An ordinary release with no database or Compose change. On the host the gateway is healthy, carries the new code and logged no warning.
+- **Not measured.** A file sent to or from Chief in production.
+- **Unchanged.** The 20 MiB bound per file through the file tools; the vault; approvals; a host without the home.
+
 ## Six fixes found by reading traces (3 December 2026)
 
 - **What merged.** PR 546 (`1106a0ef`): follow-ups and dates in traces. PR 547 (`ae17a238`): the repair accepts a note that spells out shorthand, counts a night with no accepted decision as a try, and a host-supplied date is not an unquoted number. PR 550 (`4326f526`): helper reports accept what is valid, and an interrupted helper returns its work. PR 549 (`a9435672`): a watch can say it could not check, states what it can reach, and its report takes flat fields; tool schemas carry their field descriptions. PR 551 (`d5df7929`): each turn's state shows approval cards and coding jobs as they are. PR 548 (`be32b61f`): a PDF is filed in the vault on its caption or an active collection, not on content alone, and a bot-check page is not a read. Journals [216](journey/216-helper-reports-accept-what-is-valid.md) to [221](journey/221-a-note-may-spell-out-shorthand.md).

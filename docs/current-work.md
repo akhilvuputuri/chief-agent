@@ -1,8 +1,16 @@
+# The nightly backup stalled the host every morning — fix tested, not yet released, 3 December 2026
+
+Branch `fix/backup-streams`. The backup's encryption read the whole 1 GB dump into memory on the 2 GB host, so every application container failed its health checks for 12 to 16 minutes around 11:20 Singapore time, every day. The script now encrypts as a stream ([journal 223](journey/223-the-backup-held-the-dump-in-memory.md)). An ordinary release installs it.
+
+Next: independent review and release; then read the first nightly run's memory peak and duration (about 03:15 UTC). The owner's decisions still open: the request bodies in `coding_model_calls`, and how many days of backups stay on the host.
+
 # Chief upgrade plan, Phase 3 (bridges): files in and out of the home — tested, not yet released, 3 December 2026
 
 Branch `feat/home-files`. With a home, the file tools' space is `~/files` and a `fileId` is a path, so the shell and the file tools see the same files and `file_send` can send anything the shell made. Files the owner sends in Telegram are kept in `~/inbox`, and a type that was refused before now reaches Chief as a file ([journal 222](journey/222-files-in-and-out-of-the-home.md)). No database or Compose change.
 
 Next: independent review and release; then a real file sent from Telegram. After that, file tools beside the shell, history and the backup of the home.
+
+> **Update, 3 December 2026:** live in `8b2fb408` (PR 554, reviewed head `8f3ee984`); the gateway is healthy and logged no warning. No file has been sent to or from Chief in production yet.
 
 # Fixes found by reading two fortnights of traces — live in `be32b61f`, 3 December 2026
 

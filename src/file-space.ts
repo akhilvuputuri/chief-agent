@@ -58,8 +58,11 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".ics": "text/calendar",
 };
-const typeOf = (name: string) =>
-  TYPES[extname(name).toLowerCase()] ?? "application/octet-stream";
+const GENERIC = "application/octet-stream";
+const typeOf = (name: string) => TYPES[extname(name).toLowerCase()] ?? GENERIC;
+/** The type a tool gave the file, or the one its name suggests when the tool gave none. */
+const typeFrom = (given: string | undefined, name: string) =>
+  given && given !== GENERIC ? given : typeOf(name);
 
 /** Writes bytes under dir as name, adding " (2)", " (3)" before the ending while one exists. */
 export function writeUnique(dir: string, name: string, bytes: Uint8Array) {
@@ -183,7 +186,7 @@ export class FileSpace {
     return {
       fileId: path,
       name: spaceName(basename(path)),
-      mimeType: this.sources.get(path)?.mimeType ?? typeOf(path),
+      mimeType: typeFrom(this.sources.get(path)?.mimeType, path),
       bytes: readFileSync(path),
       source: this.sources.get(path)?.source ?? `file:${path}`,
       createdAt: at,
@@ -247,7 +250,7 @@ export class FileSpace {
         .map(({ path, name, stat }) => ({
           fileId: path,
           name,
-          mimeType: this.sources.get(path)?.mimeType ?? typeOf(name),
+          mimeType: typeFrom(this.sources.get(path)?.mimeType, name),
           bytes: stat.size,
           source: this.sources.get(path)?.source ?? `file:${path}`,
           ageMinutes: Math.max(0, Math.floor((at - stat.mtimeMs) / 60_000)),

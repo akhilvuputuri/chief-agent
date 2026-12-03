@@ -1,7 +1,7 @@
 # 222 — Where does a file the owner sends go, and how does Chief send one back?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: tested, not yet reviewed or released. Phase 3 ("Bridges") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md), [file space and file tools](../email-search.md#file-space-and-file-tools).
+Status: released 3 December 2026 in `8b2fb408` (PR 554); no file has been sent to or from Chief in production yet. Phase 3 ("Bridges") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md), [file space and file tools](../email-search.md#file-space-and-file-tools).
 
 ## User-visible problem and preceding iteration
 
@@ -78,6 +78,19 @@ The corrected head was reviewed again; see the release closure.
   - **Where a file came from is forgotten on restart.** The path stays; the note such as `gmail:primary:<message>:<part>` is kept in memory only, and a file kept in the vault later is recorded as coming from its path.
   - **Nothing removes old files** in `~/inbox` or `~/files`. The disk has 22 GB free; the tool description asks Chief to remove large files it no longer needs.
   - **One home.** The directory is not divided by owner. Chief has one owner.
+
+### Release closure — 2026-12-03
+
+[PR 554](https://github.com/akhilvuputuri/chief-agent/pull/554) merged as `8b2fb408`. An independent review (Claude Opus 5.5) approved head `2a2ec63f` with one should-fix item and then the corrected head `8f3ee984`. Every PR check passed on that head. On main, `checks` run 47028926715 and `release` run 47029533214 succeeded.
+
+Measured on the host over SSH after the release:
+
+- `RELEASE` is `8b2fb408`, all seven containers are healthy, and the gateway logged no warning or error in its first minutes.
+- The gateway's built code contains the new file note, and `CHIEF_HOME` is `/home/chief`. The home holds only `.outputs`: no `inbox` or `files` directory exists until a file arrives or a tool writes one.
+
+Not measured: a file sent to Chief in Telegram, or one sent back, in production. No owner message arrived in that window.
+
+Noted by the second review and not changed in this release: a tool's file keeps the type the tool gave it even when that type is the generic `application/octet-stream`, so a browser download named `chart.png` is listed with the generic type and the browser will not open it as an image. The in-memory space behaved the same way. The change that follows ([journal 223](223-the-backup-held-the-dump-in-memory.md)) guesses the type from the name in that case.
 
 ## Follow-up and next iteration
 
