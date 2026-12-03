@@ -225,6 +225,8 @@ Goal: the tool list shrinks to general capabilities plus real integrations.
 
 > **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** the tool bridge is built and tested, not yet released, as an ordinary release. `chief tool NAME 'JSON'` in a command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools with the checks a model's call gets; `chief tools` lists them. It works in a routine's command, where the calls are recorded under a run that takes the occurrence's id. Not built: `chief notify`. Retiring any tool still waits for D7 and D8.
 
+> **Update, 3 December 2026 (released):** the tool bridge is live in `45499884` (PR 561). No command has called a tool in production yet.
+
 Success is not a tool count. It is the replay suite (Phase 7) holding or improving while the fixed context shrinks.
 
 Release: ordinary per domain; table drops later by operator rollout.

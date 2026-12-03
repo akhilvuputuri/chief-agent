@@ -103,3 +103,5 @@ Not built: a per-routine time limit, and pruning of occurrence rows.
 > **Update, 3 December 2026 (rolled out):** scheduled commands are live in `4ce7d90b` with migration 038 ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)). No routine has carried a command in production yet.
 
 > **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** built and tested, not yet released: a routine's command can call Chief's tools with `chief tool` ([the shell](shell.md#update-3-december-2026-a-command-calls-chiefs-tools)), so a check that needs Gmail or the calendar no longer needs a model turn at every run. The calls are recorded under a run that takes the occurrence's id.
+
+> **Update, 3 December 2026 (released):** live in `45499884` (PR 561). An approval card is sent with a reply or a routine's delivery, so a command that asks for an approval should print what it asked for.

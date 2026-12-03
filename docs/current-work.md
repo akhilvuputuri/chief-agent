@@ -4,6 +4,8 @@ Branch `feat/tool-bridge`. `chief tool NAME 'JSON'` in a command asks the gatewa
 
 Next: independent review and release; then `chief notify`, and a real script that uses Gmail from a scheduled command. Retiring any tool waits for the owner's decisions D7 and D8.
 
+> **Update, 3 December 2026:** live in `45499884` (PR 561, reviewed head `aa0e4ba7`); the gateway is healthy on it. No command has called a tool in production yet. Next: `chief notify`, and a real script that uses Gmail from a scheduled command.
+
 # Chief upgrade plan, Phase 4 (skills in the home) — tested, not yet released, 3 December 2026
 
 Branch `feat/home-skills`. The owner decided that skills Chief writes itself need no approval. A skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists them, and Chief reads one with `file_read` ([journal 225](journey/225-skills-chief-writes-itself.md)). With a home the draft-and-approve skill tools are not offered. No database, Compose or image change.

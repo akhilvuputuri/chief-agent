@@ -1,7 +1,7 @@
 # 226 — How does a script Chief wrote read the owner's mail without holding a token?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested, not yet released. The first step of Phase 5 ("Tool bridge") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 in `45499884` (PR 561); no command has called a tool in production yet. The first step of Phase 5 ("Tool bridge") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -77,7 +77,7 @@ No database or Compose change. The image gains one file; an ordinary release.
 
 `tests/tool-bridge.test.ts`, twelve tests after the review (the first of the groups below is four tests, and the cancelled-turn case is its own):
 
-- The bridge runs a tool for the owner and run its token names. No token, a changed token, a token naming another run and a token another gateway signed are refused before any tool runs. A request over the size limit is answered with the reason.
+- The bridge runs a tool for the owner and run its token names. No token, a changed token, a token naming another run and a token another gateway signed are refused before any tool runs. A request over the size limit is answered with the reason. Closing removes the socket, and a file left at its path is replaced.
 - The command prints a result, takes arguments from standard input, reports a failure with its reason and exit code, and lists the tools.
 - In a turn, a command sets and reads a memory through `chief tool`. The calls are in the turn's run, they took nothing from its tool allocation, and each refusal reaches the command with its reason.
 - A command run with no turn records its calls under a run of its own; a command that calls nothing leaves none; a command run with no scope has no token.
@@ -93,7 +93,7 @@ The full local check passed on `a5769ab9`. Hosted checks failed there, and on th
 
 ### Review — 2026-12-03
 
-An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: one defect and three wrong or loose statements, and it noted a second defect, the cut-off below. Hosted checks failed on the same head.
+An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: one defect and three wrong or loose statements. Among its smaller notes was the cut-off below. Hosted checks failed on the same head.
 
 - **Fixed: a write that never ran was marked as having an unknown outcome.** When the owner sent a message while a turn's command was running, the turn was told to yield, and every tool call the command then made was refused as "interrupted". The bridge treated that refusal as a failed call, so a write to another service was recorded as "uncertain" and held back every later call of that operation until someone inspected it. The reviewer reproduced it. Two changes: a command's calls are no longer refused for new input, since a script cannot steer; and a call refused because the turn was cancelled is recorded as not run, never as unknown.
 - **Fixed: an oversized request was cut off.** The bridge answered a request over its size limit and closed the connection while the command was still sending, so the command saw a broken pipe instead of the reason. The test had accepted any connection error as the refusal. The bridge now reads and drops the rest, then answers, and the tests check the answer from both a raw request and the command.
@@ -105,6 +105,20 @@ An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: on
 - **Left:** a routine command's tool calls are not in the live trace export (see Follow-up).
 
 The review of the corrected head `4e8578ef` approved it, with two wording notes, both taken: what printing does in a scheduled command (it wakes Chief or is sent, by the routine's setting), and the count of tests.
+
+The review of the final head `aa0e4ba7` (the test split, the probe and its removal, the helper fix) approved it. It read the probe's output the same way and found nothing in the bridge that the `chief` command could hit. Its two wording notes on this journal are taken above.
+
+### Release closure — 2026-12-03
+
+- **Merged.** [PR 561](https://github.com/akhilvuputuri/chief-agent/pull/561) as `45499884`, from reviewed head `aa0e4ba7`, with every hosted check passing on that head.
+- **Released.** On main, `checks` run 47093852385 and `release` run 47094485416 succeeded.
+- **On the host (read-only):**
+  - `RELEASE` is `45499884`, and all seven containers are healthy.
+  - In the gateway's container `chief` is at `/usr/local/bin/chief`. Run there with no token, it prints where it can be used and exits 2.
+  - `/tmp/chief-tools.sock` exists, owned by `node`, mode `srw-------`.
+  - The gateway logged no `bridge.unavailable` and no warning or error in its first minutes.
+  - Memory 1,300 of 1,906 MB used, swap 878 MB, disk 62%.
+- **Not measured:** a tool called from a command in production. That needs a turn or a routine of Chief's own, since only the shell hands a command its token.
 
 ## Follow-up and next iteration
 

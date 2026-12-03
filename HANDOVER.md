@@ -33,6 +33,8 @@
 
 > **Update, 3 December 2026 (a command calls Chief's tools):** the first step of Phase 5 is built on branch `feat/tool-bridge` ([journal 226](docs/journey/226-a-command-calls-chiefs-tools.md)): `chief tool NAME 'JSON'` in a shell command or a routine's command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools with the checks a model's call gets. Tested, not yet released; an ordinary release that adds `bin/chief` to the image. `chief notify` is not built.
 
+> **Update, 3 December 2026 (a command calls Chief's tools, released):** live in `45499884` (PR 561). No command has called a tool in production yet. Next: `chief notify`; retiring any tool waits for the owner's decisions D7 and D8.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

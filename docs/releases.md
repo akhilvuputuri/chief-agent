@@ -1,3 +1,14 @@
+## A command calls Chief's tools (3 December 2026)
+
+- **Code.** `src/tool-bridge.ts` and `bin/chief`: `chief tool NAME 'JSON'` in a shell command or a routine's command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools. `Assistant.callScoped` holds the checks a model's call gets, and the bridge uses it too. Calls are recorded in `runtime_calls` under the run; a routine's command gets a run that takes the occurrence's id.
+- **Why.** A command holds no credential, so a script could reach only what is public, and anything needing Gmail or the calendar needed a model turn at every run. See [journal 226](journey/226-a-command-calls-chiefs-tools.md).
+- **Review.** Independent review (Claude Opus 5.5) requested changes on head `a5769ab9` (a write that never ran was marked as having an unknown outcome), then approved `4e8578ef` and the final head `aa0e4ba7`.
+- **A hosted failure, traced.** One test failed on Linux runners with an uncaught `write EPIPE`. A probe showed the test's own client closing the bridge about 2 ms before its write was acknowledged; the test helper was corrected. The bridge and the `chief` command were not at fault.
+- **Release.** [PR 561](https://github.com/akhilvuputuri/chief-agent/pull/561) merged as `45499884`; `checks` run 47093852385 and `release` run 47094485416 succeeded. An ordinary release: no database or Compose change; the image gains `bin/chief`.
+- **On the host.** All seven containers healthy, no gateway warning. `chief` is on the container's PATH and the socket exists for the gateway's user only.
+- **Not measured.** A tool called from a command in production.
+- **Not built.** `chief notify`. Approval cards are not sent when a quiet scheduled command asks for one; Chief is told to make such a command print.
+
 ## Skills Chief writes itself (3 December 2026)
 
 - **Code.** `src/home-skills.ts`: with the persistent home, each of Chief's turns lists the folders in `~/skills` that hold a `SKILL.md` (name, description, file) in the runtime context, with a note on what skills are. Chief writes a skill with the file tools or the shell and reads one with `file_read`. With a home, `skill_draft`, `skill_evaluate` and `skill_activate` are not offered.
