@@ -364,7 +364,10 @@ test("private invoice intake does not depend on a recognized provider", () => {
     ["ChatGPT", "Anthropic", "DigitalOcean"],
   );
   assert.deepEqual(facts.issuerLabels, []);
-  assert.equal(privateInvoiceIntake("", facts, false), true);
+  // The owner's caption or an active collection sends a PDF to the vault, whoever issued it.
+  assert.equal(privateInvoiceIntake("my invoice", facts, false), true);
+  // Content alone no longer does: an uncaptioned PDF stays readable (journal 219).
+  assert.equal(privateInvoiceIntake("", facts, false), false);
   assert.equal(
     privateInvoiceIntake("", invoiceFacts("", 1, false), true),
     true,
