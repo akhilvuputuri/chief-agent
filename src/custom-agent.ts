@@ -8,6 +8,7 @@ import { runAgentType } from "./agents.js";
 import { resolveAgentModel } from "./model-policy.js";
 import { projectObservation } from "./observations.js";
 import { action } from "./protocol.js";
+import { modelInput, REPORT_OPERATIONS } from "./agent-schema.js";
 import type { AgentRequest, AgentResponse } from "./protocol.js";
 import type { Agent } from "./agent.js";
 import { context, ContextLimitError } from "./context.js";
@@ -710,7 +711,10 @@ export class CustomAgent implements Agent {
             } else {
               if (Object.hasOwn(args, "operation"))
                 throw new Error("Operation must come from the tool name");
-              const input = action.parse({ ...args, operation: op });
+              const raw = { ...args, operation: op };
+              const input = action.parse(
+                REPORT_OPERATIONS.has(op) ? modelInput(action, raw) : raw,
+              );
               for (let attempt = 0; ; attempt++) {
                 try {
                   if (req.shouldYield?.() || req.signal.aborted)

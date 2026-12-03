@@ -103,6 +103,9 @@ A package chooses one of the host's contracts. It cannot add its own validation 
   - a quote comes with a `sourceId` the agent read, and is that source's own words (see [report checks](#report-checks));
   - an `observationId` is one of the agent's own calls;
   - every ref appears in the agent's tool results or its brief.
+
+> **Update, 3 December 2026 ([journal 216](journey/216-helper-reports-accept-what-is-valid.md)):** a quote may instead cite the `observationId` of the call that returned it, for tools that return no `sourceId` (mail, calendar, reminders). The host matches it with the same tolerant matcher against one string value of that call's stored result and returns the result's own words. A `public_browser` page is still cited by its `sourceId`, which the browser withholds after a script ran. In the input of the report tools (`agent_report`, `research_report`, `media_report`, `job_alignment_report`), `null` in an optional, non-nullable field is read as absent, and an array or object sent as JSON text is decoded (`modelInput` in `src/agent-schema.ts`); other tools are unchanged.
+
 - **`public-research/v1`**. One result per target with source-quoted evidence ([research specialist](research-specialist.md)).
 - **`media/v1`**. Facts per image or document with page or region references; image extractions are stored and reused ([media specialist](media-specialist.md)). Media agents may only read stored sources.
 
@@ -123,6 +126,9 @@ The checks exist so that a report cannot cite an invented ID, source or quote. S
   - Each cited source is read and normalised once per report check. The shortest-span search keeps one forward-moving cursor per piece, so it is a single pass over the source with no cap on occurrences.
   - Other quote checks are unchanged. `work_evidence` (`src/work.ts`) still requires a contiguous quote (whitespace-normalised only), so an elided quote returned for a long span cannot be reused as work evidence.
 - **Refs.** A ref of 8 or more characters must appear anywhere in the agent's tool results or brief, as before. A shorter ref, such as a 6- or 7-digit record number or a ticker, must appear as a whole token inside a string or number value of a tool result, or in the brief. It must not sit inside a longer number or word (`1234567` does not match `91234567` or `1234567.5`), and a JSON key does not count. Refs under 3 characters are refused. Short refs without a digit, such as tickers, are allowed.
+
+  > **Update, 3 December 2026 ([journal 216](journey/216-helper-reports-accept-what-is-valid.md)):** quote matching (tolerant and the `normalizeForQuote` it uses) also ignores Markdown emphasis (`*`, and `_` at a word edge) and link syntax (`[text](url)` keeps only the text), on both the stored text and the quote. The returned quote is still the stored text, markup included. Refs: the agent's own call IDs count as seen, and an 8-or-more-character ref written with a label, such as `approvalId: <id>`, is accepted when a token in it of 8 or more characters that contains a digit was shown to the agent as a whole token.
+
 - **Rejections.** One rejection names every failing item (`finding 2: the quote "…" is not in source <id>`, `refs … not found: "7654321"`) and how to fix it, so one corrected report can pass. It is returned as `VALIDATION_FAILED` with `retryable: true`.
 - **Job alignment and media** keep exact quote matching. Job-alignment quotes flow into the preparation chain and the preparation Sheet, which re-check them exactly; media quotes are stored and reused.
 
@@ -144,6 +150,8 @@ A findings agent's result then follows these rules:
 | Last report rejected, child then answered or ran out | `partial` (or blocked) | the rejected report with every failing quote, `sourceId`, `observationId` and ref removed, each affected finding marked `unsupported`, and `partialReason` |
 | No report, allocation ran out                        | `incomplete`           | `observations`: the child's latest 12 successful calls, in call order (`observationId`, `operation`) for `observation_read`                                |
 | Interrupted, failed, or reported then failed         | `incomplete`           | as before; the report is not relied on                                                                                                                     |
+
+> **Update, 3 December 2026 ([journal 216](journey/216-helper-reports-accept-what-is-valid.md)):** an interrupted agent (newer owner input arrived) now also returns `observations`, its latest 12 successful calls, like an agent whose allocation ran out; before, it returned none and the coordinator reran the same brief. Public research and media name `observedSources` in their interrupted summaries.
 
 Nothing unchecked is passed on as a quote, link or ref. A salvaged finding keeps its text even when its support failed. Such a finding is marked, for example `unsupported: ["quote"]` or `["observationId"]`, and its text is the agent's unsupported claim. `partialReason` lists every failing item compactly, for example `finding 2 quote; refs "9999999"`. The coordinator instructions say `partial`, `blocked` and `incomplete` are not complete. Public research follows the same salvage rules per target ([research specialist](research-specialist.md#partial-results)); job alignment and media keep their all-or-nothing contracts.
 

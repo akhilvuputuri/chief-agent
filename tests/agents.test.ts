@@ -16,6 +16,9 @@ import { runAgentType, latestObservations } from "../src/agents.js";
 import { Execution } from "../src/execution.js";
 import { PluginRegistry, readBundle, contentHash } from "../src/plugins.js";
 import { resolveAgentModel, readModelPolicy } from "../src/model-policy.js";
+import { z } from "zod";
+import { action } from "../src/protocol.js";
+import { modelInput } from "../src/agent-schema.js";
 
 const everything = {
   canvases: true,
@@ -1448,6 +1451,255 @@ test("an incomplete agent's observations are its latest twelve calls, in call or
       latest.map((o) => o.observationId),
       ids.slice(-12),
     );
+  } finally {
+    await run.close();
+  }
+});
+
+test("report input reads null in an optional field as absent and decodes an array sent as JSON text", () => {
+  const target = {
+    targetId: randomUUID(),
+    kind: "document",
+    status: "partial",
+    summary: "Two pages read.",
+    facts: [],
+    quotes: [],
+    omissions: "",
+    uncertainty: "",
+  };
+  // Seen once: media_report sent its targets as a JSON string.
+  const media = action.parse(
+    modelInput(action, {
+      operation: "media_report",
+      targets: JSON.stringify([target]),
+    }),
+  );
+  assert.deepEqual((media as any).targets, [target]);
+  const report = action.parse(
+    modelInput(action, {
+      operation: "agent_report",
+      status: "complete",
+      summary: "Done.",
+      findings: [{ text: "A fact", sourceId: null, quote: null }],
+      refs: [],
+      needsOwner: null,
+    }),
+  ) as any;
+  assert.equal("needsOwner" in report, false);
+  assert.deepEqual(report.findings, [{ text: "A fact" }]);
+  // A required field is still required, and a nullable one keeps its null.
+  assert.throws(() =>
+    action.parse(
+      modelInput(action, {
+        operation: "agent_report",
+        status: null,
+        summary: "Done.",
+        findings: [],
+        refs: [],
+      }),
+    ),
+  );
+  const shape = z.object({
+    jobId: z.string().nullable(),
+    note: z.string().optional(),
+  });
+  assert.deepEqual(modelInput(shape, { jobId: null, note: null }), {
+    jobId: null,
+  });
+  // Plain text where an array belongs is left for the schema to refuse.
+  assert.equal(modelInput(z.array(z.string()), "not json"), "not json");
+});
+
+/**
+ * Runs the core web agent directly. Its web_search returns text with no sourceId, as mail,
+ * calendar and reminder tools do; `yieldAfter` makes newer input arrive after that many
+ * child model calls.
+ */
+async function runDirectWebAgent(
+  child: (
+    n: number,
+    input: Parameters<ModelAdapter["generate"]>[0],
+  ) => ReturnType<typeof call> | ReturnType<typeof text>,
+  yieldAfter = Infinity,
+) {
+  const { pg, db } = await database();
+  try {
+    const signal = new AbortController().signal,
+      runId = randomUUID();
+    const execution = new Execution(db, "owner", runId, signal);
+    await execution.start();
+    await db.query(
+      "INSERT INTO work_turns(run_id,user_id,request,background) VALUES($1,'owner','x',false)",
+      [runId],
+    );
+    const tools = new JobTools(db, {
+      call: async (operation: string) =>
+        operation === "web_search"
+          ? {
+              results: [
+                {
+                  title: "Branch notice",
+                  snippet:
+                    "Ticket TK-20261203-77: the branch **closes** at 3pm on Friday for stocktake.",
+                },
+              ],
+            }
+          : { content: LIBRARY_PAGE },
+    });
+    let calls = 0;
+    const result: any = await runAgentType(
+      {
+        runId,
+        capability: "",
+        execution,
+        signal,
+        history: [],
+        memories: [],
+        message: "When is the branch open?",
+        runtime: runtimeContext({ web: true }, null),
+        shouldYield: () => calls >= yieldAfter,
+        executeAgent: (run, input) => tools.execute("owner", run, input as any),
+      },
+      {
+        operation: "agent_run",
+        type: "web",
+        objective: "When is the branch open?",
+      },
+      (req) =>
+        new CustomAgent({
+          generate: async (input) => child(++calls, input),
+        }).run(req),
+      "main/model",
+    );
+    return { result, calls, db, close: () => pg.close() };
+  } catch (error) {
+    await pg.close();
+    throw error;
+  }
+}
+
+test("an interrupted helper returns its completed calls, so the coordinator need not rerun the brief", async () => {
+  const run = await runDirectWebAgent(
+    (n) =>
+      n === 1
+        ? call("web_read", { url: "https://example.com/library" })
+        : call("web_search", { query: "branch hours" }),
+    2,
+  );
+  try {
+    assert.equal(run.result.stopReason, "interrupted");
+    assert.equal(run.result.status, "incomplete");
+    assert.match(run.result.summary, /listed in observations/);
+    assert.deepEqual(
+      run.result.observations.map((o: { operation: string }) => o.operation),
+      ["web_read"],
+    );
+  } finally {
+    await run.close();
+  }
+});
+
+test("a quote citing the call it came from is checked against that call's result; a false one is refused", async () => {
+  let searchId = "";
+  const run = await runDirectWebAgent((n, input) => {
+    if (n === 1) return call("web_search", { query: "branch notice" });
+    if (n === 2) {
+      searchId = lastTool(input).observationId;
+      assert.match(searchId, /^[0-9a-f-]{36}$/);
+      return call("agent_report", {
+        status: "complete",
+        summary: "Closes at 3pm on Friday.",
+        findings: [
+          {
+            text: "Friday closure",
+            observationId: searchId,
+            // Without the result's Markdown emphasis; its own words come back.
+            quote: "the branch closes at 3pm on Friday",
+          },
+          {
+            text: "Saturday",
+            observationId: searchId,
+            quote: "the branch closes at noon on Saturday",
+          },
+          { text: "No support", quote: "closes at 3pm on Friday" },
+        ],
+        refs: [],
+      });
+    }
+    if (n === 3) {
+      const message = lastTool(input).error.message;
+      assert.doesNotMatch(message, /finding 1:/);
+      assert.match(
+        message,
+        /finding 2: the quote "the branch closes at noon on Saturday" is not in the result of call/,
+      );
+      assert.match(
+        message,
+        /finding 3: a quote needs the sourceId .* or the observationId/,
+      );
+      return call("agent_report", {
+        status: "complete",
+        summary: "Closes at 3pm on Friday.",
+        findings: [
+          {
+            text: "Friday closure",
+            observationId: searchId,
+            quote: "the branch closes at 3pm on Friday",
+          },
+        ],
+        refs: [],
+        needsOwner: null,
+      });
+    }
+    return text("Reported.");
+  });
+  try {
+    assert.equal(run.result.status, "complete");
+    assert.equal(
+      run.result.findings[0].quote,
+      "the branch **closes** at 3pm on Friday",
+    );
+    assert.equal(run.result.findings[0].observationId, searchId);
+    assert.equal(run.result.needsOwner, undefined);
+  } finally {
+    await run.close();
+  }
+});
+
+test("refs may be the run's own call IDs or an ID the helper saw written with a label", async () => {
+  const run = await runDirectWebAgent((n, input) => {
+    if (n === 1) return call("web_search", { query: "branch notice" });
+    if (n === 2) {
+      const id = lastTool(input).observationId;
+      return call("agent_report", {
+        status: "complete",
+        summary: "Found the notice.",
+        findings: [],
+        refs: [
+          id,
+          "ticketId: TK-20261203-77",
+          "observation (" + id + ")",
+          // "results" is in the stored result only as a key, and this ID was never shown.
+          "results: TK-20990101-00",
+        ],
+      });
+    }
+    if (n === 3) {
+      const message = lastTool(input).error.message;
+      assert.match(message, /not found: "results: TK-20990101-00"/);
+      assert.doesNotMatch(message, /ticketId|observation \(/);
+      return call("agent_report", {
+        status: "complete",
+        summary: "Found the notice.",
+        findings: [],
+        refs: ["ticketId: TK-20261203-77"],
+      });
+    }
+    return text("Reported.");
+  });
+  try {
+    assert.equal(run.result.status, "complete");
+    assert.deepEqual(run.result.refs, ["ticketId: TK-20261203-77"]);
   } finally {
     await run.close();
   }

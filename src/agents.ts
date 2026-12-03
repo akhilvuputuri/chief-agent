@@ -12,7 +12,7 @@ import { Execution, lendable } from "./execution.js";
 import { jsonSchema } from "./runtime.js";
 import { spending, Spending } from "./spending.js";
 import { NotDispatchedError, ReportRejectedError } from "./tool-errors.js";
-import { containsToken } from "./quote-match.js";
+import { containsToken, matchQuote, quoteExcerpt } from "./quote-match.js";
 import { skillPage } from "./skill-content.js";
 import {
   delegateResearch,
@@ -238,7 +238,7 @@ export async function runAgentType(
 }
 
 const FINDINGS_CONTRACT = `
-Finish with agent_report: status (complete, partial or blocked), a summary the coordinator can relay, findings (each a short fact; add sourceId and an exact quote only from a source you read, using ... for any words you leave out, or the observationId of the call it came from), refs (IDs of records you created, changed or relied on, exactly as your tools returned them) and needsOwner when only the owner can answer something. Report what your tools actually returned; say what you could not do. If you saved something that needs the owner's approval, say so in the summary: the approval card reaches the owner separately.`;
+Finish with agent_report: status (complete, partial or blocked), a summary the coordinator can relay, findings (each a short fact; it may carry an exact quote, using ... for any words you leave out, with the sourceId of the source you read it from or, for other tool results, the observationId of the call it came from), refs (IDs of records you created, changed or relied on, exactly as your tools returned them) and needsOwner when only the owner can answer something. Report what your tools actually returned; say what you could not do. If you saved something that needs the owner's approval, say so in the summary: the approval card reaches the owner separately.`;
 
 /** Runs a findings/v1 agent in its own context with the tools its definition grants. */
 export async function runFindingsAgent(
@@ -479,11 +479,9 @@ export async function runFindingsAgent(
       : accepted
         ? accepted.status
         : "incomplete";
-    // Without a usable report, the agent's completed calls are what it found.
-    const observations =
-      accepted || stop === "interrupted"
-        ? []
-        : await latestObservations(db, childRun);
+    // Without a usable report, the agent's completed calls are what it found, including when
+    // newer input interrupted it: otherwise the coordinator reruns the same brief.
+    const observations = accepted ? [] : await latestObservations(db, childRun);
     return {
       childRunId: childRun,
       status,
@@ -499,7 +497,7 @@ export async function runFindingsAgent(
         : {
             summary:
               stop === "interrupted"
-                ? "The agent paused for newer input; its completed calls remain stored in its run."
+                ? "The agent paused for newer input before it reported. Its completed calls are listed in observations; read them with observation_read rather than repeating the work."
                 : report
                   ? `The agent reported but then stopped (${stop}), so its report is not relied on. Its completed calls remain stored in its run.`
                   : stop === "budget_exhausted"
@@ -579,6 +577,20 @@ function resultValues(raw: string, out: string[] = []) {
 export const MIN_REF_LENGTH = 3;
 /** Refs at least this long keep the original substring check against what the agent saw. */
 const ID_SIZED_REF = 8;
+/** What separates a label from the ID in a ref such as "approvalId: <id>" or "event (id)". */
+const LABEL_SEPARATOR = /[\s,;:=()[\]{}<>"'`]+/;
+
+/**
+ * The source's own words for a quote from one string value of a stored tool result, matched
+ * with the same tolerant matcher as stored sources; undefined when no value contains it.
+ */
+function quoteInResult(raw: string, quote: string) {
+  for (const value of resultValues(raw)) {
+    const matched = matchQuote(value, quote);
+    if (matched !== undefined) return matched;
+  }
+  return undefined;
+}
 
 /**
  * A report may only cite what the agent actually saw: quotes from sources it read, observations
@@ -596,10 +608,10 @@ async function checkReport(
   const { db, user } = req.execution!;
   const results = (
     await db.query(
-      "SELECT c.id,c.result::text AS result FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE c.run_id=$1 AND r.user_id=$2 AND c.state='success'",
+      "SELECT c.id,c.operation,c.result::text AS result FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE c.run_id=$1 AND r.user_id=$2 AND c.state='success'",
       [childRun, user],
     )
-  ).rows as { id: string; result: string }[];
+  ).rows as { id: string; operation: string; result: string }[];
   const problems: string[] = [];
   // Each cited source is read and normalised once for the whole report.
   const sources: QuoteSources = new Map();
@@ -612,12 +624,31 @@ async function checkReport(
     const n = i + 1;
     const kept: (typeof findings)[number] = { ...f };
     const lost: string[] = [];
+    // Mail, calendar and other tools return no sourceId: such a quote is checked against the
+    // result of the call it cites. A public_browser page is cited by its sourceId, which the
+    // browser withholds when a script could have changed the page.
     if (f.quote && !f.sourceId) {
-      lost.push("quote");
-      problems.push(
-        `finding ${n}: a quote needs the sourceId it came from; add the sourceId your web_read, source_read or public_browser read returned, or drop the quote`,
-      );
-      delete kept.quote;
+      const call = f.observationId
+        ? results.find((r) => r.id === f.observationId)
+        : undefined;
+      const matched =
+        call && call.operation !== "public_browser"
+          ? quoteInResult(call.result, f.quote)
+          : undefined;
+      if (matched) kept.quote = matched;
+      else {
+        lost.push("quote");
+        problems.push(
+          !f.observationId
+            ? `finding ${n}: a quote needs the sourceId of the source it came from or the observationId of the call that returned it; add one, or drop the quote`
+            : !call
+              ? `finding ${n}: the quote cites observationId ${f.observationId}, which is not one of this agent's calls; cite the call that returned the quote, or drop the quote`
+              : call.operation === "public_browser"
+                ? `finding ${n}: a quote from a public_browser page needs the sourceId that read returned; add it, or drop the quote`
+                : `finding ${n}: the quote "${quoteExcerpt(f.quote)}" is not in the result of call ${f.observationId}. Copy whole words from that result in order, mark left-out words with "...", quote a shorter passage, or drop the quote`,
+        );
+        delete kept.quote;
+      }
     }
     if (f.sourceId && f.quote)
       try {
@@ -653,15 +684,27 @@ async function checkReport(
   const raw =
     `${brief.objective}\n${brief.context}\n` +
     results.map((r) => r.result).join("\n");
-  const values = [brief.objective, brief.context];
+  // The agent's own call IDs are its observationIds: it may cite them as refs too.
+  const values = [brief.objective, brief.context, ...results.map((r) => r.id)];
   for (const r of results) resultValues(r.result, values);
   const shown = values.join("\n");
   // An ID-sized ref may appear anywhere in what the agent saw. A short one, such as a 6-digit
   // record number, must appear as a whole token inside a string or number value the agent was
-  // shown (not a JSON key): never inside a longer number or word.
+  // shown (not a JSON key): never inside a longer number or word. A ref written with a label,
+  // such as "approvalId: <id>", counts when an ID-sized token in it (one with a digit, so not
+  // the label) was shown as a whole token.
   const seen = (ref: string) =>
     ref.length >= ID_SIZED_REF
-      ? raw.includes(ref) || shown.includes(ref)
+      ? raw.includes(ref) ||
+        shown.includes(ref) ||
+        ref
+          .split(LABEL_SEPARATOR)
+          .some(
+            (token) =>
+              token.length >= ID_SIZED_REF &&
+              /\d/.test(token) &&
+              values.some((v) => containsToken(v, token)),
+          )
       : ref.length >= MIN_REF_LENGTH &&
         values.some((v) => containsToken(v, ref));
   const refs = report.refs.filter((ref) => seen(ref));
