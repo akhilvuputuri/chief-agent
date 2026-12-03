@@ -227,14 +227,23 @@ export function runtimeContext(
               .map((o) => domainOf(o.shape.operation.value))
               .filter((d): d is ToolDomain => !!d && !domains.has(d)),
           ),
-        ].map((d) => [d, DOMAIN_SUMMARIES[d]]),
+        ].map((d) => [
+          d,
+          // With a home the drafting tools are not offered (journal 225).
+          d === "skills" && availability.shellHome
+            ? "earlier versions and history of the shipped skills in skillCatalogue; your own skills are files in ~/skills (homeSkills)"
+            : DOMAIN_SUMMARIES[d],
+        ]),
       )
     : undefined;
   const define = (o: (typeof options)[number]) => ({
     name: o.shape.operation.value,
     description:
       o.shape.operation.value === "skill_read"
-        ? "Load the approved active skill or default using its catalogue key. Optional offset reads a bounded page; follow nextOffset until null."
+        ? "Load the approved active skill or default using its catalogue key. Optional offset reads a bounded page; follow nextOffset until null." +
+          (availability.shellHome
+            ? " This reads the skills in skillCatalogue; a skill listed in homeSkills is a file you read with file_read."
+            : "")
         : ((
             {
               schedule_create:

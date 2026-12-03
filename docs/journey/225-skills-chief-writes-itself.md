@@ -57,6 +57,15 @@ Chief writes each one the first time the need comes up. That is also the first r
 
 No database, Compose or image change. An ordinary release.
 
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) of head `01818973` approved it with one item to fix and three notes.
+
+- **Fixed: the skills domain was still described as holding drafts.** With a home, the summary of the `skills` tool domain still read "skill version history, drafts, evaluation and activation", though the drafting tools are no longer offered there. With a home the summary now names what the domain holds and points to `~/skills`.
+- **Taken: `skill_read` and Chief's own skills.** With a home, the `skill_read` description now says it reads the catalogue's skills and that a skill in `homeSkills` is a file read with `file_read`.
+- **Left as they are:** a folded description with a blank line inside it is cut at the blank line; quote escapes inside a quoted description are kept as typed; the 4 KiB read can cut a very long frontmatter. None affects a one-line description.
+- **Noted:** a file a skill keeps in an ignored folder, such as a `venv` inside the skill, is not in the history. That follows from the home's `.gitignore`.
+
 ## Verification and outcome
 
 `tests/home-skills.test.ts`, five tests:

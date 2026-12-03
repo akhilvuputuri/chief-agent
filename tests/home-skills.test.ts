@@ -172,8 +172,30 @@ test("with a home, the drafts that wait for /approve are not offered; reading th
     assert.ok(scratch.includes(name), name);
     assert.ok(names({}).includes(name), name);
   }
-  for (const name of ["skill_list", "skill_read", "skill_history"])
+  for (const name of [
+    "skill_list",
+    "skill_read",
+    "skill_history",
+    "skill_version_read",
+  ])
     assert.ok(withHome.includes(name), name);
+  // What the model is told matches what is offered: the skills domain no longer promises
+  // drafts with a home, and skill_read points to file_read for Chief's own skills.
+  const loadable = (availability: Record<string, boolean>) =>
+    JSON.parse(runtimeContext(availability, null, undefined, new Set()).context)
+      .toolDomains.loadable.skills as string;
+  assert.doesNotMatch(
+    loadable({ shell: true, shellHome: true }),
+    /draft|activat/,
+  );
+  assert.match(loadable({ shell: true, shellHome: true }), /~\/skills/);
+  assert.match(loadable({ shell: true }), /drafts, evaluation and activation/);
+  const read = (availability: Record<string, boolean>) =>
+    runtimeContext(availability, null).tools.find(
+      (t) => t.name === "skill_read",
+    )!.description;
+  assert.match(read({ shell: true, shellHome: true }), /homeSkills.*file_read/);
+  assert.doesNotMatch(read({ shell: true }), /homeSkills/);
   // The list is part of the prefix that repeats from call to call, not of the per-call state.
   const { stable, current } = splitRuntimeContext(
     JSON.stringify({
