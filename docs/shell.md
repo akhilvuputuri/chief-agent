@@ -168,7 +168,7 @@ Tests: `tests/home-skills.test.ts`.
 - **Record.** Each call that passes validation is a row in `runtime_calls` under the run, with a `call_id` starting `chief-` and `from: "chief tool"` in its arguments. A write to another service that fails without a classified reason is left "uncertain", as for the model.
 - **Allocation.** A command's calls take nothing from the run's tool allocation.
 - **New input.** A message from the owner during a turn does not stop a running command's calls; cancelling the turn does.
-- **Approval cards** are sent after a reply or a routine's delivery. A scheduled command that asks for an approval should print what it asked for, which starts a turn; a quiet one leaves the card for the owner's next exchange.
+- **Approval cards** are sent after a reply or a routine's delivery. A scheduled command that asks for an approval should print what it asked for: its output wakes Chief or is sent to the owner, and the card goes out with that. A quiet one leaves the card for the owner's next exchange.
 - **In a routine's command** there is no model turn. Its calls are recorded under a run that takes the occurrence's id, created at the first call with stop reason `command`.
 - **What can be called.** Every tool enabled in the deployment, the ones Chief reaches through an agent included.
 

@@ -38,7 +38,12 @@ const remove = (path: string) =>
 const socketPath = () =>
   join(tmpdir(), `cb-${randomBytes(5).toString("hex")}.sock`);
 
-/** One HTTP request over the bridge's socket. */
+/**
+ * One HTTP request over the bridge's socket. It is over when the answer has been read and
+ * this side's own write has been acknowledged. On Linux a large request's answer can be read
+ * a moment before that acknowledgement; a test that closed the bridge in between had its
+ * pending write failed with EPIPE (journal 226).
+ */
 const ask = (
   socket: string,
   method: string,
@@ -59,10 +64,12 @@ const ask = (
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString();
-          done({
+          const answer = {
             status: res.statusCode ?? 0,
             body: text ? JSON.parse(text) : null,
-          });
+          };
+          if (req.writableFinished) done(answer);
+          else req.once("finish", () => done(answer));
         });
       },
     );

@@ -41,7 +41,7 @@ The plan's answer is a small command inside the container through which a script
 
 **New input while a command runs.** When the owner sends a message during a turn, the model's remaining calls are skipped so it can steer. A command that is already running cannot steer, so its calls go on until it ends. A cancelled turn stops the command and refuses its calls.
 
-**Approval cards.** An approval is requested and waits as before. Its Telegram card is sent after a turn's reply or a routine's delivery. A scheduled command that asks for one and prints nothing sends no reply, so the card would wait for the owner's next exchange and could expire first. The `shell` description tells Chief to make such a command print what it asked for, which starts a turn.
+**Approval cards.** An approval is requested and waits as before. Its Telegram card is sent after a turn's reply or a routine's delivery. A scheduled command that asks for one and prints nothing sends no reply, so the card would wait for the owner's next exchange and could expire first. The `shell` description tells Chief to make such a command print what it asked for: its output wakes Chief or is sent to the owner, and the card goes out with that.
 
 **A command with no model turn.** A routine's command has no run. Tool calls it makes are recorded under a run that takes the occurrence's id, created at its first call with stop reason `command`. A command that calls no tool leaves no run.
 
@@ -75,7 +75,7 @@ No database or Compose change. The image gains one file; an ordinary release.
 
 ## Verification and outcome
 
-`tests/tool-bridge.test.ts`, seven tests:
+`tests/tool-bridge.test.ts`, twelve tests after the review (the first of the groups below is four tests, and the cancelled-turn case is its own):
 
 - The bridge runs a tool for the owner and run its token names. No token, a changed token, a token naming another run and a token another gateway signed are refused before any tool runs. A request over the size limit is answered with the reason.
 - The command prints a result, takes arguments from standard input, reports a failure with its reason and exit code, and lists the tools.
@@ -89,19 +89,22 @@ No database or Compose change. The image gains one file; an ordinary release.
 
 **Not measured:** the command inside the production container, a real tool (Gmail, the calendar) called from a script, and an approval card requested by a scheduled command.
 
-The full local check passed on `a5769ab9`. Hosted checks failed there in one test of this change, described in the review below.
+The full local check passed on `a5769ab9`. Hosted checks failed there, and on the two heads after it, in one test of this change; the review below says what that was.
 
 ### Review — 2026-12-03
 
-An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: one defect and three wrong or loose statements. Hosted checks found a second defect on the same head.
+An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: one defect and three wrong or loose statements, and it noted a second defect, the cut-off below. Hosted checks failed on the same head.
 
 - **Fixed: a write that never ran was marked as having an unknown outcome.** When the owner sent a message while a turn's command was running, the turn was told to yield, and every tool call the command then made was refused as "interrupted". The bridge treated that refusal as a failed call, so a write to another service was recorded as "uncertain" and held back every later call of that operation until someone inspected it. The reviewer reproduced it. Two changes: a command's calls are no longer refused for new input, since a script cannot steer; and a call refused because the turn was cancelled is recorded as not run, never as unknown.
-- **Fixed: an oversized request was cut off.** The bridge answered a request over its size limit and closed the connection while the command was still sending, so the command saw a broken pipe instead of the reason. Hosted checks caught the broken pipe; the test had accepted any connection error as the refusal. The bridge now reads and drops the rest, then answers, and the test checks the answer.
+- **Fixed: an oversized request was cut off.** The bridge answered a request over its size limit and closed the connection while the command was still sending, so the command saw a broken pipe instead of the reason. The test had accepted any connection error as the refusal. The bridge now reads and drops the rest, then answers, and the tests check the answer from both a raw request and the command.
+- **The hosted failure was the test's own client.** Hosted checks reported an uncaught `write EPIPE` in the oversized-request test on Linux, never on a Mac. It was first taken for the cut-off above, and it stayed after that fix. The test was split so the run named the request, and a temporary probe printed both sides of the connection. On Linux the test's client read the refusal about 2 ms before its own write was acknowledged (`writableFinished` false at the end of the response), although the bridge had read every byte. The test then closed the bridge in that gap, and the pending write was failed. With a wait before closing, nothing failed. The test's helper now ends a request only when the answer is read and its write is acknowledged. The `chief` command sends everything before it reads, so it has no such gap, and its own oversized-request test passed on Linux throughout.
 - **Fixed: a wrong statement about Gmail.** The journal and the shell note said Gmail spends at most 40 API requests per run. That limit was removed earlier (`docs/email-search.md`). The statement is removed.
 - **Fixed: approval cards.** The text said only that an approval "still waits". The card is sent after a reply or a delivery, so a quiet scheduled command would leave it unseen. The journal and the `shell` description now say so.
 - **Fixed: "every call is recorded".** A call refused before validation leaves no row; the wording now says so.
 - **Taken from the notes:** the list of callable tools follows availability as it changes; the command sends text unescaped; exit code 2 is documented as covering an unreachable gateway; the test for a socket file left by an earlier process now makes one; the CI step prints the command's output when it fails.
 - **Left:** a routine command's tool calls are not in the live trace export (see Follow-up).
+
+The review of the corrected head `4e8578ef` approved it, with two wording notes, both taken: what printing does in a scheduled command (it wakes Chief or is sent, by the routine's setting), and the count of tests.
 
 ## Follow-up and next iteration
 
