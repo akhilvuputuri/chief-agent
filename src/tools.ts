@@ -48,6 +48,8 @@ import {
 } from "./file-space.js";
 import type { BrowserTool } from "./browser-tool.js";
 import type { ShellTool } from "./shell-tool.js";
+import { editText, readText, writeText } from "./home-files.js";
+import { historySubject } from "./home-history.js";
 import type { MediaOutbox } from "./media-outbox.js";
 import { storedZip } from "./gathering/zip.js";
 import { ToolValidationError } from "./tool-errors.js";
@@ -666,6 +668,22 @@ export class JobTools {
         { command: a.command, cwd: a.cwd, timeoutSeconds: a.timeoutSeconds },
         signal,
       );
+    }
+    if (
+      a.operation === "file_read" ||
+      a.operation === "file_write" ||
+      a.operation === "file_edit"
+    ) {
+      if (!this.shell) throw new Error("Chief's machine is not configured");
+      const home = this.shell.home;
+      if (a.operation === "file_read") return readText(home, a);
+      const written =
+        a.operation === "file_write" ? writeText(home, a) : editText(home, a);
+      // In a home that lasts, the change is committed to its history; commit names it.
+      const commit = await this.shell.history?.snapshot(
+        historySubject(a.operation, written.path),
+      );
+      return commit ? { ...written, commit } : written;
     }
     if (a.operation === "browser" || a.operation === "file_merge") {
       if (!this.browser) throw new Error("The browser is not configured");

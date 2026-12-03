@@ -731,6 +731,33 @@ export const action = z.discriminatedUnion("operation", [
     .strict(),
   browserAction,
   shellAction,
+  // The file tools beside the shell (src/home-files.ts): a text file on Chief's machine by
+  // its path, absolute or relative to the home.
+  z
+    .object({
+      operation: z.literal("file_read"),
+      path: z.string().min(1).max(1000),
+      // The first line to show, counted from 1; the first line when omitted.
+      offset: z.number().int().min(1).optional(),
+      limit: z.number().int().min(1).max(2000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("file_write"),
+      path: z.string().min(1).max(1000),
+      content: z.string().max(200_000),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("file_edit"),
+      path: z.string().min(1).max(1000),
+      oldText: z.string().min(1).max(100_000),
+      newText: z.string().max(100_000),
+      replaceAll: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       operation: z.literal("gmail_thread"),

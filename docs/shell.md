@@ -104,3 +104,34 @@ Not built yet: a backup of the home, history or undo for what is written there, 
 Still not built: file tools beside the shell (read, write, edit), history, and a backup of the home.
 
 > **Update, 3 December 2026 (released):** the files section above is live in `8b2fb408` (PR 554). No file has been sent to or from Chief in production yet.
+
+## Update, 3 December 2026: file tools and history
+
+[Journal 224](journey/224-file-tools-and-history-for-the-home.md). Tested, not yet released. It replaces "file tools beside the shell" and "history" in the not-built lists above.
+
+**Three file tools**, offered wherever the shell is, taking a path that is absolute or relative to the home:
+
+| Tool         | Input                                          | Result                                                                      |
+| ------------ | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `file_read`  | `path`, `offset` (first line, from 1), `limit` | `text`, `startLine`, `endLine`, `totalLines`, `bytes`, `nextOffset` if more |
+| `file_write` | `path`, `content`                              | `path`, `bytes`, `created`, and `commit` with a history                     |
+| `file_edit`  | `path`, `oldText`, `newText`, `replaceAll`     | `path`, `replacements`, `bytes`, and `commit` with a history                |
+
+- **Read.** Up to 2,000 lines and 50,000 characters a call. A file over 20 MiB, a directory and a file that is not text are refused with the shell command to use instead. The host's secret values are removed from the returned text.
+- **Edit.** `oldText` must match exactly and occur once, unless `replaceAll` is set. "Not found" and "found several times" are separate refusals. A file that is not UTF-8 is refused, since writing it back would damage it.
+- **Classification.** All three are listed with the read operations, as the shell is, so none can be left uncertain or block a later call. `machineWrites` in `src/execution.ts` names the three operations that change the machine (`shell`, `file_write`, `file_edit`): the host never retries one. They are in `NEVER_GRANTED`.
+
+**History.** With the persistent home, `/home/chief` is a git repository.
+
+- **When.** The host commits after every shell command (scheduled commands included) and every `file_write` and `file_edit`, if anything changed. The subject is the operation and the first line of the command, or the path.
+- **What.** Every file git does not ignore, up to 5 MiB each. The host writes a first `~/.gitignore` that leaves out `~/files`, `~/inbox`, `~/.outputs`, caches and installed packages (`.cache`, `.local`, `.npm`, `node_modules`, `venv`, `.venv`, `__pycache__`). Chief may change it, and an ignore file that already exists is kept as it is. A repository inside the home keeps its own history and is not recorded. A recorded file that grows past 5 MiB keeps its earlier versions and stops being updated.
+- **Why the bound.** Git keeps every version for good, on a disk shared with Postgres. History is for what Chief writes.
+- **Undo.** With the shell, in the home: `git log`, `git diff`, `git checkout <commit> -- <path>`. The shell's description says so.
+- **Failure.** A snapshot that fails is logged as `home.snapshot_failed` and the call's result is unchanged. An index lock that git left behind when it was stopped mid-write (a restart) is removed once it is five minutes old, so it cannot stop every later snapshot.
+- **A side effect.** Tools that honour ignore files, such as ripgrep, skip `~/files` and `~/inbox` when searching from the home. Naming the folder searches it.
+
+**Output reaching the model.** The model-facing projection (`src/observations.ts`) had no entry for the shell, so a result over 12,000 characters as serialised was replaced by its first 10,000 characters, without the end of the output or the name of the saved file. The shell now has its own limit, above what two full streams serialise to, and what the "Output" section above describes is what the model receives.
+
+Still not built: a backup of the home. The nightly backup stays on the same host, so it would add little; a copy off the host is the owner's decision ([backups](backups.md)).
+
+Tests: `tests/home-files.test.ts`.

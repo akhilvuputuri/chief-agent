@@ -146,7 +146,19 @@ export const readOperations = new Set([
   // ordinary result, and the model reads what happened from its output (docs/shell.md).
   // It is never retried by the host (src/custom-agent.ts).
   "shell",
+  // The file tools beside the shell (src/home-files.ts). Writing and editing a file on
+  // Chief's machine are listed here on the shell's ground: the file can be read back, so an
+  // unknown outcome must never lock a later write.
+  "file_read",
+  "file_write",
+  "file_edit",
 ]);
+/**
+ * Operations that change Chief's own machine while listed with the reads. The host never
+ * retries one, since it may have acted before it failed, and a success counts as a change
+ * when the agent loop decides whether a refused call could now work (src/custom-agent.ts).
+ */
+export const machineWrites = new Set(["shell", "file_write", "file_edit"]);
 /**
  * Writes that act outside Chief's own database: another service holds the result, so a
  * failure with no classified reason leaves the outcome unknown. Only these become
