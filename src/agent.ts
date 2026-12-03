@@ -1062,6 +1062,7 @@ export class Assistant {
                 active.revision = input.ordinal;
                 voiceReply = input.metadata.voiceReply === true;
                 adopted.push({ id: input.id, message: input.message });
+                otel.runContent(run, input.message);
                 request.message = input.message;
                 if (input.images?.length)
                   request.images = [...(request.images ?? []), ...input.images];

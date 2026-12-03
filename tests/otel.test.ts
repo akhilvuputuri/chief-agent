@@ -767,6 +767,53 @@ test("with content capture, spans carry messages, tool arguments and results", a
   assert.ok(!sink.bodies.join("").includes("sk-abcdefghij"));
 });
 
+test("follow-ups a running turn adopts are added to its input, in order", async () => {
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  await db.query("INSERT INTO users(id) VALUES('owner')");
+  const sink = collector();
+  const restore = setOpsSink(() => undefined);
+  startTracing({
+    endpoint: "http://collector/v1/traces",
+    intervalMs: 60_000,
+    fetch: sink.post,
+    captureContent: true,
+  });
+  try {
+    const root = new Execution(
+      db,
+      "owner",
+      randomUUID(),
+      new AbortController().signal,
+    );
+    await root.start();
+    runContent(root.run, "find a dinner spot near the office");
+    runContent(root.run, "make it vegetarian, key sk-abcdefghijklmnopqrstu");
+    runContent(root.run, "and for Friday");
+    await root.finish("answer");
+    await stopTracing(1000);
+    const span = sink.spans().find((s) => s.name === "invoke_agent chief")!;
+    const input = JSON.parse(attr(span, "gen_ai.input.messages") as string) as {
+      role: string;
+      parts: { content: string }[];
+    }[];
+    assert.deepEqual(
+      input.map((m) => m.role),
+      ["user", "user", "user"],
+    );
+    assert.equal(
+      input[0]!.parts[0]!.content,
+      "find a dinner spot near the office",
+    );
+    assert.ok(input[1]!.parts[0]!.content.startsWith("make it vegetarian"));
+    assert.equal(input[2]!.parts[0]!.content, "and for Friday");
+    assert.ok(!sink.bodies.join("").includes("sk-abcdefghij"));
+  } finally {
+    setOpsSink(restore);
+    await pg.close();
+  }
+});
+
 test("without content capture, no message, argument or result leaves", async () => {
   const sink = await contentTurn(false);
   const bytes = sink.bodies.join("");
