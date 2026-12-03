@@ -25,10 +25,14 @@ import { JobTools } from "../src/tools.js";
 import { runtimeContext } from "../src/runtime.js";
 import { ShellTool } from "../src/shell-tool.js";
 import {
+  NOTIFY_MAX,
   ToolBridge,
+  commandNotifier,
   type BridgeHost,
   type BridgeOutcome,
 } from "../src/tool-bridge.js";
+import type { Delivery } from "../src/answer.js";
+import { ensureUser } from "../src/db.js";
 
 const CHIEF = join(import.meta.dirname, "..", "bin", "chief");
 const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "chief-bridge-")));
@@ -80,7 +84,14 @@ const ask = (
 /** A host with two tools: echo returns its arguments, fail fails. */
 function fakeHost() {
   const calls: unknown[] = [];
+  const notices: unknown[] = [];
   const host: BridgeHost = {
+    notify: async (scope, text): Promise<BridgeOutcome> => {
+      notices.push({ scope, text });
+      return text === "fail"
+        ? { error: { code: "DELIVERY_FAILED", message: "Sending failed" } }
+        : { result: { sent: true } };
+    },
     tools: () => [
       {
         name: "echo",
@@ -101,7 +112,7 @@ function fakeHost() {
           };
     },
   };
-  return { host, calls };
+  return { host, calls, notices };
 }
 
 /** A listening bridge over the fake host, closed when `body` ends. */
@@ -265,8 +276,8 @@ test("closing removes the socket, and a file left at its path is replaced", asyn
   }
 });
 
-test("the chief command prints a tool's result, says why one failed, and lists the tools", async () => {
-  const { host, calls } = fakeHost();
+test("the chief command prints a tool's result, says why one failed, lists the tools, and sends a message", async () => {
+  const { host, calls, notices } = fakeHost();
   const bridge = new ToolBridge(socketPath(), host);
   await bridge.listen();
   const env = {
@@ -320,6 +331,24 @@ test("the chief command prints a tool's result, says why one failed, and lists t
     const unknown = await chief(["tools", "nope"]);
     assert.equal(unknown.status, 1);
     assert.match(unknown.stderr, /No tool named nope/);
+
+    // A message to the owner: nothing is printed, so a scheduled command stays quiet.
+    const told = await chief(["notify", "The download finished: 3 files."]);
+    assert.deepEqual([told.status, told.stdout, told.stderr], [0, "", ""]);
+    const piped = await chief(["notify", "-"], "line one\nline two\n");
+    assert.deepEqual([piped.status, piped.stdout], [0, ""]);
+    assert.deepEqual(notices, [
+      {
+        scope: { user: "owner", run: "run-1" },
+        text: "The download finished: 3 files.",
+      },
+      { scope: { user: "owner", run: "run-1" }, text: "line one\nline two\n" },
+    ]);
+    const unsent = await chief(["notify", "fail"]);
+    assert.equal(unsent.status, 1);
+    assert.match(unsent.stderr, /^chief: notify: Sending failed/);
+    assert.equal((await chief(["notify"])).status, 2);
+    assert.equal((await chief(["notify", "a", "b"])).status, 2);
 
     // Mistakes in using the command exit 2 and call nothing.
     const before = calls.length;
@@ -391,10 +420,15 @@ async function bridged(availability: Record<string, boolean> = {}) {
     toolBridge: true,
     ...availability,
   });
+  // What a command sends the owner, in place of Telegram.
+  const sent: { user: string; delivery: Delivery }[] = [];
   const bridge = new ToolBridge(socketPath(), {
     tools: () => assistant.bridgeTools(),
     call: (scope, operation, args) =>
       assistant.bridgeCall(scope, operation, args),
+    notify: commandNotifier(db, async (user, delivery) => {
+      sent.push({ user, delivery });
+    }),
   });
   await bridge.listen();
   shell.bridge = bridge;
@@ -431,6 +465,7 @@ async function bridged(availability: Record<string, boolean> = {}) {
     bridge,
     steps,
     results,
+    sent,
     command,
     say,
     close,
@@ -749,8 +784,153 @@ test("what can be called is every enabled tool, an agent's included, and the mod
       );
       assert.doesNotMatch(described({ shell: true }, name), /chief tool/);
     }
+    assert.match(
+      described({ shell: true, toolBridge: true }, "shell"),
+      /chief notify 'text'/,
+    );
+    assert.doesNotMatch(described({ shell: true }, "shell"), /chief notify/);
   } finally {
     await f.close();
+  }
+});
+
+test("a command tells the owner something with chief notify, in a turn and with none", async () => {
+  const f = await bridged();
+  try {
+    f.steps.push(
+      f.command(
+        `chief notify "The backup finished: 3 files."; echo "exit $?"; chief notify "   "; echo "exit $?"`,
+      ),
+      f.say("Done."),
+    );
+    assert.equal(await f.assistant.respond("owner", "run the backup"), "Done.");
+    const shown = f.results[0].result;
+    // Nothing on standard output from a sent message; the empty one is refused with why.
+    assert.equal(shown.stdout, "exit 0\nexit 1\n");
+    assert.match(shown.stderr, /chief: notify: There is no text to send/);
+    assert.deepEqual(f.sent, [
+      {
+        user: "owner",
+        delivery: {
+          reply: "The backup finished: 3 files.",
+          reason: "answer",
+          destination: { kind: "general" },
+          sourceLabel: "From a command Chief ran:",
+        },
+      },
+    ]);
+    // It is recorded that the command said something, under the turn's run.
+    const run = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT run_id,data FROM events WHERE type='command.notified'",
+        )
+      ).rows,
+      [{ run_id: run, data: { characters: 29, routine: null } }],
+    );
+    // Not a tool call: it is not in the run's calls and takes none of its allocation.
+    assert.deepEqual(
+      (await f.db.query("SELECT operation FROM runtime_calls")).rows,
+      [{ operation: "shell" }],
+    );
+
+    // With no turn (a job left running, a routine's command): the same message goes out.
+    const later = await f.shell.run(
+      { command: `chief notify "Still running after an hour."` },
+      undefined,
+      { user: "owner", run: randomUUID() },
+    );
+    assert.deepEqual([later.exitCode, later.stdout], [0, ""]);
+    assert.equal(f.sent[1]!.delivery.reply, "Still running after an hour.");
+    // That left no run behind: a message is not a tool call.
+    assert.equal(
+      (await f.db.query("SELECT 1 FROM runtime_runs")).rows.length,
+      1,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("a message a command sends is bounded, and a failure to send is told to the command", async () => {
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  try {
+    await ensureUser(db, "owner");
+    const scope = { user: "owner", run: randomUUID() };
+    const sent: Delivery[] = [];
+    const notify = commandNotifier(db, async (_user, delivery) => {
+      sent.push(delivery);
+    });
+    for (const nothing of ["", "  \n", undefined, 7, { text: "x" }]) {
+      const refused = await notify(scope, nothing);
+      assert.ok("error" in refused);
+      assert.equal(refused.error.code, "INVALID_INPUT");
+    }
+    const long = await notify(scope, "a".repeat(NOTIFY_MAX + 1));
+    assert.ok("error" in long);
+    assert.match(long.error.message, /the most one message can carry is 50000/);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(await notify(scope, "a".repeat(NOTIFY_MAX)), {
+      result: { sent: true },
+    });
+    assert.equal(sent[0]!.reply.length, NOTIFY_MAX);
+    // Surrounding blank space is not sent, and is not counted: a piped file of exactly the
+    // bound ends with a line break.
+    await notify(scope, "\n  Gate changed to B4.  \n");
+    assert.equal(sent[1]!.reply, "Gate changed to B4.");
+    assert.deepEqual(await notify(scope, "a".repeat(NOTIFY_MAX) + "\n"), {
+      result: { sent: true },
+    });
+
+    // Telegram did not take it: the command is told, and nothing is recorded as said.
+    const before = (
+      await db.query(
+        "SELECT count(*)::int AS n FROM events WHERE type='command.notified'",
+      )
+    ).rows[0].n;
+    const failing = commandNotifier(db, async () => {
+      throw new Error("ETELEGRAM: 502");
+    });
+    const failed = await failing(scope, "Gate changed to B4.");
+    assert.ok("error" in failed);
+    assert.equal(failed.error.code, "DELIVERY_FAILED");
+    // The provider's text is not passed on.
+    assert.doesNotMatch(failed.error.message, /ETELEGRAM/);
+    assert.equal(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM events WHERE type='command.notified'",
+        )
+      ).rows[0].n,
+      before,
+    );
+  } finally {
+    await pg.close();
+  }
+});
+
+test("a bridge whose host cannot send has no notify", async () => {
+  const { host } = fakeHost();
+  delete host.notify;
+  const bridge = new ToolBridge(socketPath(), host);
+  await bridge.listen();
+  try {
+    const token = bridge.grant({
+      user: "owner",
+      run: "run-1",
+    }).CHIEF_TOOLS_TOKEN;
+    const answer = await ask(
+      bridge.socket,
+      "POST",
+      "/notify",
+      token,
+      JSON.stringify({ text: "hello" }),
+    );
+    assert.equal(answer.status, 404);
+  } finally {
+    await bridge.close();
   }
 });
 

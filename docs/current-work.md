@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 5 (a command tells the owner something) — tested, not yet released, 3 December 2026
+
+Branch `feat/chief-notify`. `chief notify 'text'` in a command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it ([journal 227](journey/227-a-command-tells-the-owner.md)). No database, Compose or image-layout change.
+
+Next: independent review and release; then a real use (a background job that reports when it is done). The rest of Phase 5, retiring tools, waits for the owner's decisions D7 and D8.
+
 # Chief upgrade plan, Phase 5 (a command calls Chief's tools) — tested, not yet released, 3 December 2026
 
 Branch `feat/tool-bridge`. `chief tool NAME 'JSON'` in a command asks the gateway to run one of Chief's tools, over a Unix socket in the gateway's own container, with the checks a model's call gets ([journal 226](journey/226-a-command-calls-chiefs-tools.md)). It works in a routine's command. No database or Compose change; the image gains `bin/chief`.

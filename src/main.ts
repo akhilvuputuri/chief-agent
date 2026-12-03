@@ -19,7 +19,7 @@ import { recordFeedSent } from "./telegram-feeds.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { ToolBridge } from "./tool-bridge.js";
+import { ToolBridge, commandNotifier } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
@@ -862,6 +862,10 @@ const toolBridge = shellTool
         tools: () => assistant.bridgeTools(),
         call: (scope, operation, args) =>
           assistant.bridgeCall(scope, operation, args),
+        // `chief notify`: the message goes out as other unprompted messages do.
+        notify: commandNotifier(db, (user, delivery) =>
+          sendWorkMessage(user, delivery),
+        ),
       });
       try {
         await bridge.listen();

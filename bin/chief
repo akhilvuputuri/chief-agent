@@ -8,6 +8,8 @@
                            command was used wrongly or the gateway could not be reached.
   chief tools              list the tools that can be called
   chief tools NAME         show one tool's description and arguments
+  chief notify TEXT        send the owner a message ("-" reads it from standard input).
+                           Prints nothing; exits 1 with the reason if it was not sent.
 
 The gateway runs the tool, with the same checks as when Chief calls it. This command only
 carries the request: it reads the socket and the token the shell put in the environment
@@ -93,6 +95,12 @@ def main(argv):
             refused(name, answer)
         print(json.dumps(answer.get("result"), ensure_ascii=False))
         return
+    if len(argv) == 2 and argv[0] == "notify":
+        text = sys.stdin.read() if argv[1] == "-" else argv[1]
+        status, answer = request("POST", "/notify", {"text": text})
+        if status != 200:
+            refused("notify", answer)
+        return
     if argv and argv[0] == "tools" and len(argv) <= 2:
         if len(argv) == 2:
             status, answer = request("GET", "/tools/" + quote(argv[1], safe=""))
@@ -110,7 +118,8 @@ def main(argv):
         return
     fail(
         "usage: chief tool NAME [JSON | -]    run a tool with JSON arguments\n"
-        "       chief tools [NAME]            list the tools, or show one's arguments"
+        "       chief tools [NAME]            list the tools, or show one's arguments\n"
+        "       chief notify TEXT | -         send the owner a message"
     )
 
 
