@@ -24,6 +24,7 @@ import {
 import {
   Stop,
   externalWrites,
+  machineWrites,
   readOperations,
   type StopReason,
 } from "./execution.js";
@@ -773,8 +774,9 @@ export class CustomAgent implements Agent {
                     // Its error text is page-controlled, and the call may be a click.
                     op === "public_browser" ||
                     op === "browser" ||
-                    // A command may have acted before it failed; the host never repeats one.
-                    op === "shell" ||
+                    // A command or a file write may have acted before it failed; the host
+                    // never repeats one.
+                    machineWrites.has(op) ||
                     op.startsWith("job_alignment_") ||
                     attempt >= 2 ||
                     !(
@@ -809,7 +811,7 @@ export class CustomAgent implements Agent {
               op === "agent_run" ||
               op === "public_browser" ||
               op === "browser" ||
-              op === "shell"
+              machineWrites.has(op)
             )
               refusals.clear();
             if (candidate) {

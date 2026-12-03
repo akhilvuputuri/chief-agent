@@ -158,6 +158,9 @@ export const NEVER_GRANTED = new Set([
   "file_merge",
   "browser",
   "shell",
+  "file_read",
+  "file_write",
+  "file_edit",
 ]);
 const OPERATIONS = new Set(
   action.options.map((o) => o.shape.operation.value as string),

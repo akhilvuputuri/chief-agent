@@ -23,6 +23,8 @@
 
 > **Update, 3 December 2026 (backup, released):** live in `988ad100` (PR 555). To do: after 4 December 03:17 UTC, read `journalctl -u hermes-backup.service` on the host and record the memory peak and duration in [journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md).
 
+> **Update, 3 December 2026 (file tools and history):** the next part of Phase 3 is built on branch `feat/home-file-tools` ([journal 224](docs/journey/224-file-tools-and-history-for-the-home.md)): `file_read`, `file_write` and `file_edit` beside the shell, and the home as a git repository the host commits to after every command and file write. Tested, not yet released; an ordinary release.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

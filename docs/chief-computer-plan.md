@@ -182,6 +182,8 @@ Owner decisions: D5.
 
 > **Update, 3 December 2026 (released):** the bridges are live in `8b2fb408` (PR 554). No file has been sent in production yet.
 
+> **Update, 3 December 2026 ([journal 224](journey/224-file-tools-and-history-for-the-home.md)):** the file tools (`file_read`, `file_write`, `file_edit`) and the history are built and tested, not yet released, as an ordinary release. The home is a git repository that the host commits to after every shell command and file write, for files up to 5 MiB outside what `~/.gitignore` lists. The backup item is not built: the nightly backup is kept on the same host, so adding the home to it would protect only against losing the Docker volume; a copy off the host is the owner's decision. The capacity item (usage in the heartbeat log) is not built either.
+
 ### Phase 4: skills that carry scripts
 
 Goal: Chief learns a method once and reuses it, including the code.
@@ -260,6 +262,8 @@ The owner's rule is to treat existing limits as suspects and keep only what a re
 | One background turn at a time                   | 1                                       | None                                        | Raise (2.5)                                                   |
 | Repeated-failure refusals                       | 3 same failures, 2 identical calls      | Recorded incident, 20 October               | Keep; the model sees the refusal                              |
 | IBKR draft cap, approval cards, Gmail read-only | —                                       | Safety boundaries                           | Keep                                                          |
+
+> **Update, 3 December 2026 ([journal 224](journey/224-file-tools-and-history-for-the-home.md)):** the "Tool result projection" row above also applied to the shell, where it removed the end of a long output and the name of the file holding the rest. The shell and `file_read` now have their own limits, each above what the tool itself returns. The default for other tools is unchanged.
 
 ## 6. Security posture, stated once
 

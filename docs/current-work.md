@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 3 (file tools and history) — tested, not yet released, 3 December 2026
+
+Branch `feat/home-file-tools`. Three tools beside the shell read, write and edit a text file by path. The home is a git repository the host commits to after every shell command and file write, so Chief can undo a change with `git checkout <commit> -- <path>`. A long shell output now reaches the model with its end and the name of the file holding the rest ([journal 224](journey/224-file-tools-and-history-for-the-home.md)). No database, Compose or image change.
+
+Next: independent review and release; then a real request that writes and changes a script. Not built: a backup of the home (a copy off the host is the owner's decision). After this, Phase 4 (skills as folders in the home).
+
 # The nightly backup stalled the host every morning — fix tested, not yet released, 3 December 2026
 
 Branch `fix/backup-streams`. The backup's encryption read the whole 1 GB dump into memory on the 2 GB host, so every application container failed its health checks for 12 to 16 minutes around 11:20 Singapore time, every day. The script now encrypts as a stream ([journal 223](journey/223-the-backup-held-the-dump-in-memory.md)). An ordinary release installs it.

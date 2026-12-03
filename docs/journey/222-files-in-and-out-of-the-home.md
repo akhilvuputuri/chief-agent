@@ -96,3 +96,5 @@ Noted by the second review and not changed in this release: a tool's file keeps 
 
 - A real test: send Chief a spreadsheet and ask for a figure from it, and ask for a file back.
 - File tools beside the shell (read, write, edit), history for the home, and its backup (rest of Phase 3).
+
+> **Update, 3 December 2026:** the file tools and the history are built in [journal 224](224-file-tools-and-history-for-the-home.md). A backup of the home is not; that journal says why.

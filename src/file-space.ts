@@ -6,7 +6,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, extname, join } from "node:path";
+import { homePath } from "./home-files.js";
 import { ToolValidationError } from "./tool-errors.js";
 
 /** One file a tool made or fetched during a conversation. */
@@ -163,9 +164,7 @@ export class FileSpace {
 
   /** A file on disk by its path: absolute, or relative to the home (with or without ~/). */
   private read(home: string, id: string): SpaceFile {
-    const path = isAbsolute(id)
-      ? resolve(id)
-      : resolve(home, id.replace(/^~\//, ""));
+    const path = homePath(home, id);
     let size: number;
     let at: number;
     try {
