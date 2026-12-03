@@ -1,7 +1,7 @@
 # 214 — What stops "check every few minutes and tell me when it changes"?
 
 Work date(s): 2026-12-02 to 2026-12-03. Written/revised: 2026-12-03.
-Status: tested; not yet reviewed or released. Phase 2 of [the upgrade plan](../chief-computer-plan.md), the part that needs no database change. Design: [scheduled routines](../scheduled-routines.md), update of 3 December.
+Status: merged 3 December 2026 (Singapore time) as `59e72659` (PR 541); not released by its own merge, see the release note below. Phase 2 of [the upgrade plan](../chief-computer-plan.md), the part that needs no database change. Design: [scheduled routines](../scheduled-routines.md), update of 3 December.
 
 ## User-visible problem and preceding iteration
 
@@ -69,6 +69,18 @@ The corrected head was reviewed again; see the release closure.
   - A frequent check is still a model turn per run.
   - A quiet run leaves no line in `routine_history`: the occurrence shows a finished task with no delivery, and its one-line reply is in the run's stored messages. Both change with the database step.
   - A watch (responsibility) investigates at most six times a day, so a short watch schedule stops being acted on after the sixth; a frequent check belongs in a routine. The watch pipeline's own limits are a later phase.
+
+### Merged, not yet released — 2026-12-03
+
+[PR 541](https://github.com/akhilvuputuri/chief-agent/pull/541) merged as `59e72659`. An independent review (Claude Opus 5.5) approved head `c26d757b` with three should-fix items, requested changes on `407af6ab`, and approved head `21e83417`. All 12 PR checks passed on that head.
+
+The merge was not released:
+
+- On main, `checks` run 46929641682 failed in one job, "publish gateway image", at its registry login (`ghcr.io` answered with an empty reply). Every test job passed. With the workflow failed, the `release` run was skipped, as designed.
+- A re-run of the failed job was requested about fifteen minutes later. GitHub accepted it and never started it: more than six hours later the run still read "queued" with no jobs, and GitHub refused both to cancel it ("completed") and to re-run it ("already running").
+- Measured on the host over SSH at that point: `RELEASE_SHA` is still `baa8f5e2` and the gateway is healthy.
+
+No release guard was bypassed. The commit is released by the next merge to main, whose own `checks` run publishes an image for the new head. That merge is the change that adds this note. The closure, with the host's state, is recorded with the next change.
 
 ## Follow-up and next iteration
 
