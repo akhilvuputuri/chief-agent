@@ -1,3 +1,13 @@
+## Skills Chief writes itself (3 December 2026)
+
+- **Code.** `src/home-skills.ts`: with the persistent home, each of Chief's turns lists the folders in `~/skills` that hold a `SKILL.md` (name, description, file) in the runtime context, with a note on what skills are. Chief writes a skill with the file tools or the shell and reads one with `file_read`. With a home, `skill_draft`, `skill_evaluate` and `skill_activate` are not offered.
+- **Why.** Chief could work out a method with a script but had nowhere to keep it for a later conversation, and a skill was text only and waited for `/approve`. The owner decided on 3 December that skills Chief writes itself need no approval. See [journal 225](journey/225-skills-chief-writes-itself.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `01818973` with one item to fix, then the corrected head `a4c7bf7a`.
+- **Release.** [PR 559](https://github.com/akhilvuputuri/chief-agent/pull/559) merged as `76dc0c62`; `checks` run 47073261708 and `release` run 47074130062 succeeded. An ordinary release: no database, Compose or image change.
+- **On the host.** All seven containers healthy, no gateway warning. The home holds no skill yet.
+- **Not measured.** A skill written, listed or used in production.
+- **Not built.** First skills shipped with the release: Chief writes each from a real request.
+
 ## File tools and history for Chief's home (3 December 2026)
 
 - **Code.** `src/home-files.ts`: `file_read`, `file_write` and `file_edit`, a text file by its path. `src/home-history.ts`: with the persistent home, the host commits what changed in `/home/chief` after every shell command and file write (files up to 5 MiB that `~/.gitignore` does not list). `src/observations.ts`: the shell and `file_read` have their own projection limits.
