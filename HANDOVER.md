@@ -41,6 +41,8 @@
 
 > **Update, 3 December 2026 (a command asks for a turn):** `chief wake 'text'` is built on branch `feat/chief-wake` ([journal 228](docs/journey/228-a-command-asks-for-a-turn.md)): a command queues a background turn of Chief's own, which runs as a routine's run does and may end silently. One such turn per command waits at a time. Tested, not yet released; an ordinary release.
 
+> **Update, 3 December 2026 (a command asks for a turn, released):** live in `a6c420d8` (PR 565). None of the three bridge commands (`chief tool`, `chief notify`, `chief wake`) has been used in production yet. Known limits: a restart pauses queued and running background tasks, and a woken turn that does not end with an answer stays paused.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

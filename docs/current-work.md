@@ -4,6 +4,8 @@ Branch `feat/chief-wake`. `chief wake 'text'` in a command queues a background t
 
 Next: independent review and release; then a real use. Webhooks and the proactive check wait for the owner's decision D9.
 
+> **Update, 3 December 2026:** live in `a6c420d8` (PR 565, reviewed head `907cad49`); the gateway is healthy on it. No command has asked for a turn in production yet.
+
 # Chief upgrade plan, Phase 5 (a command tells the owner something) — tested, not yet released, 3 December 2026
 
 Branch `feat/chief-notify`. `chief notify 'text'` in a command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it ([journal 227](journey/227-a-command-tells-the-owner.md)). No database, Compose or image-layout change.

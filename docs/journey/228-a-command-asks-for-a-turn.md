@@ -1,7 +1,7 @@
 # 228 — How does a script get Chief's attention at the moment something happens?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested, not yet released. The first item of Phase 6 ("Long-running processes") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 in `a6c420d8` (PR 565); no command has asked for a turn in production yet. The first item of Phase 6 ("Long-running processes") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -82,6 +82,15 @@ The full local check passed on `6fcda991`.
 - **`tests/routines.test.ts`.** With the real assistant, worker and delivery: the woken turn is a background one, is told what started it and that it may stay silent, and has the command's text as its task. A silent finish sends nothing and leaves the task done. An answer is sent once, under "From a command Chief ran:", and the task is done.
 
 **Not measured:** a wake from a real background job in production, and what a real model does with the framing.
+
+The review of the corrected head `907cad49` approved it.
+
+### Release closure — 2026-12-03
+
+- **Merged.** [PR 565](https://github.com/akhilvuputuri/chief-agent/pull/565) as `a6c420d8`, from reviewed head `907cad49`, with every check run on that commit successful.
+- **Released.** On main, `checks` run 47104769259 and `release` run 47105535036 succeeded.
+- **On the host (read-only):** `RELEASE` is `a6c420d8`; all seven containers are healthy; the `chief` command in the gateway's container has the `wake` command and the built code has the waker; the gateway logged no `bridge.unavailable` and no warning or error in its first minutes. Memory 1,262 of 1,906 MB used, swap 878 MB, disk 62%.
+- **Not measured:** a wake from a command in production, and what a real model does with the framing.
 
 ## Follow-up and next iteration
 
