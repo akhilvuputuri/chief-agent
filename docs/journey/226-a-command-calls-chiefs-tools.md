@@ -37,12 +37,11 @@ The plan's answer is a small command inside the container through which a script
 
 **The same checks as a model's call.** `Assistant.call` is split: resolving the turn's capability stays there, and everything after it is `callScoped`, which the bridge also uses. A command's call is validated against the same schema, refused when the turn was cancelled, and held back by an earlier write of the same kind with an unknown outcome. It is recorded in `runtime_calls` under the run, marked as coming from `chief tool`, and a write to another service that fails without a classified reason is left "uncertain" as it is for the model.
 
-**What a call costs the turn.** Nothing from the run's tool allocation: no model step asked for the call, and the command's own time already counts against the request's time. Two existing limits are unchanged and apply per run:
+**What a call costs the turn.** Nothing from the run's tool allocation: no model step asked for the call, and the command's own time already counts against the request's time. One existing limit is unchanged: a scheduled command is stopped at 120 seconds. It is something to look at when a real script meets it.
 
-- Gmail spends at most 40 API requests per run. A script that reads many emails in one turn will meet it.
-- A scheduled command is stopped at 120 seconds.
+**New input while a command runs.** When the owner sends a message during a turn, the model's remaining calls are skipped so it can steer. A command that is already running cannot steer, so its calls go on until it ends. A cancelled turn stops the command and refuses its calls.
 
-Neither is changed here. Both are things to look at when a real script meets them.
+**Approval cards.** An approval is requested and waits as before. Its Telegram card is sent after a turn's reply or a routine's delivery. A scheduled command that asks for one and prints nothing sends no reply, so the card would wait for the owner's next exchange and could expire first. The `shell` description tells Chief to make such a command print what it asked for, which starts a turn.
 
 **A command with no model turn.** A routine's command has no run. Tool calls it makes are recorded under a run that takes the occurrence's id, created at its first call with stop reason `command`. A command that calls no tool leaves no run.
 
@@ -61,7 +60,7 @@ Neither is changed here. Both are things to look at when a real script meets the
 - **A scheduled command can act with no model reading along.** Before, a script running on a schedule could touch only the machine and the public network. Now it can also read mail and write Chief's records. A script Chief wrote from text it should not have trusted would run that way every time. A model turn with the shell could already combine private data and the network, so the combination is not new; running it unattended is.
 - **A background process keeps its access until the gateway restarts.**
 
-The home's history records every script Chief writes, and every tool call a command makes is in `runtime_calls` with its arguments.
+The home's history records every script Chief writes. Every tool call a command makes that passes validation is in `runtime_calls` with its arguments; a call refused before that (an unknown tool, arguments that do not fit the tool) is answered to the command and leaves no row.
 
 ## Implementation and review
 
@@ -78,11 +77,11 @@ No database or Compose change. The image gains one file; an ordinary release.
 
 `tests/tool-bridge.test.ts`, seven tests:
 
-- The bridge runs a tool for the owner and run its token names. No token, a changed token, a token naming another run and a token another gateway signed are refused before any tool runs.
+- The bridge runs a tool for the owner and run its token names. No token, a changed token, a token naming another run and a token another gateway signed are refused before any tool runs. A request over the size limit is answered with the reason.
 - The command prints a result, takes arguments from standard input, reports a failure with its reason and exit code, and lists the tools.
 - In a turn, a command sets and reads a memory through `chief tool`. The calls are in the turn's run, they took nothing from its tool allocation, and each refusal reaches the command with its reason.
 - A command run with no turn records its calls under a run of its own; a command that calls nothing leaves none; a command run with no scope has no token.
-- A write to another service that fails without a reason is left uncertain and holds back the next one, as for a model's call.
+- A write to another service that fails without a reason is left uncertain and holds back the next one, as for a model's call. A call made after the owner's new message still runs, and a call refused for a cancelled turn is recorded as not run.
 - What can be called includes an agent's tools and leaves out the ones listed above; the descriptions mention the command only where the bridge listens.
 - The script is executable and needs only `python3`.
 
@@ -90,9 +89,24 @@ No database or Compose change. The image gains one file; an ordinary release.
 
 **Not measured:** the command inside the production container, a real tool (Gmail, the calendar) called from a script, and an approval card requested by a scheduled command.
 
+The full local check passed on `a5769ab9`. Hosted checks failed there in one test of this change, described in the review below.
+
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) of head `a5769ab9` requested changes: one defect and three wrong or loose statements. Hosted checks found a second defect on the same head.
+
+- **Fixed: a write that never ran was marked as having an unknown outcome.** When the owner sent a message while a turn's command was running, the turn was told to yield, and every tool call the command then made was refused as "interrupted". The bridge treated that refusal as a failed call, so a write to another service was recorded as "uncertain" and held back every later call of that operation until someone inspected it. The reviewer reproduced it. Two changes: a command's calls are no longer refused for new input, since a script cannot steer; and a call refused because the turn was cancelled is recorded as not run, never as unknown.
+- **Fixed: an oversized request was cut off.** The bridge answered a request over its size limit and closed the connection while the command was still sending, so the command saw a broken pipe instead of the reason. Hosted checks caught the broken pipe; the test had accepted any connection error as the refusal. The bridge now reads and drops the rest, then answers, and the test checks the answer.
+- **Fixed: a wrong statement about Gmail.** The journal and the shell note said Gmail spends at most 40 API requests per run. That limit was removed earlier (`docs/email-search.md`). The statement is removed.
+- **Fixed: approval cards.** The text said only that an approval "still waits". The card is sent after a reply or a delivery, so a quiet scheduled command would leave it unseen. The journal and the `shell` description now say so.
+- **Fixed: "every call is recorded".** A call refused before validation leaves no row; the wording now says so.
+- **Taken from the notes:** the list of callable tools follows availability as it changes; the command sends text unescaped; exit code 2 is documented as covering an unreachable gateway; the test for a socket file left by an earlier process now makes one; the CI step prints the command's output when it fails.
+- **Left:** a routine command's tool calls are not in the live trace export (see Follow-up).
+
 ## Follow-up and next iteration
 
 - **`chief notify`**, so a script can message the owner without being a routine.
 - **A real script.** Ask Chief to watch for an email with a scheduled command, and read `runtime_calls` for what it called.
-- **The Gmail ceiling of 40 requests per run**, when a real script meets it.
+- **Approval cards from a scheduled command**: send the card when the command ends, so it does not depend on the command printing.
+- **Traces.** A routine command's tool calls are in the database but not in the live trace export, which starts a run's trace only for a model turn.
 - **Retiring wrapper tools** (the rest of Phase 5) waits for the owner's decisions D7 and D8.

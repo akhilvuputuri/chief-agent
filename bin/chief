@@ -2,9 +2,10 @@
 """chief: call Chief's own tools from a command or a script (docs/shell.md).
 
   chief tool NAME [JSON]   run a tool; JSON is its arguments as one object ("-" reads
-                           them from standard input, nothing means {}). The result is
-                           printed as JSON. A tool that fails prints its reason on
-                           standard error and exits 1.
+                           them from standard input; nothing, or an empty input, means
+                           {}). The result is printed as JSON. A tool that fails prints
+                           its reason on standard error and exits 1. Exit 2 means the
+                           command was used wrongly or the gateway could not be reached.
   chief tools              list the tools that can be called
   chief tools NAME         show one tool's description and arguments
 
@@ -50,7 +51,8 @@ def request(method, path, body=None):
     headers = {"authorization": f"Bearer {token}"}
     data = None
     if body is not None:
-        data = json.dumps(body).encode()
+        # Text is sent as it is: escaping every non-ASCII character would multiply its size.
+        data = json.dumps(body, ensure_ascii=False).encode()
         headers["content-type"] = "application/json"
     try:
         connection.request(method, path, body=data, headers=headers)

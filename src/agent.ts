@@ -1627,6 +1627,13 @@ export class Assistant {
     scope: { user: string; run: string },
     input: unknown,
     childRun?: string,
+    /**
+     * True for a call a command makes through the bridge. New input from the owner makes
+     * the model skip its remaining calls and steer; a command that is already running
+     * cannot steer, so its calls go on until the command ends. A cancelled turn still
+     * refuses them.
+     */
+    fromCommand = false,
   ) {
     if (this.controllers.get(scope.run)?.signal.aborted)
       throw new NotDispatchedError("cancelled");
@@ -1749,7 +1756,7 @@ export class Assistant {
     if (this.controllers.get(scope.run)?.signal.aborted)
       throw new NotDispatchedError("cancelled");
     const active = this.foreground.get(scope.user);
-    if (active?.run === scope.run && active.yield)
+    if (!fromCommand && active?.run === scope.run && active.yield)
       throw new NotDispatchedError("interrupted");
     const result = await this.tools.execute(
       scope.user,
@@ -1768,31 +1775,39 @@ export class Assistant {
     }
     return result;
   }
-  private bridged?: BridgeTool[];
+  private bridged?: { key: string; tools: BridgeTool[] };
   /**
    * The tools a command may call through the bridge (src/tool-bridge.ts): every tool
    * enabled in this deployment, the ones Chief reaches through an agent included, except
    * those in NOT_BRIDGED.
    */
   bridgeTools(): BridgeTool[] {
-    this.bridged ??= (
-      runtimeContext(this.availability, null, undefined, undefined, true)
-        .allTools ?? []
-    )
-      .filter((tool) => !notBridged(tool.name))
-      .map(({ name, description, parameters }) => ({
-        name,
-        description,
-        parameters,
-      }));
-    return this.bridged;
+    // Availability changes while the gateway runs (the browser is checked again every few
+    // minutes), so the list is kept only for as long as it is the same.
+    const key = JSON.stringify(this.availability);
+    if (this.bridged?.key !== key)
+      this.bridged = {
+        key,
+        tools: (
+          runtimeContext(this.availability, null, undefined, undefined, true)
+            .allTools ?? []
+        )
+          .filter((tool) => !notBridged(tool.name))
+          .map(({ name, description, parameters }) => ({
+            name,
+            description,
+            parameters,
+          })),
+      };
+    return this.bridged.tools;
   }
   /**
    * A tool call made by a command through the bridge. It is validated, checked and
    * dispatched as a model's call is (callScoped), and recorded as a call of the run the
    * command belongs to. It takes nothing from the run's tool allocation: no model step asked
    * for it, and the command's own time is already counted. A failed call is returned to
-   * the command, never thrown.
+   * the command, never thrown. A call refused before it is validated (an unknown tool,
+   * arguments that do not fit) is answered and leaves no record.
    */
   async bridgeCall(
     scope: BridgeScope,
@@ -1834,14 +1849,29 @@ export class Assistant {
         from: "chief tool",
       });
       dispatched = true;
-      const outcome = (await this.callScoped(scope, input)) as {
+      const outcome = (await this.callScoped(
+        scope,
+        input,
+        undefined,
+        true,
+      )) as {
         result: unknown;
         receiptId?: string;
       };
       await execution.endCall(journal, outcome);
       return outcome;
     } catch (error) {
-      const failure = toolError(error) as { code: string; message: string };
+      // Refused before the dispatcher (the turn was cancelled): nothing ran, so nothing
+      // is unknown. The agent loop handles this error apart from a tool's failure too.
+      if (error instanceof NotDispatchedError) dispatched = false;
+      const failure =
+        error instanceof NotDispatchedError
+          ? {
+              code: "NOT_DISPATCHED",
+              message:
+                "Not run: the turn this command belongs to was cancelled.",
+            }
+          : (toolError(error) as { code: string; message: string });
       // As in the agent loop: only a write to another service can be left unknown.
       const unknown =
         dispatched &&

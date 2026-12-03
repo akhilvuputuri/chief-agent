@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -199,18 +200,30 @@ test("the bridge runs a tool for the owner and run a command's token names, and 
       "POST",
       "/tool",
       token,
-      Buffer.alloc(2 * 1024 * 1024 + 1, "a"),
-    ).catch((error) => ({ status: 413, body: { dropped: String(error) } }));
+      Buffer.alloc(3 * 1024 * 1024, "a"),
+    );
+    // The whole request is taken in and the reason returned; the connection is not cut.
     assert.equal(large.status, 413);
+    assert.match(large.body.error.message, /^The arguments are 3145728 bytes/);
     assert.equal(calls.length, before);
   } finally {
     await bridge.close();
   }
-  // Closing removes the socket; a file left behind by an earlier process is replaced.
+  // Closing removes the socket.
   assert.ok(!existsSync(bridge.socket));
+  // A file left at the path by a process that is gone is replaced.
+  writeFileSync(bridge.socket, "left behind");
   await bridge.listen();
-  await bridge.listen().catch(() => {});
-  await bridge.close();
+  try {
+    const again = bridge.grant({ user: "owner", run: "run-1" });
+    assert.equal(
+      (await ask(bridge.socket, "GET", "/tools", again.CHIEF_TOOLS_TOKEN))
+        .status,
+      200,
+    );
+  } finally {
+    await bridge.close();
+  }
 });
 
 test("the chief command prints a tool's result, says why one failed, and lists the tools", async () => {
@@ -274,6 +287,13 @@ test("the chief command prints a tool's result, says why one failed, and lists t
     const notJson = await chief(["tool", "echo", "{a:1}"]);
     assert.equal(notJson.status, 2);
     assert.match(notJson.stderr, /not JSON/);
+    // Arguments too large for one call: the command is told why, not shown a broken pipe.
+    const huge = await chief(
+      ["tool", "echo", "-"],
+      JSON.stringify({ text: "a".repeat(3 * 1024 * 1024) }),
+    );
+    assert.equal(huge.status, 1);
+    assert.match(huge.stderr, /the most a call can carry is 2097152/);
     assert.equal((await chief([])).status, 2);
     assert.equal((await chief(["tool"])).status, 2);
     const outside = await chief(["tool", "echo"], "", {
@@ -557,6 +577,79 @@ test("a write to another service that fails without a reason is left unknown, an
     const read = await f.assistant.bridgeCall(scope, "memory_list", {});
     assert.ok("error" in read);
     assert.doesNotMatch(read.error.message, /unknown/);
+  } finally {
+    await f.close();
+  }
+});
+
+test("the owner's new message does not stop a running command's calls, and a cancelled turn's call is recorded as not run", async () => {
+  const f = await bridged({ portfolio: true });
+  try {
+    // A turn whose command calls a tool after the owner has sent another message.
+    f.steps.push(
+      f.command(
+        `sleep 0.4; chief tool memory_set '{"key":"gate","value":"b4"}' >/dev/null; echo "exit $?"`,
+      ),
+      f.say("Done."),
+      f.say("Done."),
+    );
+    const turn = f.assistant.respond("owner", "set it from a script");
+    // The model's remaining calls are skipped for new input; the command's are not.
+    await new Promise((done) => setTimeout(done, 150));
+    f.assistant.interruptForInput("owner");
+    await turn;
+    assert.equal(f.results[0].result.stdout, "exit 0\n");
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT operation,state FROM runtime_calls WHERE call_id LIKE 'chief-%'",
+        )
+      ).rows,
+      [{ operation: "memory_set", state: "success" }],
+    );
+
+    // A cancelled turn: the call is refused before the dispatcher. It is a write to another
+    // service, and it must not be left "uncertain", which would hold back the next one.
+    const run = randomUUID();
+    const scope = { user: "owner", run };
+    const cancelled = new AbortController();
+    cancelled.abort();
+    (
+      f.assistant as unknown as { controllers: Map<string, AbortController> }
+    ).controllers.set(run, cancelled);
+    let executed = 0;
+    const execute = f.tools.execute.bind(f.tools);
+    f.tools.execute = async () => {
+      executed++;
+      return { result: {} };
+    };
+    const refused = await f.assistant.bridgeCall(
+      scope,
+      "portfolio_connect",
+      {},
+    );
+    assert.ok("error" in refused);
+    assert.equal(refused.error.code, "NOT_DISPATCHED");
+    assert.match(refused.error.message, /was cancelled/);
+    assert.equal(executed, 0);
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT operation,state FROM runtime_calls WHERE run_id=$1",
+          [run],
+        )
+      ).rows,
+      [{ operation: "portfolio_connect", state: "failed" }],
+    );
+    // Nothing is held back: the same operation runs for the next caller.
+    const next = await f.assistant.bridgeCall(
+      { user: "owner", run: randomUUID() },
+      "portfolio_connect",
+      {},
+    );
+    assert.ok("result" in next);
+    assert.equal(executed, 1);
+    f.tools.execute = execute;
   } finally {
     await f.close();
   }

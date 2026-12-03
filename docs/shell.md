@@ -161,12 +161,14 @@ Tests: `tests/home-skills.test.ts`.
 
 [Journal 226](journey/226-a-command-calls-chiefs-tools.md). Tested, not yet released. The first step of Phase 5 of [the plan](chief-computer-plan.md).
 
-- **The command.** `chief tool NAME 'JSON arguments'` prints the tool's result as one line of JSON. `-` reads the arguments from standard input, and no arguments means `{}`. A tool that fails prints its reason on standard error and exits 1; a mistake in using the command exits 2. `chief tools` lists the tools, one per line with the first sentence of its description, and `chief tools NAME` shows one's description and arguments.
+- **The command.** `chief tool NAME 'JSON arguments'` prints the tool's result as one line of JSON. `-` reads the arguments from standard input, and no arguments means `{}`. A tool that fails prints its reason on standard error and exits 1; exit 2 means the command was used wrongly or the gateway could not be reached. `chief tools` lists the tools, one per line with the first sentence of its description, and `chief tools NAME` shows one's description and arguments.
 - **The path.** The gateway listens on a Unix socket, `chief-tools.sock` in its own `/tmp`, readable and writable by its own user only. A command the shell starts gets `CHIEF_TOOLS_SOCKET` and `CHIEF_TOOLS_TOKEN` in its environment. Nothing outside the gateway's container can reach the socket, and a command still holds no credential.
 - **The token** names the owner and the run, signed with a key made when the gateway starts. It ends with the process. A job left in the background keeps its access until then.
 - **Checks.** The host validates the arguments against the tool's schema and applies what a model's call gets (`callScoped` in `src/agent.ts`): the state of the run's task, a cancelled turn, and an earlier write of the same kind with an unknown outcome. What needs the owner's approval still waits for it.
-- **Record.** Each call is a row in `runtime_calls` under the run, with a `call_id` starting `chief-` and `from: "chief tool"` in its arguments. A write to another service that fails without a classified reason is left "uncertain", as for the model.
-- **Allocation.** A command's calls take nothing from the run's tool allocation. Gmail's 40 API requests per run still apply.
+- **Record.** Each call that passes validation is a row in `runtime_calls` under the run, with a `call_id` starting `chief-` and `from: "chief tool"` in its arguments. A write to another service that fails without a classified reason is left "uncertain", as for the model.
+- **Allocation.** A command's calls take nothing from the run's tool allocation.
+- **New input.** A message from the owner during a turn does not stop a running command's calls; cancelling the turn does.
+- **Approval cards** are sent after a reply or a routine's delivery. A scheduled command that asks for an approval should print what it asked for, which starts a turn; a quiet one leaves the card for the owner's next exchange.
 - **In a routine's command** there is no model turn. Its calls are recorded under a run that takes the occurrence's id, created at the first call with stop reason `command`.
 - **What can be called.** Every tool enabled in the deployment, the ones Chief reaches through an agent included.
 

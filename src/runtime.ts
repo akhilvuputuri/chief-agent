@@ -87,7 +87,7 @@ function guidanceFor(offered: { shape: { operation: { value: string } } }[]) {
 }
 /** How a command calls Chief's own tools (src/tool-bridge.ts); said only where the bridge listens. */
 const CHIEF_TOOL =
-  "A command or script can call your own tools: `chief tool NAME 'JSON arguments'` prints the tool's result as JSON, or exits 1 with the reason on stderr; `chief tools` lists them and `chief tools NAME` shows one's arguments. This includes tools you otherwise reach through an agent, such as Gmail, the calendar and stock quotes, so a script can read mail or check a price with no model step, in a scheduled command too. The host runs the tool with the same checks as when you call it, so what needs the owner's approval still waits for it. These calls take nothing from this request's tool allocation. ";
+  "A command or script can call your own tools: `chief tool NAME 'JSON arguments'` prints the tool's result as JSON, or exits 1 with the reason on stderr; `chief tools` lists them and `chief tools NAME` shows one's arguments. This includes tools you otherwise reach through an agent, such as Gmail, the calendar and stock quotes, so a script can read mail or check a price with no model step, in a scheduled command too. The host runs the tool with the same checks as when you call it, so what needs the owner's approval still waits for it. Its approval card is sent with the next reply to the owner, so a scheduled command that asks for one should print what it asked for, which wakes you. These calls take nothing from this request's tool allocation. ";
 /**
  * The shell tool's description. `home` is true when the shell's home is the persistent volume
  * (journal 215) and false when it is the scratch directory in memory; the model is told which.

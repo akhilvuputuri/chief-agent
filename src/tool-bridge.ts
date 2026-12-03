@@ -128,18 +128,16 @@ export class ToolBridge {
     let size = 0;
     for await (const chunk of request) {
       size += (chunk as Buffer).length;
-      if (size > BODY_MAX) {
-        // Answer, then stop reading: the rest of the body is not wanted.
-        refuse(
-          413,
-          "INVALID_INPUT",
-          `The arguments are larger than ${BODY_MAX} bytes`,
-        );
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk as Buffer);
+      // Past the limit the rest is read and dropped, not kept: closing the connection
+      // while the command is still sending would show it a broken pipe, not the reason.
+      if (size <= BODY_MAX) chunks.push(chunk as Buffer);
     }
+    if (size > BODY_MAX)
+      return refuse(
+        413,
+        "INVALID_INPUT",
+        `The arguments are ${size} bytes; the most a call can carry is ${BODY_MAX}. Pass a large input as a file's path instead.`,
+      );
     let body: { operation?: unknown; arguments?: unknown };
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
