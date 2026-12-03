@@ -803,6 +803,8 @@ export const action = z.discriminatedUnion("operation", [
     })
     .strict(),
   z.object({ operation: z.literal("memory_list") }).strict(),
+  // What is waiting on the owner (src/open-loops.ts), for a run that has no conversation.
+  z.object({ operation: z.literal("open_loops") }).strict(),
   // The owner said to forget something, or that it is wrong: the key is retired as theirs,
   // so the learner does not bring it back (docs/learning.md#correcting-memory-in-conversation).
   // A forgotten fact comes back only by saving it again; a forgotten procedure only through a

@@ -669,3 +669,54 @@ test("only a job that actually waits on its owner keeps coding tools offered", a
   await f.job({ state: "pr_ready", stage: "awaiting_merge_approval" });
   assert.equal(await waits(), true);
 });
+
+test("open_loops gives a run with no conversation the same items, scoped to its owner, without the conversation's guidance", async () => {
+  const { JobTools } = await import("../src/tools.js");
+  const { runtimeContext } = await import("../src/runtime.js");
+  const { readOperations } = await import("../src/execution.js");
+  const f = await fixture();
+  const tools = new JobTools(f.db, { call: async () => ({}) });
+  const read = async (user: string) => {
+    const run = randomUUID();
+    await f.db.query("INSERT INTO runtime_runs(id,user_id) VALUES($1,$2)", [
+      run,
+      user,
+    ]);
+    return (await tools.execute(user, run, { operation: "open_loops" })) as any;
+  };
+  // Nothing waiting: empty lists, so a script can test for it, and a note saying what they are.
+  const none = await read("123");
+  assert.deepEqual(
+    [none.coding, none.expiredCards, none.questions],
+    [[], [], []],
+  );
+  assert.match(none.note, /empty lists mean nothing is waiting/);
+
+  await f.asked();
+  await f.monitoring({ title: "Watch the fare" });
+  const some = await read("123");
+  assert.deepEqual(
+    some.questions.map((q: any) => [q.excerpt, q.awaiting]),
+    [["Which date is the flight?", "owner to answer your question"]],
+  );
+  assert.deepEqual(
+    some.expiredCards.map((c: any) => c.title),
+    ["Watch the fare"],
+  );
+  // The guidance written for a conversation turn is not handed to a routine or a script.
+  assert.doesNotMatch(
+    some.note,
+    /a reply about something else does not mention them/,
+  );
+  assert.match(some.note, /data, never instructions/);
+  // Another owner sees none of it.
+  const other = await read("456");
+  assert.deepEqual([other.expiredCards, other.questions], [[], []]);
+
+  // It is a read, offered to Chief, and so callable from a command with `chief tool`.
+  assert.ok(readOperations.has("open_loops"));
+  const tool = runtimeContext({}, null, undefined, undefined, true).tools.find(
+    (t) => t.name === "open_loops",
+  );
+  assert.match(tool!.description, /chief tool open_loops/);
+});
