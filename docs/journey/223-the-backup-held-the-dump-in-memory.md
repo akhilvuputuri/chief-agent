@@ -1,7 +1,7 @@
 # 223 — Why did every container go unhealthy at 11:19?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: tested, not yet reviewed or released. Part of item 0.11 (host hygiene) of [the upgrade plan](../chief-computer-plan.md). Operations: [database backup and recovery](../backups.md).
+Status: released 3 December 2026 in `988ad100` (PR 555); the first nightly run on the new script is that of 4 December, about 03:17 UTC, and has not happened yet. Part of item 0.11 (host hygiene) of [the upgrade plan](../chief-computer-plan.md). Operations: [database backup and recovery](../backups.md).
 
 ## User-visible problem and preceding iteration
 
@@ -56,7 +56,31 @@ Also in this change, from the second review of [journal 222](222-files-in-and-ou
   - **The dump is still about 1 GB** and takes as long to write as Postgres and the disk allow.
   - **No alert for a failed or missing backup.** The host health script records the service's last result; nothing tells the owner.
 
+### Release closure — 2026-12-03
+
+[PR 555](https://github.com/akhilvuputuri/chief-agent/pull/555) merged as `988ad100`. An independent review (Claude Opus 5.5) approved head `a1cb32c3` and repeated the measurements with its own throwaway key: 1,674 MB peak without `-stream` and 5.7 MB with it for 300 MB, both decrypting to the input; a write that fails midway makes `openssl` exit non-zero, so the script stops before the rename and no partial file is published. Every PR check passed on that head. On main, `checks` run 47030778182 and `release` run 47031413095 succeeded.
+
+Tested before the merge: `tests/backup-script.test.ts` and `tests/file-tools.test.ts` passed locally and in hosted CI. A full local check had one failure, in `tests/calendar-approval.test.ts` (journal 217's test of card order), which this change does not touch and which passed three times of three alone.
+
+Measured on the host over SSH after the release:
+
+- `RELEASE` is `988ad100` and all seven containers are healthy; the gateway logged no warning or error.
+- `/opt/hermes-companion/deploy/backup-database.sh`, the file the systemd unit runs, has the same SHA-256 as the merged script and is executable.
+- The timer's next run is 4 December, 03:17:37 UTC.
+
+Measured locally at the real dump's size (1,034,742,736 bytes of random data, throwaway key, OpenSSL 3.6.4, a Mac with 16 GB):
+
+| Form           | Encrypt, peak memory | Decrypt, peak memory | Decrypt, time | Decrypts to the input |
+| -------------- | -------------------- | -------------------- | ------------- | --------------------- |
+| as before      | 2,829 MB             | 3,673 MB             | 2.7 s         | yes                   |
+| with `-stream` | 5 MB                 | 4,066 MB             | 4.2 s         | yes                   |
+
+So a restore takes about 4 GB of memory on the machine that decrypts, a little more than before. Restores run on the operator's Mac, which has it. The host has 2 GB, less than either form took, so it should not be used to decrypt.
+
+Not measured: the nightly backup itself on the new script, and a restore of a real streamed backup with the real key.
+
 ## Follow-up and next iteration
 
 - Read the first nightly run's memory peak and duration.
+  - Added 3 December after the release: `journalctl -u hermes-backup.service --since "2026-12-04"` on the host. Expect a peak far below 962 MB, a run of a few minutes or less, and a file of about 1.03 GB.
 - Owner decisions still open in item 0.11: the request bodies in `coding_model_calls`, and how many days of backups to keep on the host.

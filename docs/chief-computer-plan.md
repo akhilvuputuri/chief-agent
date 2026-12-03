@@ -118,6 +118,8 @@ Owner decisions: D1, D2, D3 (section 7).
 
 > **Update, 3 December 2026 (item 0.11, backup; [journal 223](journey/223-the-backup-held-the-dump-in-memory.md)):** measured, and the cause fixed in the script: the backup's encryption held the whole dump in memory (962 MB peak, all swap used, every application container unhealthy for 16 minutes on 3 December, and the same every day of the week before). `deploy/backup-database.sh` now encrypts as a stream. Tested, not yet released; the first nightly run after the release is the measurement. Still open, and the owner's to decide: the request bodies in `coding_model_calls`, which make the dump 1 GB, and how many days of backups stay on the host (fourteen take 15 GB).
 
+> **Update, 3 December 2026 (item 0.11, backup, released):** live in `988ad100` (PR 555). Not yet measured on the host: the first nightly run on the new script is 4 December.
+
 ### Phase 1: the shell
 
 Goal: Chief can run a command on its own machine in any turn, live or scheduled.
