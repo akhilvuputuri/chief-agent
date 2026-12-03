@@ -46,6 +46,16 @@ Not verified:
 - Whether new dated notes carry only `paraphrased` in production.
 - Whether the judge accepts notes that spell out shorthand.
 
+### Release closure — 3 December 2026
+
+[PR 547](https://github.com/akhilvuputuri/chief-agent/pull/547), approved head `bb24998c` (independent review, Claude Opus 5.5: **approve**, no defects; it confirmed only notes of one occasion are loosened and that nothing else reads the attempts count), merged as `ae17a238`, live since `a9435672` (release run 47015955799). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet. The first repair night on it is the night of 3 December.
+
+Reviewer's notes, not changed:
+
+- In the learner, `until` is chosen by the model, so "days the host supplied" is loose there: a value that repeats its own `until` date no longer warns.
+- Undecided nights are counted for the current revision only; a new revision of the key starts the count again.
+- `repairDays` was inserted under `repairExchange`'s doc comment in `src/learning.ts`, so that comment sits on the wrong function.
+
 ## Follow-up and next iteration
 
 After release, read the next repair nights: refusals per night, whether the repeated fact is rewritten or left, and the judge's verdict on any rewrite. Other problems in issue 515 are separate changes.

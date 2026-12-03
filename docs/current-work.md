@@ -1,3 +1,16 @@
+# Fixes found by reading two fortnights of traces — live in `be32b61f`, 3 December 2026
+
+Six changes, each from an issue filed after reading production traces in agentwatch (30 October to 22 November), all merged and released on 3 December after independent review:
+
+- Helper reports and interrupted helpers ([journal 216](journey/216-helper-reports-accept-what-is-valid.md), PR 550, issue 508).
+- Approval cards and coding jobs in each turn's state ([journal 217](journey/217-cards-and-jobs-as-they-are.md), PR 551, issue 509).
+- Follow-ups and dates in traces ([journal 218](journey/218-traces-carry-what-the-turn-acted-on.md), PR 546, part of issue 512).
+- Sent PDFs and bot-check pages ([journal 219](journey/219-a-sent-pdf-can-be-read.md), PR 548, issue 510).
+- Watches that could not check ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md), PR 549, issue 507).
+- The repair stuck on one fact ([journal 221](journey/221-a-note-may-spell-out-shorthand.md), PR 547, part of issue 515).
+
+Not measured: none has been used by an owner turn or a nightly run yet. Next: read the first traces and the first repair night on them. Still open: spans for approval decisions and unprompted messages, and judging scheduled runs (issue 512); the judge's "ignored" verdict, procedures and trust labels (issue 515, with the memory decisions the owner has not taken); the fixed part of the prompt (issue 511, with the upgrade plan's Phase 5). For the owner to weigh: an uncaptioned invoice PDF is now an ordinary readable document, not a vault file (journal 219); a watch may read links its confirmed spec names (journal 220); the approval card's 15-minute life is unchanged.
+
 # Chief upgrade plan, Phases 2 and 3: a home that lasts, and scheduled commands — tested, waiting for the operator rollout, 3 December 2026
 
 Branch `feat/home-and-script-routines`. A named volume becomes Chief's home, so files, scripts and installed tools survive releases and can be executed; a routine may carry a command that the host runs with no model turn ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)).

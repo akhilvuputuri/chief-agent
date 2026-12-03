@@ -50,6 +50,18 @@ Independent review: pending.
   - a browser `read` of a bot-check page returns `blocked`, no `sourceId`, and stores nothing.
 - **Not verified:** a real Telegram turn with an uncaptioned PDF on the released build; how often real interstitials use wording outside the matched phrases; whether Tavily's extract output (JSON, when `TAVILY_API_KEY` is set) ever carries a bot-check page in a form the check sees. Without that key the Jina reader path is used; which one production uses was not checked.
 
+### Release closure — 3 December 2026
+
+[PR 548](https://github.com/akhilvuputuri/chief-agent/pull/548) took three heads.
+
+- `78100a27`: independent review (Claude Opus 5.5) **requested changes**. The bot-check phrase "press and hold" also matched an ordinary short help page ("press and hold the side button"), which `web_read` would then have refused as blocked. It also noted the reader's new error text was wrong for a PDF filed as an invoice.
+- `965bc6e1`: the phrase became "press and hold to confirm" with a test for both cases, and the error text names both kinds of note. **Approved.** Hosted CI then failed: `scripts/gathering-boundaries.test.mjs` still asserted the old rule (an uncaptioned PDF with an invoice heading, number and date goes to the vault), which no implementer run had covered.
+- `a958f70c`: that test now states the new rule (a caption still sends an invoice to the vault whoever issued it; content alone does not). **Approved**, with the reviewer's judgement that this is a product routing rule and not one of the boundaries `AGENTS.md` reserves for the owner.
+
+Merged as `be32b61f`, live since `be32b61f` (release run 47018117405). Read back from the host at 02:21 UTC: `RELEASE` is `be32b61f` and the gateway is healthy. No owner turn or nightly run had used the change when this was written, so nothing here is measured in production yet.
+
+What the owner gives up, as the reviewer stated it: an uncaptioned invoice's text, up to 6,000 characters, now goes into history; its original file is not kept, so it has no `artifactId` and a later invoice gathering cannot use it without a resend with a caption. Not changed: `strongFinancial` in `src/gathering/facts.ts` now matters only to the resume exception.
+
 ## Follow-up and next iteration
 
 After release: one uncaptioned PDF in a real chat, read in the same turn; watch the weekly review for `Blocked:` results and for interstitials that still pass as pages.
