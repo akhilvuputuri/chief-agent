@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 4 (skills in the home) — tested, not yet released, 3 December 2026
+
+Branch `feat/home-skills`. The owner decided that skills Chief writes itself need no approval. A skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists them, and Chief reads one with `file_read` ([journal 225](journey/225-skills-chief-writes-itself.md)). With a home the draft-and-approve skill tools are not offered. No database, Compose or image change.
+
+Next: independent review and release; then a real request that makes Chief work something out and keep the method. No first skills are shipped. After this, Phase 5 (a command that lets scripts call Chief's tools, then fewer tools).
+
 # Chief upgrade plan, Phase 3 (file tools and history) — tested, not yet released, 3 December 2026
 
 Branch `feat/home-file-tools`. Three tools beside the shell read, write and edit a text file by path. The home is a git repository the host commits to after every shell command and file write, so Chief can undo a change with `git checkout <commit> -- <path>`. A long shell output now reaches the model with its end and the name of the file holding the rest ([journal 224](journey/224-file-tools-and-history-for-the-home.md)). No database, Compose or image change.

@@ -199,6 +199,8 @@ Release: ordinary.
 
 Owner decisions: D6.
 
+> **Update, 3 December 2026 ([journal 225](journey/225-skills-chief-writes-itself.md)):** the owner answered D6 with "Yes, no approval". Built and tested, not yet released, as an ordinary release: a skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists every skill's name, description and file, and Chief reads one with `file_read`. With a home the draft-and-approve tools are not offered; the repository's skills are still read with `skill_read`. No first skills are shipped: Chief writes each the first time the need comes up, which is also the first real test.
+
 ### Phase 5: fewer tools
 
 Goal: the tool list shrinks to general capabilities plus real integrations.
@@ -293,6 +295,8 @@ The owner's rule is to treat existing limits as suspects and keep only what a re
 | D9  | Proactive check: how often, and whether to build webhooks                            | One check each morning and evening to start; webhooks when a real need appears |
 | D10 | Un-defer a small paid budget for the replay suite (`AGENTS.md:21` defers paid evals) | Yes; size it after the first baseline run                                      |
 | D11 | Upgrade the host from 2 GB (paid infrastructure needs a specific request)            | Do the hygiene in 0.11 first; decide from measurements                         |
+
+> **Update, 3 December 2026:** D6 is decided: yes, skills Chief writes itself are active without `/approve`, with the home's git history as the undo ([journal 225](journey/225-skills-chief-writes-itself.md)).
 
 ## 8. Order and release path
 

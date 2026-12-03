@@ -34,6 +34,7 @@ import {
 import { SkillTools } from "./skills.js";
 import { WorkTools } from "./work.js";
 import { runtimeContext, jsonSchema } from "./runtime.js";
+import { HOME_SKILLS_ABOUT, homeSkills } from "./home-skills.js";
 import { responsibilityReport } from "./responsibility-schema.js";
 import {
   domainOf,
@@ -953,9 +954,22 @@ export class Assistant {
       const catalogue = await new SkillTools(this.db).call(user, run, {
         operation: "skill_list",
       });
+      // Chief's own skills (journal 225), listed from its home as the turn starts.
+      const skillsHome =
+        this.availability.shellHome && this.tools.shell?.persistent
+          ? this.tools.shell.home
+          : undefined;
       runtime.context = JSON.stringify({
         ...JSON.parse(runtime.context),
         skillCatalogue: catalogue,
+        ...(skillsHome
+          ? {
+              homeSkills: {
+                about: HOME_SKILLS_ABOUT,
+                skills: await homeSkills(skillsHome),
+              },
+            }
+          : {}),
         alignmentScopes: await alignmentContext(this.db, user, run),
         conversation: {
           lane: background ? "job" : "foreground",
