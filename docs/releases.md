@@ -1,3 +1,13 @@
+## The nightly backup encrypts as a stream (3 December 2026)
+
+- **Code.** `deploy/backup-database.sh`: `-stream` on the `openssl cms -encrypt` command. `tests/backup-script.test.ts`: a round trip with the script's own options. `src/file-space.ts`: a file's type is guessed from its name when a tool gave only the generic one.
+- **Why.** The encryption read the whole 1 GB dump into memory on the 2 GB host: a 962 MB peak, all swap used, and every application container failing its health checks for 12 to 16 minutes each morning around 11:20 Singapore time. See [journal 223](journey/223-the-backup-held-the-dump-in-memory.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `a1cb32c3` and repeated the measurements.
+- **Release.** [PR 555](https://github.com/akhilvuputuri/chief-agent/pull/555) merged as `988ad100`; `checks` run 47030778182 and `release` run 47031413095 succeeded. An ordinary release. On the host the script the unit runs matches the merged one by SHA-256.
+- **Not measured.** The backup on the new script: its first run is 4 December, about 03:17 UTC. A restore of a real streamed backup with the real key.
+- **For a restore.** Decrypting a dump of this size takes about 4 GB of memory, on the operator's Mac as before.
+- **Unchanged.** The unit, the timer, the recipient key, the cipher, fourteen days kept on the host.
+
 ## Files in and out of Chief's home (3 December 2026)
 
 - **Code.** `src/file-space.ts`: with a home, the file space is `~/files` and a `fileId` is a path. `src/telegram.ts`, `src/attachments.ts`: files the owner sends are kept in `~/inbox`, and a type that was refused, or a scanned PDF, reaches the model as a file. `src/runtime.ts`, `src/tools.ts`, `src/browser-tool.ts`, two core skills: the descriptions and notes for a home. `src/protocol.ts`: a `fileId` is any string of up to 1,000 characters.

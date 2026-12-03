@@ -4,6 +4,8 @@ Branch `fix/backup-streams`. The backup's encryption read the whole 1 GB dump in
 
 Next: independent review and release; then read the first nightly run's memory peak and duration (about 03:15 UTC). The owner's decisions still open: the request bodies in `coding_model_calls`, and how many days of backups stay on the host.
 
+> **Update, 3 December 2026:** live in `988ad100` (PR 555, reviewed head `a1cb32c3`); the script the unit runs on the host matches the merged one. The first nightly run on it is 4 December at about 03:17 UTC: read `journalctl -u hermes-backup.service` afterwards for the memory peak and duration.
+
 # Chief upgrade plan, Phase 3 (bridges): files in and out of the home — tested, not yet released, 3 December 2026
 
 Branch `feat/home-files`. With a home, the file tools' space is `~/files` and a `fileId` is a path, so the shell and the file tools see the same files and `file_send` can send anything the shell made. Files the owner sends in Telegram are kept in `~/inbox`, and a type that was refused before now reaches Chief as a file ([journal 222](journey/222-files-in-and-out-of-the-home.md)). No database or Compose change.

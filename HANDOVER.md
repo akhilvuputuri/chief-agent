@@ -21,6 +21,8 @@
 
 > **Update, 3 December 2026 (backup):** the nightly backup held the whole dump in memory and stalled the host for 12 to 16 minutes every morning ([journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md)). The fix, one flag in `deploy/backup-database.sh`, is on branch `fix/backup-streams`: tested, not yet released. After its release, read the next run with `journalctl -u hermes-backup.service`.
 
+> **Update, 3 December 2026 (backup, released):** live in `988ad100` (PR 555). To do: after 4 December 03:17 UTC, read `journalctl -u hermes-backup.service` on the host and record the memory peak and duration in [journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md).
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
