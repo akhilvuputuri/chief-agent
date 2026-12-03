@@ -262,6 +262,8 @@ Goal: know that Chief is better, without the owner rating anything.
 
 Owner decisions: D10.
 
+> **Update, 3 December 2026 ([journal 229](journey/229-weekly-signals.md)):** the automatic signals are a script, `scripts/weekly-signals.sql`: eight read-only queries over the last eight weeks that print counts, tool names and error codes, and no text. It ran against production on 3 December. Its most common failed call in every week was a helper's report refused by validation. The replay suite is not started and waits for D10; the weekly review, a private routine outside this repository, should run the script.
+
 ## 5. Limits: what happens to each
 
 The owner's rule is to treat existing limits as suspects and keep only what a recorded incident justifies. Of the 34 limits found, the ones that matter:

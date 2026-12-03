@@ -43,6 +43,8 @@
 
 > **Update, 3 December 2026 (a command asks for a turn, released):** live in `a6c420d8` (PR 565). None of the three bridge commands (`chief tool`, `chief notify`, `chief wake`) has been used in production yet. Known limits: a restart pauses queued and running background tasks, and a woken turn that does not end with an answer stays paused.
 
+> **Update, 3 December 2026 (weekly signals):** `scripts/weekly-signals.sql` ([journal 229](docs/journey/229-weekly-signals.md)) prints, per week and with no text, how turns ended, failed tool calls by code, owner messages that signal a miss, replies that push work back, and use of the shell, file tools and `chief` commands. Run it read-only with `psql -At -F ' | '`; keep its output off the repository. Its first run showed a helper's report refused by validation as the most common failed call every week; not yet diagnosed.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
