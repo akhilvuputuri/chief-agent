@@ -118,13 +118,13 @@ Still not built: file tools beside the shell (read, write, edit), history, and a
 | `file_edit`  | `path`, `oldText`, `newText`, `replaceAll`     | `path`, `replacements`, `bytes`, and `commit` with a history                |
 
 - **Read.** Up to 2,000 lines and 50,000 characters a call. A file over 20 MiB, a directory and a file that is not text are refused with the shell command to use instead. The host's secret values are removed from the returned text.
-- **Edit.** `oldText` must match exactly and occur once, unless `replaceAll` is set. "Not found" and "found several times" are separate refusals.
+- **Edit.** `oldText` must match exactly and occur once, unless `replaceAll` is set. "Not found" and "found several times" are separate refusals. A file that is not UTF-8 is refused, since writing it back would damage it.
 - **Classification.** All three are listed with the read operations, as the shell is, so none can be left uncertain or block a later call. `machineWrites` in `src/execution.ts` names the three operations that change the machine (`shell`, `file_write`, `file_edit`): the host never retries one. They are in `NEVER_GRANTED`.
 
 **History.** With the persistent home, `/home/chief` is a git repository.
 
 - **When.** The host commits after every shell command (scheduled commands included) and every `file_write` and `file_edit`, if anything changed. The subject is the operation and the first line of the command, or the path.
-- **What.** Every file git does not ignore, up to 5 MiB each. The host writes a first `~/.gitignore` that leaves out `~/files`, `~/inbox`, `~/.outputs`, caches and installed packages (`.cache`, `.local`, `.npm`, `node_modules`, `venv`, `.venv`, `__pycache__`). Chief may change it. A repository inside the home keeps its own history and is not recorded.
+- **What.** Every file git does not ignore, up to 5 MiB each. The host writes a first `~/.gitignore` that leaves out `~/files`, `~/inbox`, `~/.outputs`, caches and installed packages (`.cache`, `.local`, `.npm`, `node_modules`, `venv`, `.venv`, `__pycache__`). Chief may change it, and an ignore file that already exists is kept as it is. A repository inside the home keeps its own history and is not recorded. A recorded file that grows past 5 MiB keeps its earlier versions and stops being updated.
 - **Why the bound.** Git keeps every version for good, on a disk shared with Postgres. History is for what Chief writes.
 - **Undo.** With the shell, in the home: `git log`, `git diff`, `git checkout <commit> -- <path>`. The shell's description says so.
 - **Failure.** A snapshot that fails is logged as `home.snapshot_failed` and the call's result is unchanged. An index lock that git left behind when it was stopped mid-write (a restart) is removed once it is five minutes old, so it cannot stop every later snapshot.

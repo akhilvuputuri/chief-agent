@@ -289,6 +289,10 @@ export class ShellTool {
           : {}),
         ...(notices.length ? { notice: notices.join(" ") } : {}),
       };
+      // The command has ended: its timeout and the turn's cancel must not fire during the
+      // snapshot, where they would kill a job the command left running in the background.
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
       // Whatever the command changed in the home is committed, however it ended.
       await this.history?.snapshot(historySubject("shell", input.command));
       return result;

@@ -26,7 +26,7 @@ import { scrubTrace } from "./trace-scrub.js";
  * The largest file recorded. Git keeps every version of a file for good, so a deleted file
  * that was once committed still occupies the disk, and this disk is shared with Postgres
  * (58 GB, 62% used on 3 December 2026). History is for what Chief writes (scripts, notes,
- * state), which is far smaller; a downloaded program or dataset is not recorded.
+ * state), which is far smaller; a large downloaded program or dataset is not recorded.
  */
 export const HISTORY_FILE_MAX = 5 * 1024 * 1024;
 
@@ -137,26 +137,24 @@ export class HomeHistory {
       // No lock, which is the ordinary case.
     }
     // New, changed and removed files that git does not ignore, each by name.
-    const listed = await this.git([
-      "ls-files",
-      "-z",
-      "--others",
-      "--modified",
-      "--deleted",
-      "--exclude-standard",
-    ]);
-    const paths = [...new Set(listed.split("\0").filter(Boolean))].filter(
-      (path) => {
-        // A folder here is another git repository; it has its own history.
-        if (path.endsWith("/")) return false;
-        try {
-          return lstatSync(join(this.home, path)).size <= HISTORY_FILE_MAX;
-        } catch {
-          // Removed: the removal is recorded.
-          return true;
-        }
-      },
-    );
+    const list = async (...kinds: string[]) =>
+      (await this.git(["ls-files", "-z", ...kinds, "--exclude-standard"]))
+        .split("\0")
+        .filter(Boolean);
+    const removed = new Set(await list("--deleted"));
+    const changed = await list("--others", "--modified");
+    const paths = [...new Set([...changed, ...removed])].filter((path) => {
+      // A folder here is another git repository; it has its own history.
+      if (path.endsWith("/")) return false;
+      try {
+        return lstatSync(join(this.home, path)).size <= HISTORY_FILE_MAX;
+      } catch {
+        // Gone. A recorded file's removal is recorded. A new file that has already
+        // vanished (a temporary file of a job still running) is left out: naming it would
+        // make git refuse the whole snapshot.
+        return removed.has(path);
+      }
+    });
     if (paths.length)
       await this.git(
         ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],

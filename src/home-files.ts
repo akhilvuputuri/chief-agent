@@ -45,8 +45,13 @@ const code = (error: unknown) =>
 /** Characters a line takes in the serialised result, its line break included. */
 const cost = (line: string) => JSON.stringify(line).length;
 
-/** The text of an existing file, or a refusal that says what to use instead. */
-function load(path: string) {
+/**
+ * The text of an existing file, or a refusal that says what to use instead. `exact` is for a
+ * file that will be written back: text that is not UTF-8 is then refused, because decoding
+ * it replaces each such byte and the write would damage the whole file, not only the part
+ * edited. A read shows such a file with the replacement character.
+ */
+function load(path: string, exact = false) {
   let size: number;
   try {
     const info = statSync(path);
@@ -79,7 +84,19 @@ function load(path: string) {
     throw new ToolValidationError(
       `${path} is not a text file. Inspect it with the shell (file, xxd, python3).`,
     );
-  return { text: bytes.toString("utf8"), bytes: size };
+  if (!exact) return { text: bytes.toString("utf8"), bytes: size };
+  try {
+    // ignoreBOM keeps a leading byte order mark in the text, so it is written back.
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    return { text, bytes: size };
+  } catch {
+    throw new ToolValidationError(
+      `${path} is not UTF-8 text, so an edit here would damage its other characters. Change it with the shell (iconv, sed, python3).`,
+    );
+  }
 }
 
 function save(path: string, text: string) {
@@ -163,14 +180,14 @@ export type EditInput = {
 /** Replaces an exact piece of text in a file: once, or everywhere with replaceAll. */
 export function editText(home: string, input: EditInput) {
   const path = homePath(home, input.path);
-  const { text } = load(path);
+  const { text } = load(path, true);
   if (input.oldText === input.newText)
     throw new ToolValidationError("oldText and newText are the same.");
   const parts = text.split(input.oldText);
   const found = parts.length - 1;
   if (!found)
     throw new ToolValidationError(
-      `oldText was not found in ${path}. It must match the file exactly, spaces and line breaks included: read the file and copy the text from it.`,
+      `oldText was not found in ${path}. It must match the file exactly, spaces and line breaks included: read the file and copy the text from it.${text.includes("\r\n") ? " This file has Windows line endings: each line ends with \\r\\n." : ""}`,
     );
   if (found > 1 && !input.replaceAll)
     throw new ToolValidationError(

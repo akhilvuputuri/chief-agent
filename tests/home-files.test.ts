@@ -306,6 +306,31 @@ test("file_edit replaces an exact piece of text once, or everywhere when asked",
       () => editText(home, { path: "none.ini", oldText: "a", newText: "b" }),
       /No file at/,
     );
+    // Text that is not UTF-8 (a bank's CSV in Latin-1) can be read, and is never written
+    // back: the write would replace every such character in the file.
+    const latin = Buffer.from("name;caf\xe9\nrow;na\xefve\n", "latin1");
+    writeFileSync(join(home, "bank.csv"), latin);
+    assert.match(readText(home, { path: "bank.csv" }).text, /^name;caf\ufffd/);
+    assert.throws(
+      () => editText(home, { path: "bank.csv", oldText: "row", newText: "r" }),
+      (error) =>
+        error instanceof ToolValidationError &&
+        /is not UTF-8 text.*iconv/.test(error.message),
+    );
+    assert.deepEqual(readFileSync(join(home, "bank.csv")), latin);
+    // A byte order mark at the start of a file stays there.
+    writeFileSync(join(home, "bom.csv"), "\ufeffa,b\r\n1,2\r\n");
+    editText(home, { path: "bom.csv", oldText: "1,2", newText: "3,4" });
+    assert.equal(
+      readFileSync(join(home, "bom.csv"), "utf8"),
+      "\ufeffa,b\r\n3,4\r\n",
+    );
+    // Windows line endings are named when they may be why the text did not match.
+    assert.throws(
+      () =>
+        editText(home, { path: "bom.csv", oldText: "a,b\n3", newText: "x" }),
+      /Windows line endings/,
+    );
   } finally {
     remove(home);
   }
@@ -437,6 +462,20 @@ test("snapshots run one at a time, and a failure is never thrown", async () => {
     assert.ok(await history.snapshot("shell: after a restart"));
     assert.equal(existsSync(lock), false);
     assert.equal(git(home, "status", "--porcelain").trim(), "");
+    // A new file that vanishes while the snapshot runs (a job's temporary file) is left
+    // out, and what else changed is still committed.
+    writeFileSync(join(home, "kept.txt"), "x");
+    writeFileSync(join(home, "job.tmp"), "x");
+    const real = (history as any).git.bind(history);
+    (history as any).git = async (args: string[], input?: string) => {
+      const out = await real(args, input);
+      if (args.includes("--others")) rmSync(join(home, "job.tmp"));
+      return out;
+    };
+    assert.ok(await history.snapshot("shell: a job finished meanwhile"));
+    (history as any).git = real;
+    assert.ok(git(home, "ls-files").includes("kept.txt"));
+    assert.ok(!git(home, "ls-files").includes("job.tmp"));
     // Without git on the machine a snapshot is simply not made.
     const none = new HomeHistory(home, { PATH: "/nonexistent" });
     assert.equal(await none.snapshot("shell: x"), undefined);
@@ -480,6 +519,20 @@ test("a command's changes are committed in a home that lasts, and never in the s
     assert.equal(readFileSync(join(home, "bin/hi.sh"), "utf8"), "echo hi\n");
     assert.equal(git(home, "log", "--format=%s").trim().split("\n").length, 3);
     assert.equal(git(home, "status", "--porcelain").trim(), "");
+    // A job the command left in the background outlives a slow snapshot: the command's
+    // timeout no longer applies once the command has ended.
+    const take = shell.history!.snapshot.bind(shell.history);
+    (shell.history as any).snapshot = async (subject: string) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      return take(subject);
+    };
+    const quick = await shell.run({
+      command: "(sleep 2; echo done > background.txt) > /dev/null 2>&1 &",
+      timeoutSeconds: 1,
+    });
+    assert.equal(quick.timedOut, false);
+    await new Promise((done) => setTimeout(done, 1200));
+    assert.equal(readFileSync(join(home, "background.txt"), "utf8"), "done\n");
     const plain = new ShellTool(scratch);
     assert.equal(plain.history, undefined);
     await plain.run({ command: "echo x > file" });

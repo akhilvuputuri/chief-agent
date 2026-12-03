@@ -41,9 +41,9 @@ Status: tested, not yet reviewed or released. Phase 3 ("File tools" and "History
 ## Implementation and review
 
 - `src/home-files.ts`: `readText`, `writeText`, `editText` and `homePath`.
-  - **Read.** Up to 2,000 lines and 50,000 characters a call, from line `offset` for `limit` lines, with `nextOffset` when more remain. The 50,000 is counted as the text is serialised, so the result always passes the projection whole. A line longer than a window is shown from its start with a notice. A file over 20 MiB, a directory and a file that is not text are refused with the shell command to use instead. The host's own secret values are removed from the text, as from a command's output.
+  - **Read.** Up to 2,000 lines and 50,000 characters a call, from line `offset` for `limit` lines, with `nextOffset` when more remain. The 50,000 is counted as the text is serialised, so the result passes the projection whole (its limit is 70,000; removing a secret can lengthen the text by a few characters, far inside that margin). A line longer than a window is shown from its start with a notice. A file over 20 MiB, a directory and a file that is not text are refused with the shell command to use instead. The host's own secret values are removed from the text, as from a command's output.
   - **Write.** Creates the file and any missing folders, or replaces the whole file. Returns `created`.
-  - **Edit.** Replaces `oldText` with `newText` when it occurs exactly once, or every occurrence with `replaceAll`. Not found and found more than once are separate refusals that say what to do. The new text is taken literally.
+  - **Edit.** Replaces `oldText` with `newText` when it occurs exactly once, or every occurrence with `replaceAll`. Not found and found more than once are separate refusals that say what to do. The new text is taken literally. A file that is not UTF-8 is refused: decoding it replaces each such byte, and writing it back would damage the whole file.
 - `src/home-history.ts`: `HomeHistory.snapshot(subject)`.
   - On first use it runs `git init` in the home if there is no repository and writes `~/.gitignore` if there is none.
   - It lists new, changed and removed files that git does not ignore, leaves out files over 5 MiB and nested repositories, stages the rest by name and commits as `Chief <chief@localhost>` with a subject such as `shell: <first line of the command>` or `file_edit: <path>`, with secrets removed.
@@ -58,6 +58,18 @@ Status: tested, not yet reviewed or released. Phase 3 ("File tools" and "History
 - `src/file-space.ts` uses the same `homePath`.
 - No database, Compose or image change: git is already in the image (2.39.5, measured 3 December).
 
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) approved head `3932156e` with five should-fix items, all taken:
+
+- **A new file that vanished while a snapshot ran failed the whole snapshot** (a running job's temporary file): git refuses a name that matches nothing. A missing path is now staged only when it is a recorded file's removal.
+- **The shell's timeout and the turn's cancel stayed armed during the snapshot,** where they kill the command's process group, including a job the command left in the background. They are cleared when the command ends.
+- **The write and edit descriptions said every change is committed.** They now say a commit is made for a file the history records, and that `commit` is absent otherwise.
+- **An edit of a file that is not UTF-8 damaged every such character in it.** Refused, with the shell tools to use. A byte order mark is kept.
+- **Check the production home before the first snapshot,** since a first snapshot commits everything there that is not ignored. Measured on the host, read-only, 3 December: `/home/chief` holds one empty folder, `.outputs`, and no file; it is owned by the gateway's user, and git there is 2.39.5. So the first snapshot commits only the ignore file.
+
+Wording corrected from its nits: what "over 5 MiB" means for a file that grows, the existing ignore file, and Windows line endings named in the "not found" refusal.
+
 ## Verification and outcome
 
 - **Tested:** see the release closure once recorded.
@@ -65,7 +77,8 @@ Status: tested, not yet reviewed or released. Phase 3 ("File tools" and "History
 - **Known limits of this step:**
   - **Text only.** `file_read` does not show an image or a PDF; the shell and the browser tool do that work.
   - **20 MiB.** A larger file is read and changed with the shell.
-  - **A file over 5 MiB is not in the history,** and neither is anything in `~/files` or `~/inbox`. They are on the disk only.
+  - **A file over 5 MiB is not in the history,** and neither is anything in `~/files` or `~/inbox`. They are on the disk only. A recorded file that grows past 5 MiB keeps its earlier versions and stops being updated, so `git checkout` gives back the last version under the bound.
+  - **An existing `~/.gitignore` is kept as it is.** The host's first list is written only when there is none.
   - **A snapshot records what is there when it runs.** With three background turns at once, one turn's commit can include another's half-finished change; the subject names only the call that triggered it.
   - **A check that rewrites a state file every minute makes a commit every minute.** Git packs these by itself. Chief can keep such a file in a folder its ignore file lists.
   - **The history is on the same disk and volume as the home.** It is an undo, not a backup.
