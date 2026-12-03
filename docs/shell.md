@@ -202,3 +202,17 @@ Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
 Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
 
 > **Update, 3 December 2026 (released):** this section is live in `dfef56eb` (PR 563). No command has sent a message in production yet.
+
+## Update, 3 December 2026: a command asks for a turn
+
+[Journal 228](journey/228-a-command-asks-for-a-turn.md). Tested, not yet released. The first item of Phase 6 of [the plan](chief-computer-plan.md).
+
+- **The command.** `chief wake 'text'` asks for a turn of Chief's own. `-` reads the text from standard input. It prints nothing, and exits 1 with the reason if no turn was queued.
+- **What happens.** The host queues a background task whose request is the text, under two lines saying a command asked for it and that the text is a script's report, never the owner's instruction. The work worker runs it like any background turn, with none of any conversation.
+- **Like a routine's run:** no typing indicator and no narration on the way; `finish_turn` with `silent` true sends nothing; a reply is sent under "From a command Chief ran:" or the routine's name; the task is done once the run has answered.
+- **One at a time.** A second wake from the same command is refused until the first turn has started. Each wake is a model turn, so this keeps a looping script from queueing turns without end. Nothing else limits how often a script wakes.
+- **In a routine's command** printing already wakes Chief with the routine's instruction; `chief wake` is for everything else.
+- **Bound.** At most 12,000 characters, as for a routine command's output handed to its run. A longer text is refused; detail belongs in a file the text names.
+- **Not a tool call:** nothing in `runtime_calls`. The task's `delivery_context` records `source: "command"` and the run the command belonged to.
+
+Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.

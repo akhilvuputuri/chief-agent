@@ -247,6 +247,8 @@ Goal: Chief acts on things that happen, not only on messages and clocks.
 
 Owner decisions: D9.
 
+> **Update, 3 December 2026 ([journal 228](journey/228-a-command-asks-for-a-turn.md)):** the first item is built and tested, not yet released, in a different shape from the wording above. The host does not watch a process's output; a script calls `chief wake 'text'` when it has something, and the host queues a background turn with that text. The turn runs as a routine's run does and may end with nothing sent. Webhooks and the proactive check are not started and wait for D9.
+
 ### Phase 7: prove it (runs alongside every phase)
 
 Goal: know that Chief is better, without the owner rating anything.

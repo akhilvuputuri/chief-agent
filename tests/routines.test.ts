@@ -14,7 +14,7 @@ import { action } from "../src/protocol.js";
 import { WorkWorker } from "../src/work-worker.js";
 import { recoverRuntime } from "../src/execution.js";
 import type { ShellResult } from "../src/shell-tool.js";
-import { commandNotifier } from "../src/tool-bridge.js";
+import { commandNotifier, commandWaker } from "../src/tool-bridge.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -768,6 +768,105 @@ test("real Assistant: a routine's run is told it may stay silent, stops its own 
     assert.equal(answer.reply, "Checked; nothing new.");
     assert.equal(answer.silent, undefined);
     assert.doesNotMatch(live, /silent/);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("real Assistant: a turn a command asked for is told so, may end silently, and its reply is labelled", async () => {
+  const { Assistant } = await import("../src/agent.js");
+  const { JobTools } = await import("../src/tools.js");
+  const f = await fixture();
+  try {
+    const wake = commandWaker(f.db);
+    assert.deepEqual(
+      await wake(
+        { user: "a", run: randomUUID() },
+        "The price of X crossed 100. The owner asked to hear only above 120.",
+      ),
+      { result: { queued: true } },
+    );
+    const seen: any[] = [];
+    const assistant = new Assistant(
+      f.db,
+      {
+        run: async (req) => {
+          const ctx = JSON.parse(req.runtime!.context);
+          seen.push(ctx);
+          return {
+            reply: "Below 120; nothing to tell.",
+            history: req.history,
+            stopReason: "answer",
+            silent: true,
+          };
+        },
+      },
+      new JobTools(f.db, { call: async () => ({}) }),
+      { web: false },
+    );
+    const sent: any[] = [];
+    const delivery = new RoutineDelivery(f.db, async (_user, payload) => {
+      sent.push(payload);
+    });
+    const worker = new WorkWorker(
+      f.db,
+      (u, id) => assistant.resumeDetailed(u, id),
+      async () => {},
+      (u, id, p) => delivery.capture(u, id, p),
+    );
+    await worker.tick();
+    await delivery.tick();
+    // The turn was a background one, told what started it and that it may stay silent, and
+    // given the command's text as its task.
+    assert.equal(seen[0].conversation.lane, "job");
+    assert.match(
+      seen[0].conversation.delivery,
+      /asked for by a command \(chief wake\)/,
+    );
+    assert.match(seen[0].conversation.delivery, /silent true/);
+    assert.match(JSON.stringify(seen[0].work), /crossed 100/);
+    // Silent: nothing is sent or saved for sending, and the task is finished.
+    assert.equal(sent.length, 0);
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM work_deliveries")).rows[0]
+        .n,
+      0,
+    );
+    assert.deepEqual((await f.db.query("SELECT status FROM work_tasks")).rows, [
+      { status: "done" },
+    ]);
+
+    // With something to say: one message, labelled as coming from a command, and done.
+    await wake({ user: "a", run: randomUUID() }, "The price of X is 125.");
+    // This run answers without asking to stay silent, so its reply is sent.
+    const speaking = new Assistant(
+      f.db,
+      {
+        run: async (req) => ({
+          reply: "X is at 125 now.",
+          history: req.history,
+          stopReason: "answer",
+        }),
+      },
+      new JobTools(f.db, { call: async () => ({}) }),
+      { web: false },
+    );
+    await new WorkWorker(
+      f.db,
+      (u, id) => speaking.resumeDetailed(u, id),
+      async () => {},
+      (u, id, p) => delivery.capture(u, id, p),
+    ).tick();
+    await delivery.tick();
+    assert.deepEqual(
+      sent.map((p) => [p.sourceLabel, p.reply, p.destination]),
+      [["From a command Chief ran:", "X is at 125 now.", { kind: "general" }]],
+    );
+    assert.deepEqual(
+      (await f.db.query("SELECT status FROM work_tasks ORDER BY created_at"))
+        .rows,
+      [{ status: "done" }, { status: "done" }],
+    );
   } finally {
     await f.pg.close();
   }

@@ -19,7 +19,7 @@ import { recordFeedSent } from "./telegram-feeds.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { ToolBridge, commandNotifier } from "./tool-bridge.js";
+import { ToolBridge, commandNotifier, commandWaker } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
@@ -866,6 +866,8 @@ const toolBridge = shellTool
         notify: commandNotifier(db, (user, delivery) =>
           sendWorkMessage(user, delivery),
         ),
+        // `chief wake`: a background turn, run by the work worker below.
+        wake: commandWaker(db),
       });
       try {
         await bridge.listen();
@@ -1566,10 +1568,11 @@ const workWorker = new WorkWorker(
     // A scheduled routine's run sends its reply or nothing (journal 214). It shows no typing
     // indicator and sends no narration on the way: a check that runs every few minutes and
     // has nothing to say would otherwise still show activity each time.
+    // A run a command asked for with `chief wake` is the same (journal 228).
     if (
       (
         await db.query(
-          "SELECT 1 FROM routine_occurrences WHERE task_id=$1 AND user_id=$2",
+          "SELECT 1 FROM routine_occurrences WHERE task_id=$1 AND user_id=$2 UNION ALL SELECT 1 FROM work_tasks WHERE id=$1 AND user_id=$2 AND delivery_context->>'source'='command'",
           [id, user],
         )
       ).rows.length

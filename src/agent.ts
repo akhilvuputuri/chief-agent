@@ -599,6 +599,10 @@ export class Assistant {
       const routine: string | undefined = background
         ? current?.delivery_context?.routineId
         : undefined;
+      // Set when a command asked for this run with `chief wake` (journal 228). Like a
+      // routine's run, it may finish with nothing to report.
+      const woken =
+        background && current?.delivery_context?.source === "command";
       await this.db.query(
         "INSERT INTO work_turns(run_id,user_id,request,task_id,revision,background) VALUES($1,$2,$3,$4,$5,$6)",
         [
@@ -996,9 +1000,11 @@ export class Assistant {
           interruptedJob: conversation.interruptedJob,
           delivery: routine
             ? `This is a run of scheduled routine ${routine}. Your reply is sent to the owner amid the rolling chat, so say which routine it concerns. If this run found nothing the owner needs to hear, call finish_turn with silent true and a one-line reply of what you checked: nothing is sent. When the routine has done its job, or should run at a different pace, change or cancel it with routine_update: a run may change its own routine.`
-            : background
-              ? "This is a separate background job. Your reply arrives amid the rolling chat; identify which job the update concerns in natural language."
-              : "Answer the current user message; saved jobs are independent and must be explicitly selected.",
+            : woken
+              ? "This run was asked for by a command (chief wake); its text is the task's request. Your reply is sent to the owner amid the rolling chat, so say what it concerns. If nothing needs the owner's attention, call finish_turn with silent true and a one-line reply of what you did: nothing is sent."
+              : background
+                ? "This is a separate background job. Your reply arrives amid the rolling chat; identify which job the update concerns in natural language."
+                : "Answer the current user message; saved jobs are independent and must be explicitly selected.",
         },
         calendarApprovals: await recentCalendarApprovals(this.db, user),
         libraryApprovals: (
@@ -1544,9 +1550,9 @@ export class Assistant {
         reason: approvals.length
           ? "awaiting_approval"
           : (output.stopReason ?? "answer"),
-        // Nothing to report: only a routine's run that ended with an answer and has no
-        // approval waiting for the owner.
-        ...(routine &&
+        // Nothing to report: only a routine's run, or one a command asked for, that ended
+        // with an answer and has no approval waiting for the owner.
+        ...((routine || woken) &&
         output.silent === true &&
         !approvals.length &&
         (output.stopReason ?? "answer") === "answer"
