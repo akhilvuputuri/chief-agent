@@ -29,7 +29,9 @@ Status: implemented and tested, not yet released. The second command of the tool
 - **A tool instead of a command** (`chief tool owner_notify`). Rejected: the model's own way to tell the owner something is its reply. A tool would offer the model a second, unlabelled way to message the owner in the middle of a turn.
 - **Send to the thread the turn is in.** Rejected for now: a job left running has no thread by the time it reports, and a routine's command never had one. One destination is simpler to say and to expect.
 
-**Approval cards go with it.** The message goes through the same sender as every other unprompted message, so the cards that are waiting follow it. A scheduled command that asks for an approval can now say so with `chief notify`, and the `shell` description says that instead of only "print something".
+**Approval cards go with it.** The message goes through the same sender as every other unprompted message, so the cards that are waiting follow it. A scheduled command that asks for an approval can now say so with `chief notify`, and the `shell` description says that instead of only "print something". A notify made during a turn also sends the cards that turn has requested so far, to the general chat and ahead of the turn's reply; each card is still sent once.
+
+**Sent at once, not queued.** A routine's sent output is saved first and sent by a queue that survives a restart. A notify is sent while the command waits, so the command learns whether it went. If the text went out and a later step failed (a card, say), the command is told the message "may not have reached the owner", and a script that tries again could send it twice.
 
 **It is not added to the conversation.** A routine's sent output is not either: `routine_create` tells Chief "you do not see what was sent". Adding a message to a run's history from outside the turn that owns it would also break that history's order while the turn is running. The `shell` description says that a later turn is not shown the message and that a script that needs it remembered should write it to a file.
 
@@ -47,6 +49,15 @@ Status: implemented and tested, not yet released. The second command of the tool
 - **`src/runtime.ts`.** The `shell` description names the command, says when to use it, and points a scheduled command that asks for an approval to it.
 
 No database, Compose or image-layout change. An ordinary release.
+
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) of head `4a38c4cd` approved it, with nothing to fix before merge and three notes, all taken:
+
+- **The length was measured before the blank space around the text was removed**, so a piped file of exactly the bound was refused for its closing line break. What is sent is now what is measured.
+- **Cards during a turn**, and **sent at once, not queued**: both are now stated in the section above and in the shell note.
+
+The review read the delivery path and found that a message can reach only the owner and that nothing in it assumes a run. Untested, and verified by reading only: the gateway's own wiring to the sender, and approval cards going out with a notify.
 
 ## Verification and outcome
 

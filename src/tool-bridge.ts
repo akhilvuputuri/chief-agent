@@ -65,11 +65,13 @@ export function commandNotifier(
     const refuse = (message: string): BridgeOutcome => ({
       error: { code: "INVALID_INPUT", message },
     });
-    if (typeof text !== "string" || !text.trim())
-      return refuse("There is no text to send");
-    if (text.length > NOTIFY_MAX)
+    // What is sent is the text without the blank space around it (a piped file ends with a
+    // line break), so that is what is measured.
+    const message = typeof text === "string" ? text.trim() : "";
+    if (!message) return refuse("There is no text to send");
+    if (message.length > NOTIFY_MAX)
       return refuse(
-        `The message is ${text.length} characters; the most one message can carry is ${NOTIFY_MAX}. Send a summary, and keep the rest in a file.`,
+        `The message is ${message.length} characters; the most one message can carry is ${NOTIFY_MAX}. Send a summary, and keep the rest in a file.`,
       );
     // A routine's command runs under its occurrence's id (src/routines.ts).
     const routine = (
@@ -80,7 +82,7 @@ export function commandNotifier(
     ).rows[0]?.name as string | undefined;
     try {
       await send(scope.user, {
-        reply: text.trim(),
+        reply: message,
         reason: "answer",
         destination: { kind: "general" },
         sourceLabel: routine
@@ -102,11 +104,11 @@ export function commandNotifier(
     }
     opsLog("command.notified", "info", {
       runId: scope.run,
-      characters: text.length,
+      characters: message.length,
     });
     // The record of what a command told the owner; a failure to write it changes nothing.
     await event(db, scope.user, scope.run, "command.notified", {
-      characters: text.length,
+      characters: message.length,
       routine: routine ?? null,
     }).catch(() => {});
     return { result: { sent: true } };

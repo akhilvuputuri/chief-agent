@@ -192,7 +192,8 @@ Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
 
 - **The command.** `chief notify 'text'` sends the owner one message. `-` reads the text from standard input. It prints nothing, so a scheduled command that notifies stays quiet. It exits 1 with the reason if the message was not sent.
 - **How it goes out.** Through the bridge to the gateway, then as every other unprompted message does (`sendWorkMessage`): to the general chat, under a line that says where it came from. A routine's command is labelled "From routine 'NAME':", any other "From a command Chief ran:".
-- **Approval cards** that are waiting go out after the message. A scheduled command that asks for an approval should say so with `chief notify` or by printing.
+- **Approval cards** that are waiting go out after the message. A scheduled command that asks for an approval should say so with `chief notify` or by printing. During a turn, a notify also sends the cards that turn has requested so far, ahead of its reply.
+- **Sent at once.** The command waits for the send and is told if it failed. Unlike a routine's sent output it is not queued, so it is not sent again after a restart.
 - **Not in the conversation.** As with a routine's sent output, a later turn is not shown the message. A script that needs it remembered writes it to a file.
 - **Record.** An event `command.notified` under the run, with the message's length and the routine's name. It is not a tool call and creates no run.
 - **Bound.** At most 50,000 characters, as for a routine's sent output. A longer message is refused. Nothing limits how often a script sends.

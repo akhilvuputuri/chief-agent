@@ -876,9 +876,13 @@ test("a message a command sends is bounded, and a failure to send is told to the
       result: { sent: true },
     });
     assert.equal(sent[0]!.reply.length, NOTIFY_MAX);
-    // Surrounding blank space is not sent.
+    // Surrounding blank space is not sent, and is not counted: a piped file of exactly the
+    // bound ends with a line break.
     await notify(scope, "\n  Gate changed to B4.  \n");
     assert.equal(sent[1]!.reply, "Gate changed to B4.");
+    assert.deepEqual(await notify(scope, "a".repeat(NOTIFY_MAX) + "\n"), {
+      result: { sent: true },
+    });
 
     // Telegram did not take it: the command is told, and nothing is recorded as said.
     const before = (
