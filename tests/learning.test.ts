@@ -1343,6 +1343,41 @@ test("a reworded fact is accepted and flagged, but it cannot sit on an unrelated
     "paraphrased",
     "unquoted_number",
   ]);
+  // A date the host supplied (the work's day, an end date) is not a number the owner said,
+  // in any of the ways a note writes it; another number, or another day, still is.
+  const days = ["2026-11-05", "2026-12-01"];
+  for (const value of [
+    "Asked for an aisle seat on 5 November",
+    "Asked for an aisle seat on 05 Nov 2026",
+    "Asked on November 5th, 2026 for an aisle seat",
+    "Asked for an aisle seat (2026-11-05)",
+    "Wants an aisle seat until 1 December",
+  ])
+    assert.deepEqual(
+      quoteFlags("Get me an aisle seat", value, days),
+      ["paraphrased"],
+      value,
+    );
+  assert.deepEqual(
+    quoteFlags(
+      "Get me an aisle seat",
+      "Asked for 2 aisle seats on 5 November",
+      days,
+    ),
+    ["paraphrased", "unquoted_number"],
+  );
+  assert.deepEqual(
+    quoteFlags(
+      "Get me an aisle seat",
+      "Asked for an aisle seat on 6 November",
+      days,
+    ),
+    ["paraphrased", "unquoted_number"],
+  );
+  assert.deepEqual(
+    quoteFlags("Get me an aisle seat", "Asked for an aisle seat on 5 November"),
+    ["paraphrased", "unquoted_number"],
+  );
   assert.deepEqual(
     quoteFlags("I want aisle seats", "Does not want aisle seats"),
     ["paraphrased", "added_negation"],

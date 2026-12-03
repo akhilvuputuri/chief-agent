@@ -852,13 +852,12 @@ test("a rewrite cannot widen a fact by calling it dated, fill out a note, or tur
               reason: "Test",
             },
           ],
-          // A note filled out with things the owner never said.
+          // A note filled out with a sum and a payment the owner never mentioned.
           [
             "repair_fact",
             {
               fact: "r1",
-              value:
-                "Asked Chief to email the accountant about aisle seat invoices",
+              value: "Asked Chief to pay 300 for an aisle seat",
               quote,
               durability: "one_off",
               reason: "Test",
@@ -896,6 +895,10 @@ test("a rewrite cannot widen a fact by calling it dated, fill out a note, or tur
   assert.match(refusals[0], /must use only the owner's words from the quote/);
   assert.match(refusals[1], /more than a year away/);
   assert.match(refusals[2], /adds to what the owner said/);
+  // The refusal names what was added, so the second try can take it out.
+  assert.match(refusals[2], /unquoted_number/);
+  assert.match(refusals[2], /unquoted_payment/);
+  assert.doesNotMatch(refusals[2], /loosely_quoted|paraphrased/);
   assert.match(refusals[3], /stays one/);
   assert.match(refusals[4], /stays one/);
   assert.match(refusals[5], /Only a contradicted fact is retired/);
@@ -1091,6 +1094,107 @@ test("how often a key was repaired stays with it through new evidence and a roll
     [restored.value, restored.source.repairs, result.narrowed],
     ["Asked for an aisle seat on the Tokyo flight", 2, 1],
   );
+});
+
+test("a note may spell out the owner's shorthand and carry the day of its message", async (t) => {
+  const db = await setup(t);
+  const notes = await learned(
+    db,
+    "notes",
+    "Keeps mtg notes in GD",
+    "pls put mtg notes in GD for tmrw",
+  );
+  await judged(db, [verdict(notes, "overstated"), ...good]);
+  const { adapter, inputs } = model(() => [
+    [
+      "repair_fact",
+      {
+        fact: "r1",
+        value:
+          "On 24 November asked for the meeting notes to go in Google Drive for the next day",
+        quote: "pls put mtg notes in GD for tmrw",
+        durability: "one_off",
+        reason: "One request, with its abbreviations spelled out",
+      },
+    ],
+    ["repair_finish", {}],
+  ]);
+  const result = await repair(db, adapter);
+  // Accepted on the first call: under half its words are the quote's, which is rewording.
+  assert.equal(inputs.length, 1);
+  assert.deepEqual([result.narrowed, result.refused], [1, 0]);
+  const note = (await head(db, "notes"))!;
+  assert.equal(isNote(note), true);
+  // The day is the message's own, shown to the repair: no unquoted_number for it.
+  assert.deepEqual(note.flags, ["loosely_quoted", "paraphrased"]);
+});
+
+test("a fact the host refuses every proposal for is tried as often as a key may be repaired, then left", async (t) => {
+  const db = await setup(t);
+  const seat = await learned(
+    db,
+    "seat",
+    "Prefers aisle seats",
+    "Get me an aisle seat on the Tokyo flight",
+  );
+  const tea = await learned(
+    db,
+    "tea",
+    "Prefers green tea",
+    "Order a green tea for me",
+  );
+  await judged(db, [verdict(seat, "overstated"), verdict(tea, "overstated")]);
+  await judged(db, good);
+  const refused = (fact: string, quote: string): Call => [
+    "repair_fact",
+    {
+      fact,
+      value: "Always asked for this",
+      quote,
+      durability: "one_off",
+      reason: "Test",
+    },
+  ];
+  const seatQuote = "Get me an aisle seat on the Tokyo flight";
+  const teaQuote = "Order a green tea for me";
+  // First night: both refused twice, so neither has a decision.
+  const first = await repair(
+    db,
+    model(() => [refused("r1", seatQuote), refused("r2", teaQuote)]).adapter,
+  );
+  assert.deepEqual([first.untouched, first.refused], [2, 4]);
+  assert.deepEqual(
+    (await events(db, "repair.applied")).map((e) => [e.key, e.action]),
+    [
+      ["seat", "undecided"],
+      ["tea", "undecided"],
+    ],
+  );
+  // Second night: the seat is rewritten, the tea refused again.
+  const second = await repair(
+    db,
+    model(() => [
+      [
+        "repair_fact",
+        {
+          fact: "r1",
+          value: "Asked for an aisle seat on the Tokyo flight",
+          quote: seatQuote,
+          durability: "one_off",
+          reason: "One flight",
+        },
+      ],
+      refused("r2", teaQuote),
+    ]).adapter,
+  );
+  assert.deepEqual([second.candidates, second.narrowed], [2, 1]);
+  const note = (await head(db, "seat"))!;
+  // The undecided night counted: the rewrite was the key's second try.
+  assert.equal(note.source.repairs, REPAIR_LIMITS.attempts);
+  // Both keys have had their tries; a new fault on the note does not bring either back.
+  await judged(db, [verdict(note, "overstated")], 0);
+  assert.equal(await due(db), false);
+  assert.equal((await head(db, "tea"))!.id, tea.id);
 });
 
 test("the repair keeps what the owner was pointing at, in brackets backed by Chief's words, and refuses a want carried in them", async (t) => {
