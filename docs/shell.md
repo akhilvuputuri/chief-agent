@@ -217,3 +217,5 @@ Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
 - **Not a tool call:** nothing in `runtime_calls`. The task's `delivery_context` records `source: "command"` and the run the command belonged to.
 
 Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
+
+> **Update, 3 December 2026 (released):** this section is live in `a6c420d8` (PR 565). No command has asked for a turn in production yet.

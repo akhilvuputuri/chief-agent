@@ -1,3 +1,13 @@
+## A command asks for a turn (3 December 2026)
+
+- **Code.** `commandWaker` in `src/tool-bridge.ts` and `chief wake` in `bin/chief`: a command queues a background turn of Chief's own whose request is the script's text. Such a run is treated as a routine's run is (`src/agent.ts`, `src/routines.ts`, `src/main.ts`): quiet on the way, allowed to finish with nothing sent, its task done once it has answered, its reply labelled.
+- **Why.** Only a routine's command could start a model turn, by printing. A job left running from a conversation could not have Chief look at its result. See [journal 228](journey/228-a-command-asks-for-a-turn.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `6fcda991` with notes, then the corrected head `907cad49`.
+- **Release.** [PR 565](https://github.com/akhilvuputuri/chief-agent/pull/565) merged as `a6c420d8`; `checks` run 47104769259 and `release` run 47105535036 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning. The `chief` command in the container has `wake`.
+- **Not measured.** A wake from a command in production.
+- **Known limits.** A restart pauses queued and running background tasks, so a wake can be lost. A woken turn that does not end with an answer stays paused.
+
 ## A command tells the owner something (3 December 2026)
 
 - **Code.** `commandNotifier` in `src/tool-bridge.ts` and `chief notify` in `bin/chief`: a command sends the owner one message through the bridge and prints nothing. It goes out through `sendWorkMessage`, to the general chat, under a line naming the routine or saying a command sent it; waiting approval cards go out with it.
