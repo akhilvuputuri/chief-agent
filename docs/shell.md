@@ -109,6 +109,8 @@ Still not built: file tools beside the shell (read, write, edit), history, and a
 
 [Journal 224](journey/224-file-tools-and-history-for-the-home.md). Tested, not yet released. It replaces "file tools beside the shell" and "history" in the not-built lists above.
 
+> **Update, 3 December 2026 (released):** this section is live in `123796e7` (PR 557). On the host the home holds no file and no repository yet; the first shell command or file write makes it. Not yet used by a real request.
+
 **Three file tools**, offered wherever the shell is, taking a path that is absolute or relative to the home:
 
 | Tool         | Input                                          | Result                                                                      |

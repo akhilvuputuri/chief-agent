@@ -4,6 +4,8 @@ Branch `feat/home-file-tools`. Three tools beside the shell read, write and edit
 
 Next: independent review and release; then a real request that writes and changes a script. Not built: a backup of the home (a copy off the host is the owner's decision). After this, Phase 4 (skills as folders in the home).
 
+> **Update, 3 December 2026:** live in `123796e7` (PR 557, reviewed head `d1ad8ab3`); the gateway is healthy on it. No request has used the tools or the history yet. Next: a real request; then Phase 4 (skills as folders in the home).
+
 # The nightly backup stalled the host every morning — fix tested, not yet released, 3 December 2026
 
 Branch `fix/backup-streams`. The backup's encryption read the whole 1 GB dump into memory on the 2 GB host, so every application container failed its health checks for 12 to 16 minutes around 11:20 Singapore time, every day. The script now encrypts as a stream ([journal 223](journey/223-the-backup-held-the-dump-in-memory.md)). An ordinary release installs it.

@@ -1,7 +1,7 @@
 # 224 — How does Chief change one line of a file, and get the old one back?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: tested, not yet reviewed or released. Phase 3 ("File tools" and "History") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 in `123796e7` (PR 557); no request has used the file tools or the history yet. Phase 3 ("File tools" and "History") of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -84,9 +84,28 @@ Wording corrected from its nits: what "over 5 MiB" means for a file that grows, 
   - **The history is on the same disk and volume as the home.** It is an undo, not a backup.
   - **Nothing prunes the history.**
 
+### Release closure — 2026-12-03
+
+[PR 557](https://github.com/akhilvuputuri/chief-agent/pull/557) merged as `123796e7`. An independent review (Claude Opus 5.5) approved head `3932156e` with the five items in the Review section, and then the corrected head `d1ad8ab3`; it ran `tests/home-files.test.ts` on both (14 of 14) and repeated the git steps in a repository of its own. Every PR check passed on `d1ad8ab3`. On main, `checks` run 47052713028 and `release` run 47053506543 succeeded.
+
+Tested before the merge:
+
+- `tests/home-files.test.ts` (14 tests), `tests/shell-tool.test.ts`, `tests/routines.test.ts` and `tests/file-tools.test.ts` passed locally on the final head, with the type check and the format check, and all of hosted CI passed.
+- A full local check, run before the last two changes, had one failure: `tests/calendar-approval.test.ts`, "a draft carries its deadline, and recent cards stay visible with their real status" ([journal 217](217-cards-and-jobs-as-they-are.md)'s test). This change does not touch it, and the file passed 17 of 17 alone. It failed the same way once in the full local run for PR 555, so it is an intermittent failure of that test under a full parallel run, not yet diagnosed.
+
+Measured on the host over SSH after the release, read-only:
+
+- `RELEASE` is `123796e7` and all seven containers are healthy; the gateway logged no warning or error after starting.
+- The gateway's built code contains `home-files.js` and `home-history.js`, and `file_edit` appears in its protocol, runtime and tools.
+- `/home/chief` holds only the empty `.outputs` folder. There is no `.git` yet: the repository is made by the first shell command or file write.
+- Memory 1,242 of 1,906 MB used, swap 890 MB, disk 62%.
+
+Not measured: a file tool, a snapshot or an undo in production. No owner message arrived in that window.
+
 ## Follow-up and next iteration
 
-- A real test: ask Chief to write a small script, change it, and undo the change.
+- A real test: ask Chief to write a small script, change it, and undo the change. Afterwards `/home/chief/.git` should exist with one commit per change.
+- The intermittent failure of the calendar card test in full local runs (see the release closure).
 - After a few weeks of use: the size of `~/.git`, how many commits a day, and whether anything Chief wanted back was over 5 MiB.
 - A copy of the database and the home off the host (the owner's decision).
 - Phase 4: skills as folders in the home, with the history as their undo (decision D6).

@@ -1,3 +1,13 @@
+## File tools and history for Chief's home (3 December 2026)
+
+- **Code.** `src/home-files.ts`: `file_read`, `file_write` and `file_edit`, a text file by its path. `src/home-history.ts`: with the persistent home, the host commits what changed in `/home/chief` after every shell command and file write (files up to 5 MiB that `~/.gitignore` does not list). `src/observations.ts`: the shell and `file_read` have their own projection limits.
+- **Why.** Chief could only write a file through a quoted shell command, had no undo for what it wrote, and a shell output over 12,000 characters reached the model without its end or the name of the file holding the rest. See [journal 224](journey/224-file-tools-and-history-for-the-home.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `3932156e` with five should-fix items, then the corrected head `d1ad8ab3`.
+- **Release.** [PR 557](https://github.com/akhilvuputuri/chief-agent/pull/557) merged as `123796e7`; `checks` run 47052713028 and `release` run 47053506543 succeeded. An ordinary release: no database, Compose or image change.
+- **On the host.** All seven containers healthy, no gateway warning. The home holds no file and no repository yet; the first shell command or file write makes it.
+- **Not measured.** A file tool, a snapshot or an undo in production.
+- **Not built.** A backup of the home: the nightly backup stays on the same host, and a copy off the host is the owner's decision.
+
 ## The nightly backup encrypts as a stream (3 December 2026)
 
 - **Code.** `deploy/backup-database.sh`: `-stream` on the `openssl cms -encrypt` command. `tests/backup-script.test.ts`: a round trip with the script's own options. `src/file-space.ts`: a file's type is guessed from its name when a tool gave only the generic one.
