@@ -12,6 +12,8 @@ Next: independent review and release; then ask Chief for a real check every few 
 
 > **Update, 3 December 2026:** merged as `59e72659` (PR 541, reviewed head `21e83417`) but not live: a registry login failed in main's checks, the release was skipped, and the re-run never started. It goes out with the next merge to main. The host is on `baa8f5e2`.
 
+> **Update, 3 December 2026 (later):** live in `5b34e14b` (PR 544, the note recording the skipped release); the gateway is healthy on it. No routine has run on it yet.
+
 # Chief upgrade plan, Phase 1: the shell — tested, not yet released, 2 December 2026
 
 Branch `feat/shell-tool`. The coordinator gets a `shell` tool that runs commands in the gateway container, by the owner's decision of 30 November ([journal 213](journey/213-chief-gets-a-shell.md), [the shell](shell.md)). The image gains `curl`, `jq`, `git` and Python; there is no Compose change.

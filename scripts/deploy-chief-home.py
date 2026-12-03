@@ -22,7 +22,7 @@ LIVE = pathlib.Path('/opt/hermes-companion')
 LOCK = pathlib.Path('/var/lock/companion-release.lock')
 # Baseline: main when this change was built (verify before rollout).
 # Reconcile with the live RELEASE immediately before rollout; never rewrite RELEASE to match.
-BASE = '59e72659b02fe89713363f63a794df5044f073e0'
+BASE = '5b34e14b9bc2aeda58b5518c517ed498ea4c4684'
 BASES = {BASE}
 IMAGE = 'hermes-companion-gateway'
 CONTAINER = 'hermes-companion-gateway-1'

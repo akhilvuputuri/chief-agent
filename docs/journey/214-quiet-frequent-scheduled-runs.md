@@ -1,7 +1,7 @@
 # 214 — What stops "check every few minutes and tell me when it changes"?
 
 Work date(s): 2026-12-02 to 2026-12-03. Written/revised: 2026-12-03.
-Status: merged 3 December 2026 (Singapore time) as `59e72659` (PR 541); not released by its own merge, see the release note below. Phase 2 of [the upgrade plan](../chief-computer-plan.md), the part that needs no database change. Design: [scheduled routines](../scheduled-routines.md), update of 3 December.
+Status: released 3 December 2026 in `5b34e14b`, the merge after its own (`59e72659`, PR 541); no routine has used it in production yet. Phase 2 of [the upgrade plan](../chief-computer-plan.md), the part that needs no database change. Design: [scheduled routines](../scheduled-routines.md), update of 3 December.
 
 ## User-visible problem and preceding iteration
 
@@ -81,6 +81,14 @@ The merge was not released:
 - Measured on the host over SSH at that point: `RELEASE_SHA` is still `baa8f5e2` and the gateway is healthy.
 
 No release guard was bypassed. The commit is released by the next merge to main, whose own `checks` run publishes an image for the new head. That merge is the change that adds this note. The closure, with the host's state, is recorded with the next change.
+
+### Release closure — 2026-12-03
+
+[PR 544](https://github.com/akhilvuputuri/chief-agent/pull/544), the note above, merged as `5b34e14b` after an independent review (Claude Opus 5.5) approved head `ad043183`. On main, `checks` run 47000236100 and `release` run 47000910697 succeeded, which released this change with it.
+
+Measured on the host over SSH just after: `RELEASE_SHA` is `5b34e14b`, the gateway is healthy, and it logged no warning or error in its first twenty minutes. No routine ran in that window.
+
+Two corrections to the note above, from that review: of the 12 checks on head `21e83417`, 11 passed and the image job was skipped, as it is on every pull request. And if GitHub ever starts the stuck re-run of run 46929641682, its release step will fail at "verify current main" and comment "not verified" on PR 541; that is expected and is not a new incident.
 
 ## Follow-up and next iteration
 
