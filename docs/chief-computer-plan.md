@@ -170,6 +170,8 @@ Release: Compose change, so operator rollout (with Phase 2).
 
 Owner decisions: D5.
 
+> **Update, 3 December 2026:** the volume, the executable home and item 2.3 (scheduled commands) are built in one change with one operator rollout ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)). Decision D5 is taken as recommended: the home only, no writable root. File tools, the Telegram file bridges, history and the backup are not in it; 2.7 (pruning) waits for real numbers.
+
 ### Phase 4: skills that carry scripts
 
 Goal: Chief learns a method once and reuses it, including the code.

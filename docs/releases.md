@@ -1,3 +1,12 @@
+## A home that lasts, and scheduled commands (3 December 2026)
+
+- **Code.** `compose.yaml`: a named volume `chief-home` at `/home/chief` in the gateway and `CHIEF_HOME`. `Dockerfile`: the directory, owned by the gateway's user, and `PIP_BREAK_SYSTEM_PACKAGES=1`. `src/main.ts`, `src/shell-tool.ts`, `src/runtime.ts`: the shell's home is that volume when it can be written, and the description says which home the model has. `db/038_script_routines.sql` (additive columns), `src/protocol.ts`, `src/routines.ts`: a routine may carry a command that the host runs at each occurrence with no model turn; a printed result is sent as it is or wakes Chief, as `on_output` says, and a failed command always wakes Chief; a quiet run's line is kept on its occurrence.
+- **Why.** Nothing Chief wrote survived a release, and every scheduled check was a model turn. See [journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md), [the shell](shell.md) and [scheduled routines](scheduled-routines.md).
+- **Unchanged.** The gateway is read-only apart from the volume, non-root and without added capabilities; approvals and the integration rules; Postgres is not restarted.
+- **Not built.** A backup of the home, history, file tools, pruning of occurrence rows.
+- **Not measured.** Anything in the container: the image could not be run where this was built, so the rollout script checks the home before it keeps the release.
+- **Deployment.** Needs the operator rollout `scripts/deploy-chief-home.py` (migration 038 and the Compose change). Not merged or rolled out. Update this entry on release.
+
 ## Quiet, frequent scheduled runs (3 December 2026)
 
 - **Code.** `src/schedule.ts`: no hourly minimum; any interval of a minute or more and any five-field cron expression, for routines, reminders and watch schedules. `src/answer.ts`, `src/agent.ts`, `src/routines.ts`: `finish_turn` takes `silent`, which the host honours only for a routine's run that ended with an answer and has no approval waiting; nothing is then saved for sending and the task is done. `src/routines.ts`: a routine's run may change or cancel its own routine; an earlier run that failed no longer blocks the next one and is cancelled as it launches, while one that is queued, running or waiting for the owner still does; a routine that keeps failing reports it once; the scheduler records the routine on the task it creates. `plugins/registry.json`: the routine tools are no longer delegated, so the coordinator has them. `src/main.ts`: no typing indicator or progress messages for a routine's run. `src/work-worker.ts`: three background turns at once in place of one. `src/shell-tool.ts`: the command's output pipes have an error listener.
@@ -8,6 +17,8 @@
 - **Deployment.** Not yet recorded as live. Update this entry on release.
 
 > **Update, 3 December 2026: merged, not yet live.** [PR 541](https://github.com/akhilvuputuri/chief-agent/pull/541) merged as `59e72659` after an independent review (Claude Opus 5.5) approved head `21e83417`. Main's `checks` run 46929641682 failed in "publish gateway image" at its `ghcr.io` login, so the `release` run was skipped, and GitHub never started the re-run that was requested. The host still reports `baa8f5e2`. The commit goes out with the next merge to main; see [journal 214](journey/214-quiet-frequent-scheduled-runs.md).
+
+> **Update, 3 December 2026: live.** [PR 544](https://github.com/akhilvuputuri/chief-agent/pull/544) merged as `5b34e14b`; `checks` run 47000236100 and `release` run 47000910697 succeeded. The host reports `5b34e14b`, which contains this change, and a healthy gateway with no warning or error in its first twenty minutes. No routine has run on it yet.
 
 ## Chief gets a shell (2 December 2026)
 

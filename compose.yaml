@@ -106,6 +106,8 @@ services:
         "/migrations/036_study_resources.sql",
         "-f",
         "/migrations/037_google_connections.sql",
+        "-f",
+        "/migrations/038_script_routines.sql",
       ]
     depends_on:
       postgres: { condition: service_healthy }
@@ -195,12 +197,15 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${CHIEF_TRACE_ENDPOINT-http://agentwatch:4318}
       OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: ${CHIEF_TRACE_CONTENT:-true}
       AGENTWATCH_API_KEY: ${AGENTWATCH_API_KEY:-}
+      # Chief's home (docs/shell.md): the shell's working directory, on the volume below.
+      CHIEF_HOME: /home/chief
     ports: ["127.0.0.1:3000:3000"]
     networks: [default, browser-control, public-browser-control]
     depends_on:
       migrate: { condition: service_completed_successfully }
     read_only: true
     tmpfs: [/tmp]
+    volumes: ["chief-home:/home/chief"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
@@ -389,3 +394,4 @@ networks:
 volumes:
   postgres-data:
   agentwatch-data:
+  chief-home:

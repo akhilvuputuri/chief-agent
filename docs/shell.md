@@ -75,3 +75,16 @@ What this does not prevent: a command can still read the gateway's environment f
 `tests/shell-tool.test.ts`: exit codes and pipes; files but not variables carrying over; a long output saved whole and read back by the next command; a binary output saved byte for byte; a runaway output saved only to the bound; an output file that cannot be written; the `PATH` kept and secret names in any case; timeout and cancel killing the process group; a background process not holding the call; secrets absent from the environment and removed from returned text; availability, classification and schema; and a model turn that reads a failing command as a result.
 
 > **Update, 3 December 2026:** live in `baa8f5e2` (PR 540). In the production container curl 7.88.1, jq 1.6, Python 3.11.2, git 2.39.5 and ripgrep 13.0.0 run as user `node`. The command's output pipes now have an error listener ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)). A routine's run can stay quiet and run more often than hourly since that change, which removes the second item under "Not built yet" except for commands that run without a model turn.
+
+## Update, 3 December 2026: a home that lasts
+
+[Journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md). Built and tested; it takes effect with the operator rollout described there. Where this section differs from "The scratch home, and its limits" above, this section is current once the rollout has run.
+
+- **Home.** `$HOME` is `/home/chief`, a named volume (`chief-home`) on the host's disk. Compose sets `CHIEF_HOME` to it. What Chief puts there stays across restarts and releases.
+- **Executable.** Files there can be run directly, so a downloaded program, a script with a shebang and a Python virtual environment with compiled packages work. `/tmp` is unchanged: memory, emptied on restart, `noexec`.
+- **Python packages.** The image sets `PIP_BREAK_SYSTEM_PACKAGES=1`, so `pip install` falls back to `$HOME/.local`, which is on `PATH`. System packages still cannot be added: the root filesystem is read-only and the user is not root.
+- **Fallback.** Without `CHIEF_HOME`, or when the directory cannot be written, the shell uses the scratch home as before and logs `shell.home_unavailable`. The tool description tells the model which home it has.
+- **Saved outputs** go to `$HOME/.outputs` on the disk, still at most 20 MiB a stream and removed after an hour: the disk is shared with Postgres.
+- **Scheduled commands** run there too ([scheduled routines](scheduled-routines.md), update of the same date), so a check can keep its state in a file.
+
+Not built yet: a backup of the home, history or undo for what is written there, file tools beside the shell, and the bridges to Telegram files.

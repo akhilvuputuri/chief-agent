@@ -9,6 +9,8 @@
 
 > **Update, 3 December 2026:** Phase 0 is live apart from host hygiene (item 0.11), which waits for the owner: journal 212 in `2927a00b` (PR 539). The shell ([journal 213](docs/journey/213-chief-gets-a-shell.md), [design](docs/shell.md)) is live in `baa8f5e2` (PR 540); the model has not used it in production yet. Quiet, frequent scheduled runs ([journal 214](docs/journey/214-quiet-frequent-scheduled-runs.md)) are tested, not yet released. After that the plan needs one operator rollout for a database and a Compose change (scheduled commands with no model turn, a persistent home).
 
+> **Update, 3 December 2026 (later):** that change is built ([journal 215](docs/journey/215-a-home-that-lasts-and-scheduled-commands.md)): branch `feat/home-and-script-routines`, rollout script `scripts/deploy-chief-home.py`. Do not merge it without running the rollout straight after; until the rollout runs, the release refuses every later merge.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
