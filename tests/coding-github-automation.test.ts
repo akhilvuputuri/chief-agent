@@ -178,7 +178,7 @@ test("comments edited after a prior review get a new feedback identity; oversize
   f.comments[0].body = "x".repeat(8000);
   await assert.rejects(f.gh.inspect(f.t), /bounds/);
 });
-test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 215)", async () => {
+test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 216)", async () => {
   const f = fixture();
   // As GitHub returned one of Devin's findings before and after the coder's next push.
   const finding = {

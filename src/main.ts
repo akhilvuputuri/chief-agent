@@ -15,7 +15,8 @@ import { GatheringBrowsers } from "./gathering/sessions.js";
 import { BrowserRpc } from "./gathering/browser-client.js";
 import { formatTelegram } from "./telegram-format.js";
 import { recordFeedSent } from "./telegram-feeds.js";
-import { readFileSync } from "node:fs";
+import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CodingController } from "./coding/controller.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
@@ -215,6 +216,14 @@ if (
   throw startupError(
     "STARTUP_MIGRATION_018",
     "Stock watchlist migration 018 must be applied with the gateway stopped",
+  );
+if (
+  !(await db.query("SELECT 1 FROM runtime_migrations WHERE version=38")).rows
+    .length
+)
+  throw startupError(
+    "STARTUP_MIGRATION_038",
+    "Scheduled-command migration 038 must be applied with the gateway stopped",
   );
 if (
   !(await db.query("SELECT 1 FROM runtime_migrations WHERE version=20")).rows
@@ -823,7 +832,23 @@ const publicBrowser = publicBrowserRpc
   ? new PublicBrowser(db, publicBrowserRpc)
   : undefined;
 // The coordinator's shell (docs/shell.md): commands run in this container, where bash exists.
-const shellCandidate = new ShellTool();
+// Its home is the volume at CHIEF_HOME when Compose mounts one there and it can be written;
+// otherwise the scratch directory under /tmp, which is memory and emptied on restart.
+const shellHome = (() => {
+  const home = process.env.CHIEF_HOME;
+  if (!home) return undefined;
+  try {
+    mkdirSync(join(home, ".outputs"), { recursive: true });
+    accessSync(home, constants.W_OK);
+    return home;
+  } catch (error) {
+    opsLog("shell.home_unavailable", "warn", errorFields(error));
+    return undefined;
+  }
+})();
+const shellCandidate = shellHome
+  ? new ShellTool(shellHome, true)
+  : new ShellTool();
 const shellTool = shellCandidate.supported() ? shellCandidate : undefined;
 // The coordinator's browser shares the container (docs/public-browser.md).
 const browserTool = publicBrowserRpc
@@ -941,6 +966,7 @@ const availability: Record<string, boolean> = {
   ...(portfolio?.orders ? { portfolioDrafts: true } : {}),
   ...(gathering ? { gathering: true } : {}),
   ...(shellTool ? { shell: true } : {}),
+  ...(shellTool?.persistent ? { shellHome: true } : {}),
 };
 const assistant = new Assistant(
   db,
@@ -1256,7 +1282,15 @@ async function sendWorkMessage(user: string, text: string | Delivery) {
   if (delivery.runId)
     await assistant.recordDelivery(user, delivery.runId, delivery.reply);
 }
-const routineScheduler = new RoutineScheduler(db, (user) => allowed.has(user));
+const routineScheduler: RoutineScheduler = new RoutineScheduler(
+  db,
+  (user) => allowed.has(user),
+  undefined,
+  shellTool,
+  (user, occurrence, routine, text) =>
+    routineDelivery.output(user, occurrence, routine, text),
+);
+await routineScheduler.recover();
 const routineDelivery = new RoutineDelivery(
   db,
   sendWorkMessage,

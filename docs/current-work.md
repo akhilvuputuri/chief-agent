@@ -1,14 +1,24 @@
 # Outdated review comments are not redelivered — tested, not yet released, 3 December 2026
 
-Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line` ([journal 215](journey/215-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
+Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line` ([journal 216](journey/216-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
 
 Next: independent review and release; then read the inbox items of the next job whose coder fixes a Devin finding, where each comment should appear once.
+
+# Chief upgrade plan, Phases 2 and 3: a home that lasts, and scheduled commands — tested, waiting for the operator rollout, 3 December 2026
+
+Branch `feat/home-and-script-routines`. A named volume becomes Chief's home, so files, scripts and installed tools survive releases and can be executed; a routine may carry a command that the host runs with no model turn ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)).
+
+Next: independent review. Then it waits for the owner: this change has a migration and a Compose change, so it is merged only when `scripts/deploy-chief-home.py` can be run straight after (the journal has the commands). Host hygiene (plan item 0.11) also waits for the owner.
 
 # Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
 
 Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a failed run no longer blocks later ones; Chief has the routine tools itself; three background turns run at once.
 
 Next: independent review and release; then ask Chief for a real check every few minutes and read its runs. Still waiting for the owner: host hygiene (plan item 0.11), and one operator rollout for the database and Compose changes of Phases 2 and 3 (scheduled commands with no model turn, a persistent home).
+
+> **Update, 3 December 2026:** merged as `59e72659` (PR 541, reviewed head `21e83417`) but not live: a registry login failed in main's checks, the release was skipped, and the re-run never started. It goes out with the next merge to main. The host is on `baa8f5e2`.
+
+> **Update, 3 December 2026 (later):** live in `5b34e14b` (PR 544, the note recording the skipped release); the gateway is healthy on it. No routine has run on it yet.
 
 # Chief upgrade plan, Phase 1: the shell — tested, not yet released, 2 December 2026
 

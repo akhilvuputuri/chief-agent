@@ -22,10 +22,11 @@ export const SHELL_HEAD_CHARS = 12000;
 export const SHELL_TAIL_CHARS = 4000;
 export const SHELL_DEFAULT_TIMEOUT_S = 120;
 /**
- * Bytes of each stream this tool saves to its file. The scratch directory is memory in
- * production (the gateway's /tmp is a tmpfs of half the host's RAM, 954 MB on 2 December
- * 2026), so saving a runaway output whole would take that memory from the gateway and
- * Postgres. A command that needs more than this kept redirects its own output to a file.
+ * Bytes of each stream this tool saves to its file. A runaway output saved whole would take
+ * what the gateway and Postgres share with it: memory when the home is the scratch directory
+ * (the gateway's /tmp is a tmpfs of half the host's RAM, 954 MB on 2 December 2026), the
+ * host's one disk when the home is the persistent volume. A command that needs more than
+ * this kept redirects its own output to a file.
  */
 export const SHELL_SAVED_BYTES = 20 * 1024 * 1024;
 
@@ -154,14 +155,20 @@ export function shellEnvironment(
 export class ShellTool {
   /** The command's home and default working directory. */
   readonly home: string;
-  constructor(home = join(tmpdir(), "chief")) {
+  /**
+   * Whether the home outlasts a restart. False for the scratch directory under the system
+   * temporary directory; true for the volume Compose mounts at CHIEF_HOME (journal 215).
+   */
+  readonly persistent: boolean;
+  constructor(home = join(tmpdir(), "chief"), persistent = false) {
     this.home = home;
+    this.persistent = persistent;
   }
   /** Whether bash can be started here. */
   supported() {
     return spawnSync("bash", ["-c", "true"]).status === 0;
   }
-  /** Saved outputs older than an hour are removed: in production they occupy memory. */
+  /** Saved outputs older than an hour are removed: they occupy memory or the host's disk. */
   private async prune() {
     const directory = join(this.home, ".outputs");
     const cutoff = Date.now() - 3600_000;

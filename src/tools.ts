@@ -322,7 +322,7 @@ export class JobTools {
       a.operation === "routine_list" ||
       a.operation === "routine_history"
     )
-      return new RoutineTools(db).call(user, run, a);
+      return new RoutineTools(db, undefined, !!this.shell).call(user, run, a);
     if (
       a.operation === "news_source_add" ||
       a.operation === "news_source_remove" ||

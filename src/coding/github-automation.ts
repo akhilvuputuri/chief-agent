@@ -251,7 +251,7 @@ export class GitHubAutomation implements PrAutomationRepository {
        * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
        * it moves it when the lines above shift and sets it to null when the comment becomes
        * outdated. So the current line is no part of the identity: with it, the coder's own
-       * fix turned a handled comment into a new one (journal 215). An identity issued while
+       * fix turned a handled comment into a new one (journal 216). An identity issued while
        * the comment was still on the line it was written against is unchanged by this.
        */
       const identity = JSON.stringify({

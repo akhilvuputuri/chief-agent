@@ -1,4 +1,4 @@
-# 215 — Why did the coder get the same review comment twice?
+# 216 — Why did the coder get the same review comment twice?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
 Status: tested; not yet reviewed or released.
@@ -32,7 +32,9 @@ GitHub rewrites a review comment's `line` on later pushes: it sets it to null wh
 - `tests/coding-github-automation.test.ts`: a comment whose `line` moves, and then becomes null with its `position`, keeps its id, and that id equals the one the earlier code gave it while it was on its original line; the same words on another line, and an edited comment, get new ids.
 - `tests/coding-pi-owner-merge.test.ts`: the real PR reader feeds the real automation. A delivered comment that turns outdated starts no round and adds no inbox item; a second finding and an edited first one each start a round.
 
-Review, 3 December: an independent reviewer (Claude Opus 5.5) requested changes on head `858a627f`. The code was judged correct; the finding was a false statement, in the code comment and these records, that `line` equals `original_line` until a comment is outdated. GitHub also moves `line` while a comment stays current (the PR 528 example above), which the old id did not survive either. Corrected here: the wording, the "Not covered" item below, and a moved-line case in the test. Verdict on the corrected head: pending.
+Review, 3 December: an independent reviewer (Claude Opus 5.5) requested changes on head `858a627f`. The code was judged correct; the finding was a false statement, in the code comment and these records, that `line` equals `original_line` until a comment is outdated. GitHub also moves `line` while a comment stays current (the PR 528 example above), which the old id did not survive either. Corrected here: the wording, the "Not covered" item below, and a moved-line case in the test. The reviewer approved the corrected head `5064957b`, with one low note not acted on: three phrases still say outright that GitHub never changes `original_line`. All 12 PR checks passed on that head; Devin's status passed with its full review skipped ("trial expired and no credits remaining"), so Devin did not read this change.
+
+Later on 3 December main gained another journal 215 (PR 543), so this entry was renumbered from 215 to 216 and main at `4ce7d90b` was merged into the branch. The only conflicts were the three log files, where both sides are kept. Review of the merged head: pending.
 
 ## Verification and outcome
 

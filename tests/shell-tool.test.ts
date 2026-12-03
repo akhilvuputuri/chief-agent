@@ -299,6 +299,21 @@ test("shell is a core tool offered only where it is available, outside the write
   ).tools.find((t) => t.name === "shell")!.description;
   assert.match(description, /your own always-on machine/);
   assert.match(description, /exits non-zero is a result/);
+  // The model is told which kind of home it has (journal 215).
+  assert.match(description, /scratch directory held in memory/);
+  assert.doesNotMatch(description, /stays across restarts/);
+  const withHome = runtimeContext(
+    { shell: true, shellHome: true },
+    null,
+    undefined,
+    undefined,
+    true,
+  ).tools.find((t) => t.name === "shell")!.description;
+  assert.match(withHome, /stays across restarts and releases/);
+  assert.doesNotMatch(withHome, /scratch directory held in memory/);
+  assert.match(withHome, /exits non-zero is a result/);
+  assert.equal(new ShellTool().persistent, false);
+  assert.equal(new ShellTool("/home/chief", true).persistent, true);
   assert.throws(() =>
     action.parse({ operation: "shell", command: "true", timeoutSeconds: 601 }),
   );

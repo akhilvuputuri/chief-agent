@@ -1,10 +1,19 @@
 ## A review comment keeps its identity when a push makes it outdated (3 December 2026)
 
 - **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`. The text delivered to the coder is unchanged.
-- **Why.** GitHub rewrites a review comment's `line` on later pushes (null when the comment becomes outdated, a new number when lines above it shift), so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 215](journey/215-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Why.** GitHub rewrites a review comment's `line` on later pushes (null when the comment becomes outdated, a new number when lines above it shift), so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 216](journey/216-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
 - **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was still on the line it was written against keeps its id; one delivered after it had moved or become outdated, in a thread still unresolved, would be sent once more (no open coding PR has one). No cap, wait or round count was added. No database or Compose change.
 - **Not measured.** A production job after the fix; what the three repeat rounds cost.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+## A home that lasts, and scheduled commands (3 December 2026)
+
+- **Code.** `compose.yaml`: a named volume `chief-home` at `/home/chief` in the gateway and `CHIEF_HOME`. `Dockerfile`: the directory, owned by the gateway's user, and `PIP_BREAK_SYSTEM_PACKAGES=1`. `src/main.ts`, `src/shell-tool.ts`, `src/runtime.ts`: the shell's home is that volume when it can be written, and the description says which home the model has. `db/038_script_routines.sql` (additive columns), `src/protocol.ts`, `src/routines.ts`: a routine may carry a command that the host runs at each occurrence with no model turn; a printed result is sent as it is or wakes Chief, as `on_output` says, and a failed command always wakes Chief; a quiet run's line is kept on its occurrence.
+- **Why.** Nothing Chief wrote survived a release, and every scheduled check was a model turn. See [journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md), [the shell](shell.md) and [scheduled routines](scheduled-routines.md).
+- **Unchanged.** The gateway is read-only apart from the volume, non-root and without added capabilities; approvals and the integration rules; Postgres is not restarted.
+- **Not built.** A backup of the home, history, file tools, pruning of occurrence rows.
+- **Not measured.** Anything in the container: the image could not be run where this was built, so the rollout script checks the home before it keeps the release.
+- **Deployment.** Needs the operator rollout `scripts/deploy-chief-home.py` (migration 038 and the Compose change). Not merged or rolled out. Update this entry on release.
 
 ## Quiet, frequent scheduled runs (3 December 2026)
 
@@ -14,6 +23,10 @@
 - **Not built.** Scheduled commands with no model turn, a stored note for a quiet run and pruning of old occurrence rows, which need a database change.
 - **Not measured.** A real routine in production that polls and stays quiet; the token cost of a quiet run; three background turns at once on the host.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+> **Update, 3 December 2026: merged, not yet live.** [PR 541](https://github.com/akhilvuputuri/chief-agent/pull/541) merged as `59e72659` after an independent review (Claude Opus 5.5) approved head `21e83417`. Main's `checks` run 46929641682 failed in "publish gateway image" at its `ghcr.io` login, so the `release` run was skipped, and GitHub never started the re-run that was requested. The host still reports `baa8f5e2`. The commit goes out with the next merge to main; see [journal 214](journey/214-quiet-frequent-scheduled-runs.md).
+
+> **Update, 3 December 2026: live.** [PR 544](https://github.com/akhilvuputuri/chief-agent/pull/544) merged as `5b34e14b`; `checks` run 47000236100 and `release` run 47000910697 succeeded. The host reports `5b34e14b`, which contains this change, and a healthy gateway with no warning or error in its first twenty minutes. No routine has run on it yet.
 
 ## Chief gets a shell (2 December 2026)
 
