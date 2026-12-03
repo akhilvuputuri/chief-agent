@@ -15,6 +15,8 @@
 
 > **Update, 3 December 2026 (host disk):** the unused images on the host were removed with the owner's approval: 62% of the disk used, 22 GB free. What was removed and kept is in [the plan](docs/chief-computer-plan.md), under item 0.11; the backup and `coding_model_calls` parts of that item still wait for the owner.
 
+> **Update, 3 December 2026 (files):** the next part of Phase 3 is built on branch `feat/home-files` ([journal 222](docs/journey/222-files-in-and-out-of-the-home.md)): files the owner sends are kept in `~/inbox`, tools write to `~/files`, and a `fileId` is a path. Tested, not yet released; an ordinary release.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -90,3 +90,15 @@ What this does not prevent: a command can still read the gateway's environment f
 Not built yet: a backup of the home, history or undo for what is written there, file tools beside the shell, and the bridges to Telegram files.
 
 > **Update, 3 December 2026 (rolled out):** the home described above is live in `4ce7d90b`. On the host, `/home/chief` is owned by the gateway's user, sits on the ext4 disk without `noexec`, and `pip install` falls back to it ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)).
+
+## Update, 3 December 2026: files in and out of the home
+
+[Journal 222](journey/222-files-in-and-out-of-the-home.md). Tested, not yet released. It replaces "the bridges to Telegram files" in the not-built list above.
+
+- **`~/inbox`.** A photo, image, PDF or any other document the owner sends in Telegram is saved there, and the message the model reads names the path. Types that were refused before (a spreadsheet, a Word document, a ZIP, a scanned PDF) now reach Chief as a file to read with the shell. An invoice PDF taken by the private path still goes only to the encrypted vault.
+- **`~/files`.** The file tools' space is this directory: an email attachment, a browser print, screenshot or download, a ZIP and a merged PDF are written there and stay until removed.
+- **A `fileId` is a path.** `file_send`, `file_save`, `file_zip`, `file_merge` and the browser's `open` take any file's path, absolute or relative to the home, so a file the shell made can be sent to the owner.
+- **Bound.** The file tools carry at most 20 MiB a file, because its bytes pass through the gateway's memory. The shell has no such bound.
+- **Without a home** nothing changes: the in-memory file space, and the two refusals.
+
+Still not built: file tools beside the shell (read, write, edit), history, and a backup of the home.

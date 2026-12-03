@@ -1,4 +1,12 @@
 import { randomBytes } from "node:crypto";
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { ToolValidationError } from "./tool-errors.js";
 
 /** One file a tool made or fetched during a conversation. */
@@ -13,7 +21,7 @@ export type SpaceFile = {
   touchedAt: number;
 };
 
-// The space lives in the gateway's memory on a small server.
+// A file's bytes pass through the gateway's memory on a small server, wherever it is kept.
 export const FILE_MAX = 20 * 1024 * 1024;
 export const OWNER_MAX = 100 * 1024 * 1024;
 /** A file is dropped this long after it was put there or last sent, saved or zipped. */
@@ -30,15 +38,73 @@ export function spaceName(name: string) {
   );
 }
 
+/** What a tool says about a file it has just written to the home. */
+export const HOME_FILE_NOTE =
+  "Written to ~/files in your home directory; fileId is its path (its bytes are not shown here). It is an ordinary file the shell can read, change and remove. file_send sends it to the owner, file_save keeps a PDF in the vault, file_merge joins PDFs, file_zip bundles files.";
+
+const TYPES: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".zip": "application/zip",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".json": "application/json",
+  ".ics": "text/calendar",
+};
+const typeOf = (name: string) =>
+  TYPES[extname(name).toLowerCase()] ?? "application/octet-stream";
+
+/** Writes bytes under dir as name, adding " (2)", " (3)" before the ending while one exists. */
+export function writeUnique(dir: string, name: string, bytes: Uint8Array) {
+  mkdirSync(dir, { recursive: true });
+  const safe = spaceName(name);
+  for (let n = 1; ; n++) {
+    const path = join(
+      dir,
+      n === 1 ? safe : safe.replace(/(\.[^.]*)?$/, ` (${n})$1`),
+    );
+    try {
+      writeFileSync(path, bytes, { flag: "wx" });
+      return path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
+
+/** Saves a file the owner sent under ~/inbox and returns its path. */
+export function saveInbound(home: string, name: string, bytes: Uint8Array) {
+  return writeUnique(join(home, "inbox"), name, bytes);
+}
+
 /**
- * The coordinator's scratch space for files during a conversation: per owner, in memory
- * only, so a restart empties it. Files expire an hour after they were last touched, and
- * the oldest are dropped when an owner's files pass OWNER_MAX. Bytes never go to the model;
- * tools return a file's handle and facts.
+ * Where tools put files they make or fetch, and where the file tools find them.
+ *
+ * With a home (Chief's persistent directory, journal 215) it is the directory `files` there:
+ * a file's fileId is its path, it stays until removed, the shell sees the same files, and any
+ * other file on the machine can be named by its path too.
+ *
+ * Without one it is a scratch space per owner in memory, so a restart empties it: files
+ * expire an hour after they were last touched, and the oldest are dropped when an owner's
+ * files pass OWNER_MAX.
+ *
+ * Bytes never go to the model either way; tools return a file's handle and facts.
  */
 export class FileSpace {
   private readonly owners = new Map<string, Map<string, SpaceFile>>();
-  constructor(private readonly now: () => number = Date.now) {}
+  /** Where a file written here came from, by path. Forgotten on restart. */
+  private readonly sources = new Map<string, string>();
+  constructor(
+    private readonly now: () => number = Date.now,
+    readonly home?: string,
+  ) {}
 
   put(
     user: string,
@@ -47,8 +113,22 @@ export class FileSpace {
     if (!file.bytes.length) throw new ToolValidationError("The file is empty");
     if (file.bytes.length > FILE_MAX)
       throw new ToolValidationError(
-        "Files in the file space are at most 20 MiB each",
+        this.home
+          ? "The file tools carry files of at most 20 MiB each"
+          : "Files in the file space are at most 20 MiB each",
       );
+    if (this.home) {
+      const path = writeUnique(join(this.home, "files"), file.name, file.bytes);
+      this.sources.set(path, file.source);
+      return {
+        fileId: path,
+        name: basename(path),
+        mimeType: file.mimeType,
+        bytes: file.bytes.length,
+        source: file.source,
+        ageMinutes: 0,
+      };
+    }
     this.prune();
     const files = this.owners.get(user) ?? new Map<string, SpaceFile>();
     this.owners.set(user, files);
@@ -75,8 +155,45 @@ export class FileSpace {
     return describe(entry, at);
   }
 
-  /** The file, touched so it stays another hour; refused when it is gone. */
+  /** A file on disk by its path: absolute, or relative to the home (with or without ~/). */
+  private read(home: string, id: string): SpaceFile {
+    const path = isAbsolute(id)
+      ? resolve(id)
+      : resolve(home, id.replace(/^~\//, ""));
+    let size: number;
+    let at: number;
+    try {
+      const stat = statSync(path);
+      if (!stat.isFile()) throw new Error("not a file");
+      size = stat.size;
+      at = stat.mtimeMs;
+    } catch {
+      throw new ToolValidationError(
+        `No file at ${path}. A fileId is a file's path, absolute or relative to your home; file_list shows ~/files, and the shell shows the rest.`,
+      );
+    }
+    if (!size) throw new ToolValidationError(`${path} is empty`);
+    if (size > FILE_MAX)
+      throw new ToolValidationError(
+        `${path} is larger than 20 MiB, the most the file tools carry. Split or compress it with the shell.`,
+      );
+    return {
+      fileId: path,
+      name: spaceName(basename(path)),
+      mimeType: typeOf(path),
+      bytes: readFileSync(path),
+      source: this.sources.get(path) ?? `file:${path}`,
+      createdAt: at,
+      touchedAt: at,
+    };
+  }
+
+  /**
+   * The file. In memory it is touched so it stays another hour, and refused when it is gone;
+   * with a home the id is a path and the file is read from disk.
+   */
   get(user: string, fileId: string) {
+    if (this.home) return this.read(this.home, fileId);
     this.prune();
     const files = this.owners.get(user);
     const file = files?.get(fileId);
@@ -91,6 +208,38 @@ export class FileSpace {
   }
 
   list(user: string) {
+    if (this.home) {
+      const dir = join(this.home, "files");
+      const at = this.now();
+      let names: string[];
+      try {
+        names = readdirSync(dir);
+      } catch {
+        return [];
+      }
+      return names
+        .flatMap((name) => {
+          const path = join(dir, name);
+          try {
+            const stat = statSync(path);
+            return stat.isFile() ? [{ path, name, stat }] : [];
+          } catch {
+            return [];
+          }
+        })
+        .sort(
+          (a, b) =>
+            a.stat.mtimeMs - b.stat.mtimeMs || a.name.localeCompare(b.name),
+        )
+        .map(({ path, name, stat }) => ({
+          fileId: path,
+          name,
+          mimeType: typeOf(name),
+          bytes: stat.size,
+          source: this.sources.get(path) ?? `file:${path}`,
+          ageMinutes: Math.max(0, Math.floor((at - stat.mtimeMs) / 60_000)),
+        }));
+    }
     this.prune();
     const at = this.now();
     return [...(this.owners.get(user)?.values() ?? [])].map((f) =>

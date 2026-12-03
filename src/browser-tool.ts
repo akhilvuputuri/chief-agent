@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { BrowserClient } from "./gathering/browser-client.js";
 import type { GmailTools } from "./gmail.js";
-import type { FileSpace } from "./file-space.js";
+import { HOME_FILE_NOTE, type FileSpace } from "./file-space.js";
 import type { browserAction } from "./protocol.js";
 import { publicBrowserCommand } from "./public-browser/commands.js";
 import { visible } from "./public-browser/client.js";
@@ -168,7 +168,7 @@ export class BrowserTool {
       return {
         ...file,
         ...(result.pages ? { pages: result.pages } : {}),
-        note: FILE_NOTE,
+        note: files.home ? HOME_FILE_NOTE : FILE_NOTE,
       };
     };
     if (a.action === "open") return this.open(user, a, files, send);
@@ -339,9 +339,13 @@ export class BrowserTool {
       name: withExtension(name, "pdf"),
       mimeType: "application/pdf",
       bytes: Buffer.from(String(result.data ?? ""), "base64"),
-      source: `merge:${pdfs.map((f) => f.fileId).join(",")}`,
+      source: `merge:${pdfs.map((f) => f.fileId).join(",")}`.slice(0, 2000),
     });
-    return { ...file, pages: result.pages, note: FILE_NOTE };
+    return {
+      ...file,
+      pages: result.pages,
+      note: files.home ? HOME_FILE_NOTE : FILE_NOTE,
+    };
   }
   /** Ends the run's browser session; never fails the run. */
   async release(user: string, run: string) {

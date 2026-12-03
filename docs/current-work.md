@@ -1,3 +1,9 @@
+# Chief upgrade plan, Phase 3 (bridges): files in and out of the home — tested, not yet released, 3 December 2026
+
+Branch `feat/home-files`. With a home, the file tools' space is `~/files` and a `fileId` is a path, so the shell and the file tools see the same files and `file_send` can send anything the shell made. Files the owner sends in Telegram are kept in `~/inbox`, and a type that was refused before now reaches Chief as a file ([journal 222](journey/222-files-in-and-out-of-the-home.md)). No database or Compose change.
+
+Next: independent review and release; then a real file sent from Telegram. After that, file tools beside the shell, history and the backup of the home.
+
 # Fixes found by reading two fortnights of traces — live in `be32b61f`, 3 December 2026
 
 Six changes, each from an issue filed after reading production traces in agentwatch (30 October to 22 November), all merged and released on 3 December after independent review:

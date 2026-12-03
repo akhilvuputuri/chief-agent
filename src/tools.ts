@@ -39,7 +39,13 @@ import { isSingaporeAction } from "./singapore/schema.js";
 import { keywordSearch, type Embedder, type MailIndex } from "./mail-recall.js";
 import { recall } from "./recall.js";
 import { isLearned, MemoryStore } from "./memory.js";
-import { FileSpace, FILE_MAX, describe, spaceName } from "./file-space.js";
+import {
+  FileSpace,
+  FILE_MAX,
+  HOME_FILE_NOTE,
+  describe,
+  spaceName,
+} from "./file-space.js";
 import type { BrowserTool } from "./browser-tool.js";
 import type { ShellTool } from "./shell-tool.js";
 import type { MediaOutbox } from "./media-outbox.js";
@@ -72,7 +78,7 @@ export class JobTools {
     readonly linkTools?: LinkTools,
     /** Where file_send queues documents to follow the run's reply. */
     private media?: MediaOutbox,
-    /** The coordinator's per-owner scratch space for files, in memory. */
+    /** Where tools put files: ~/files in Chief's home, or a per-owner space in memory. */
     readonly files: FileSpace = new FileSpace(),
     /** The coordinator's browser, in the public-browser container. */
     readonly browser?: BrowserTool,
@@ -453,7 +459,9 @@ export class JobTools {
           ...facts,
           fileId: file.fileId,
           name: file.name,
-          note: "The attachment is in the file space as fileId (its bytes are not shown here). file_send sends it to the owner, file_save keeps a PDF in the vault, file_zip bundles files.",
+          note: this.files.home
+            ? HOME_FILE_NOTE
+            : "The attachment is in the file space as fileId (its bytes are not shown here). file_send sends it to the owner, file_save keeps a PDF in the vault, file_zip bundles files.",
         };
       }
       return this.gmail.call(
@@ -487,7 +495,9 @@ export class JobTools {
     if (a.operation === "file_list")
       return {
         files: this.files.list(user),
-        note: "Files stay an hour after last use and are gone after a restart.",
+        note: this.files.home
+          ? "These are the files in ~/files, where tools write what they make or fetch. They stay until removed. Any other file is named by its path; files the owner sends are in ~/inbox."
+          : "Files stay an hour after last use and are gone after a restart.",
       };
     if (a.operation === "file_send") {
       if (!this.media) throw new Error("Sending files is not configured");
@@ -552,14 +562,16 @@ export class JobTools {
       const zip = Buffer.concat(parts);
       if (zip.length > FILE_MAX)
         throw new ToolValidationError(
-          "The ZIP would be larger than 20 MiB, the file space's per-file bound; zip fewer files.",
+          this.files.home
+            ? "The ZIP would be larger than 20 MiB, the most the file tools carry; zip fewer files, or use zip in the shell."
+            : "The ZIP would be larger than 20 MiB, the file space's per-file bound; zip fewer files.",
         );
       const name = spaceName(a.name);
       return this.files.put(user, {
         name: /\.zip$/i.test(name) ? name : `${name}.zip`,
         mimeType: "application/zip",
         bytes: zip,
-        source: `zip:${files.map((f) => f.fileId).join(",")}`,
+        source: `zip:${files.map((f) => f.fileId).join(",")}`.slice(0, 2000),
       });
     }
     if (a.operation === "gmail_recall") {
