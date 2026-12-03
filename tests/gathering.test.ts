@@ -10,7 +10,7 @@ import { SpamOrTrashMessage } from "../src/tool-errors.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { WorkTools } from "../src/work.js";
 import { collectionZip, crc32 } from "../src/gathering/zip.js";
-import { invoiceFacts } from "../src/gathering/facts.js";
+import { invoiceFacts, privateInvoiceIntake } from "../src/gathering/facts.js";
 import { publicAddress, readUrl } from "../src/browser/policy.js";
 import { SubscriptionTools } from "../src/subscriptions.js";
 let pg: PGlite, db: Database, vault: FileVault, gather: Gathering;
@@ -98,6 +98,28 @@ test("PDF clues keep dates and amounts without payer/card/address content", () =
     ["DigitalOcean"],
   );
   assert.ok(service.serviceMonths.includes("2026-09"));
+});
+test("a PDF goes to the private vault on the owner's word or an active collection, not on its content alone", () => {
+  // Journal 219: two uncaptioned travel PDFs with invoice-like content went to the vault,
+  // and the document reader could not open them.
+  const invoiceLike = invoiceFacts(
+    "Invoice number INV-42 Booking reference ZX81 Departure December 14, 2026 Return December 20, 2026 Total USD 640.00",
+    1,
+    false,
+    [],
+  );
+  assert.ok(invoiceLike.invoiceHeading && invoiceLike.amounts.length > 0);
+  assert.equal(privateInvoiceIntake("", invoiceLike, false), false);
+  assert.equal(
+    privateInvoiceIntake("put these dates in my calendar", invoiceLike, false),
+    false,
+  );
+  assert.equal(privateInvoiceIntake("", invoiceLike, true), true);
+  assert.equal(
+    privateInvoiceIntake("here is the invoice", invoiceLike, false),
+    true,
+  );
+  assert.equal(privateInvoiceIntake("my resume", invoiceLike, false), false);
 });
 test("vault stores encrypted bytes, enforces owner binding and deduplicates exact PDFs", async () => {
   const f = await vault.prepare(

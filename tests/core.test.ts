@@ -515,3 +515,44 @@ test("a long page is stored whole: web_read shows its first part and source_read
   assert.ok(!("nextOffset" in short));
   assert.ok(!("totalCharacters" in short));
 });
+test("a bot-check page is not a read: web_read says it was blocked and stores nothing", async () => {
+  // Journal 219: a "verify you are human" page came back as a successful read.
+  const count = async () =>
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM research_sources WHERE user_id='alice'",
+      )
+    ).rows[0].n;
+  const before = await count();
+  const blocked = new JobTools(db, {
+    call: async () => ({
+      untrusted: true,
+      content:
+        "Title: Just a moment...\n\nURL Source: https://example.com/news\n\nMarkdown Content:\nexample.com\nVerify you are human by completing the action below.\nexample.com needs to review the security of your connection before proceeding.",
+    }),
+  });
+  await assert.rejects(
+    blocked.execute("alice", run(), {
+      operation: "web_read",
+      url: "https://example.com/news",
+    }),
+    (error: Error) =>
+      error.constructor.name === "ToolValidationError" &&
+      /^Blocked: .*bot check.*nothing was read/.test(error.message),
+  );
+  assert.equal(await count(), before);
+  // A long article that mentions such a phrase is still a page.
+  const article = new JobTools(db, {
+    call: async () => ({
+      untrusted: true,
+      content:
+        "How sites check you are human. " +
+        "Many sites ask visitors to verify you are human. ".repeat(80),
+    }),
+  });
+  const read = (await article.execute("alice", run(), {
+    operation: "web_read",
+    url: "https://example.com/explainer",
+  })) as any;
+  assert.ok(read.sourceId);
+});

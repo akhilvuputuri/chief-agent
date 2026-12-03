@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "./db.js";
 import { event } from "./db.js";
 import { action } from "./protocol.js";
-import type { WebTools } from "./providers.js";
+import { botCheckPage, type WebTools } from "./providers.js";
 import type { CalendarActions } from "./calendar-actions.js";
 import type { LibraryTools } from "./library.js";
 import { SubscriptionTools } from "./subscriptions.js";
@@ -681,6 +681,12 @@ export class JobTools {
       // page over 24,000 characters was cut and the remainder could not be reached.
       const { full, ...shown } = result as typeof result & { full?: string };
       const stored = typeof full === "string" ? full : String(shown.content);
+      // A bot check is not the page: nothing is stored and the call does not succeed, so
+      // no quote or finding can cite it (journal 219).
+      if (botCheckPage(stored))
+        throw new ToolValidationError(
+          `Blocked: ${a.url} answered with a bot check ("verify you are human") instead of the page, so nothing was read. Do not cite or quote this page; use another source, or tell the owner the site blocked the read.`,
+        );
       const sourceId = randomUUID();
       await db.query(
         "INSERT INTO research_sources(id,user_id,url,content) VALUES($1,$2,$3,$4)",

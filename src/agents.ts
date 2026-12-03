@@ -170,7 +170,7 @@ export async function runAgentType(
                 refs.unresolved.length
               )
                 throw new Error(
-                  "Media validation: attachment unavailable or stored source not found in owner scope. Images can be read only during the turn they arrive, so ask the owner to resend.",
+                  "Media validation: no attachment of this turn or stored source in owner scope matches these IDs. A PDF sent in chat is a stored source: pass the sourceId from its [Attached PDF] note (source_read also reads it). An image can be read only in the turn it arrives; for an earlier image, ask the owner to resend it.",
                 );
               return delegateMedia(
                 req,
