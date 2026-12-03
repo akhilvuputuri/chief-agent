@@ -1,7 +1,7 @@
 # 215 — Where does Chief keep a script, and why does a check need a model?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: released 3 December 2026 in `4ce7d90b` (PR 543) by the operator rollout; no request or routine has used it yet. Phase 3 (first part) and Phase 2 items 2.3 and the quiet-run note of [the upgrade plan](../chief-computer-plan.md). Needs the operator rollout below. Design: [the shell](../shell.md), [scheduled routines](../scheduled-routines.md).
+Status: released 3 December 2026 in `4ce7d90b` (PR 543) by the operator rollout; no request or routine has used it yet. Phase 3 (first part) and Phase 2 items 2.3 and the quiet-run note of [the upgrade plan](../chief-computer-plan.md). The operator rollout below has run. Design: [the shell](../shell.md), [scheduled routines](../scheduled-routines.md).
 
 ## User-visible problem and preceding iteration
 
