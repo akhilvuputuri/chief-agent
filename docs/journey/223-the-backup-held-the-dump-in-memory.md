@@ -75,11 +75,12 @@ Measured locally at the real dump's size (1,034,742,736 bytes of random data, th
 | as before      | 2,829 MB             | 3,673 MB             | 2.7 s         | yes                   |
 | with `-stream` | 5 MB                 | 4,066 MB             | 4.2 s         | yes                   |
 
-So a restore takes about 4 GB of memory on the machine that decrypts, a little more than before. Restores run on the operator's Mac, which has it; the 2 GB host could not decrypt either form.
+So a restore takes about 4 GB of memory on the machine that decrypts, a little more than before. Restores run on the operator's Mac, which has it. The host has 2 GB, less than either form took, so it should not be used to decrypt.
 
 Not measured: the nightly backup itself on the new script, and a restore of a real streamed backup with the real key.
 
 ## Follow-up and next iteration
 
-- Read the first nightly run's memory peak and duration: `journalctl -u hermes-backup.service --since "2026-12-04"` on the host. Expect a peak far below 962 MB, a run of a few minutes or less, and a file of about 1.03 GB.
+- Read the first nightly run's memory peak and duration.
+  - Added 3 December after the release: `journalctl -u hermes-backup.service --since "2026-12-04"` on the host. Expect a peak far below 962 MB, a run of a few minutes or less, and a file of about 1.03 GB.
 - Owner decisions still open in item 0.11: the request bodies in `coding_model_calls`, and how many days of backups to keep on the host.
