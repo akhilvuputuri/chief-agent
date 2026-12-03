@@ -4,6 +4,8 @@ Branch `feat/home-and-script-routines`. A named volume becomes Chief's home, so 
 
 Next: independent review. Then it waits for the owner: this change has a migration and a Compose change, so it is merged only when `scripts/deploy-chief-home.py` can be run straight after (the journal has the commands). Host hygiene (plan item 0.11) also waits for the owner.
 
+> **Update, 3 December 2026:** live in `4ce7d90b` (PR 543, reviewed head `46fb8682`), rolled out with the owner's approval; the gateway is healthy and the home is set as the shell's working directory. No request or routine has used it yet. Next: a real request (the flight check of 30 November) and its routine's history; then the rest of Phase 3 (file bridges, file tools, history, backup) and Phase 4. Host hygiene still waits for the owner, and the disk is now at 84%.
+
 # Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
 
 Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)): no hourly minimum on schedules; a routine's run may finish with nothing to report and then sends nothing; it may change or cancel its own routine; a failed run no longer blocks later ones; Chief has the routine tools itself; three background turns run at once.

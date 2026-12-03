@@ -88,3 +88,5 @@ What this does not prevent: a command can still read the gateway's environment f
 - **Scheduled commands** run there too ([scheduled routines](scheduled-routines.md), update of the same date), so a check can keep its state in a file.
 
 Not built yet: a backup of the home, history or undo for what is written there, file tools beside the shell, and the bridges to Telegram files.
+
+> **Update, 3 December 2026 (rolled out):** the home described above is live in `4ce7d90b`. On the host, `/home/chief` is owned by the gateway's user, sits on the ext4 disk without `noexec`, and `pip install` falls back to it ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)).

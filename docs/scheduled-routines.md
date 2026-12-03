@@ -99,3 +99,5 @@ A routine may carry a `command`. The host then runs it with bash in Chief's home
 - **Needs a shell.** `routine_create` refuses a command where bash cannot start.
 
 Not built: a per-routine time limit, and pruning of occurrence rows.
+
+> **Update, 3 December 2026 (rolled out):** scheduled commands are live in `4ce7d90b` with migration 038 ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)). No routine has carried a command in production yet.
