@@ -1,7 +1,7 @@
 # 227 — How does a script tell the owner something when no turn is running?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested, not yet released. The second command of the tool bridge in Phase 5 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 in `dfef56eb` (PR 563); no command has sent a message in production yet. The second command of the tool bridge in Phase 5 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -72,6 +72,15 @@ In `tests/tool-bridge.test.ts`:
 In `tests/routines.test.ts`: a message from a routine's command is labelled with the routine's name, and another owner's command is not.
 
 **Not measured:** a message sent from a command in production, and an approval card going out with one.
+
+The review of the corrected head `f2352f20` approved it.
+
+### Release closure — 2026-12-03
+
+- **Merged.** [PR 563](https://github.com/akhilvuputuri/chief-agent/pull/563) as `dfef56eb`, from reviewed head `f2352f20`, with every hosted check passing on that head. The full local check was run once, on `4a38c4cd`, and passed; the review's edits were applied to the tree as that run was ending, so the hosted checks are the evidence for the final head.
+- **Released.** On main, `checks` run 47097954803 and `release` run 47098796042 succeeded.
+- **On the host (read-only):** `RELEASE` is `dfef56eb`; all seven containers are healthy; the `chief` command in the gateway's container has the `notify` command and the built code has the notifier; the gateway logged no `bridge.unavailable` and no warning or error in its first minutes. Memory 1,307 of 1,906 MB used, swap 878 MB, disk 62%.
+- **Not measured:** a message sent from a command in production, and an approval card going out with one. Both need a turn or a routine of Chief's own.
 
 ## Follow-up and next iteration
 

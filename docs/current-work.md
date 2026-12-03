@@ -4,6 +4,8 @@ Branch `feat/chief-notify`. `chief notify 'text'` in a command sends the owner o
 
 Next: independent review and release; then a real use (a background job that reports when it is done). The rest of Phase 5, retiring tools, waits for the owner's decisions D7 and D8.
 
+> **Update, 3 December 2026:** live in `dfef56eb` (PR 563, reviewed head `f2352f20`); the gateway is healthy on it. No command has sent a message in production yet.
+
 # Chief upgrade plan, Phase 5 (a command calls Chief's tools) — tested, not yet released, 3 December 2026
 
 Branch `feat/tool-bridge`. `chief tool NAME 'JSON'` in a command asks the gateway to run one of Chief's tools, over a Unix socket in the gateway's own container, with the checks a model's call gets ([journal 226](journey/226-a-command-calls-chiefs-tools.md)). It works in a routine's command. No database or Compose change; the image gains `bin/chief`.

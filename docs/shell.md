@@ -200,3 +200,5 @@ Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
 - **Only the owner** receives it.
 
 Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
+
+> **Update, 3 December 2026 (released):** this section is live in `dfef56eb` (PR 563). No command has sent a message in production yet.

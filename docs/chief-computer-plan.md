@@ -229,6 +229,8 @@ Goal: the tool list shrinks to general capabilities plus real integrations.
 
 > **Update, 3 December 2026 ([journal 227](journey/227-a-command-tells-the-owner.md)):** `chief notify 'text'` is built and tested, not yet released, as an ordinary release. A command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it. With it the tool bridge item is complete. Retiring any tool still waits for D7 and D8.
 
+> **Update, 3 December 2026 (released):** `chief notify` is live in `dfef56eb` (PR 563). Neither bridge command has been used in production yet.
+
 Success is not a tool count. It is the replay suite (Phase 7) holding or improving while the fixed context shrinks.
 
 Release: ordinary per domain; table drops later by operator rollout.
