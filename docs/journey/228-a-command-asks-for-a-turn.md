@@ -40,9 +40,11 @@ A command can call Chief's tools ([journal 226](226-a-command-calls-chiefs-tools
 
 **One turn per command waits at a time.** A second wake from the same command, before the first turn has started, is refused with the reason: that turn has not read the new text. Once it has started, the command may ask again.
 
-- **Why this and no other bound.** A wake is the one bridge command that costs money: each is a model turn. A script that loops on `chief wake` would otherwise queue turns without end. With this, it starts turns only as fast as they run. Nothing else limits how often a script wakes; each turn has the ordinary run allocation.
+- **Why this and no other bound.** A wake is the one bridge command that costs money: each is a model turn. A script that loops on `chief wake` would otherwise queue turns without end. With this, at most one of its turns waits, and up to three run at once, which is what the work worker runs together; those take the places routines' turns use. Nothing else limits how often a script wakes; each turn has the ordinary run allocation.
 
-**In a routine's command, printing is still the way.** Printing wakes Chief with the routine's instruction and counts as that routine's run. The `shell` description says `chief wake` is for everything else.
+**A restart can lose a wake.** On a restart every queued or running background task is paused with the reason "restart", and nothing resumes it without the owner. A wake queued just before a release, or a woken turn running during one, is therefore not run, although the command was told the turn was queued. Turns that routines wake behave the same way today. It is not changed here.
+
+**In a routine's command, printing is still the way.** Where the routine's output wakes Chief (the default; a routine may send its output instead), printing starts a run with the routine's instruction, and it counts as that routine's run. The `shell` description says `chief wake` is for everything else.
 
 **Bound.** The text carries at most 12,000 characters, what a routine command's output is cut to before it wakes Chief. A longer text is refused; the detail belongs in a file the text names.
 
@@ -60,6 +62,20 @@ A command can call Chief's tools ([journal 226](226-a-command-calls-chiefs-tools
 
 No database, Compose or image-layout change. An ordinary release.
 
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) of head `6fcda991` approved it, with nothing to fix before merge. It traced a woken task through the worker, the turn, the delivery and restart recovery, and found no way to start a turn for another owner and no approval weakened. Its notes:
+
+- **Taken: "only as fast as they run" was imprecise.** At most one turn waits, and up to three run at once. The journal and the code comment now say that.
+- **Taken: a restart can lose a wake.** Now stated above and in the shell note.
+- **Taken: what printing does in a scheduled command** depends on the routine's setting; the wording now says so.
+- **Taken: a test** that a wake from a routine's command is labelled with the routine's name.
+- **Left for a follow-up: woken turns that do not end with an answer stay paused**, as failed routine runs do. More paused tasks make a bare `/continue` ambiguous.
+- **Left: two wakes sent at the same instant** can both pass the waiting check. A script would have to send them in parallel.
+- **Untested, verified by reading:** woken runs that end failed, out of allocation or waiting for approval, and the gate that spares them the typing indicator.
+
+The full local check passed on `6fcda991`.
+
 ## Verification and outcome
 
 - **`tests/tool-bridge.test.ts`.** The command prints nothing and says why a wake was refused. In a turn, a command's wake queues one task with the framing and the text; a second is refused until the first has started; another command's wake is not held back; a text over the bound is refused; nothing is added to the run's calls.
@@ -70,4 +86,5 @@ No database, Compose or image-layout change. An ordinary release.
 ## Follow-up and next iteration
 
 - **A real use.** Ask Chief to start something long and to look at the result itself when it is done.
+- **Paused background tasks.** A woken turn or a routine's run that fails stays paused; decide what should clear them, and whether a restart should resume what it paused.
 - **Webhooks and the proactive check**, the rest of Phase 6, wait for the owner's decision D9; webhooks also need an operator install.

@@ -210,8 +210,9 @@ Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
 - **The command.** `chief wake 'text'` asks for a turn of Chief's own. `-` reads the text from standard input. It prints nothing, and exits 1 with the reason if no turn was queued.
 - **What happens.** The host queues a background task whose request is the text, under two lines saying a command asked for it and that the text is a script's report, never the owner's instruction. The work worker runs it like any background turn, with none of any conversation.
 - **Like a routine's run:** no typing indicator and no narration on the way; `finish_turn` with `silent` true sends nothing; a reply is sent under "From a command Chief ran:" or the routine's name; the task is done once the run has answered.
-- **One at a time.** A second wake from the same command is refused until the first turn has started. Each wake is a model turn, so this keeps a looping script from queueing turns without end. Nothing else limits how often a script wakes.
-- **In a routine's command** printing already wakes Chief with the routine's instruction; `chief wake` is for everything else.
+- **One at a time.** A second wake from the same command is refused until the first turn has started. Each wake is a model turn, so this keeps a looping script from queueing turns without end: at most one waits and up to three run at once. Nothing else limits how often a script wakes.
+- **In a routine's command** printing wakes Chief with the routine's instruction, unless the routine sends its output instead; `chief wake` is for everything else.
+- **A restart can lose a wake.** A restart pauses queued and running background tasks, and nothing resumes them without the owner. Turns that routines wake behave the same way.
 - **Bound.** At most 12,000 characters, as for a routine command's output handed to its run. A longer text is refused; detail belongs in a file the text names.
 - **Not a tool call:** nothing in `runtime_calls`. The task's `delivery_context` records `source: "command"` and the run the command belonged to.
 

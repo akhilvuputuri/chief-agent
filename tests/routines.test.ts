@@ -15,6 +15,7 @@ import { WorkWorker } from "../src/work-worker.js";
 import { recoverRuntime } from "../src/execution.js";
 import type { ShellResult } from "../src/shell-tool.js";
 import { commandNotifier, commandWaker } from "../src/tool-bridge.js";
+import { taskDelivery } from "../src/delivery-routing.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -867,6 +868,32 @@ test("real Assistant: a turn a command asked for is told so, may end silently, a
         .rows,
       [{ status: "done" }, { status: "done" }],
     );
+
+    // A wake from a routine's command: its turn's reply carries the routine's name.
+    await launched(f, "Price watch");
+    const occurrence = (
+      await f.db.query(
+        "SELECT o.id FROM routine_occurrences o JOIN agent_routines r ON r.id=o.routine_id WHERE r.name='Price watch'",
+      )
+    ).rows[0].id;
+    await wake({ user: "a", run: occurrence }, "X is at 130.");
+    const fromRoutine = (
+      await f.db.query(
+        "SELECT id,objective,delivery_context FROM work_tasks WHERE delivery_context->>'routine'='Price watch'",
+      )
+    ).rows[0];
+    assert.equal(fromRoutine.objective, "Woken by routine 'Price watch'");
+    assert.deepEqual(fromRoutine.delivery_context, {
+      source: "command",
+      run: occurrence,
+      routine: "Price watch",
+    });
+    const labelled = await taskDelivery(f.db, "a", fromRoutine.id, {
+      reply: "X is at 130 now.",
+      reason: "answer",
+    });
+    assert.equal(labelled.sourceLabel, "From routine 'Price watch':");
+    assert.deepEqual(labelled.destination, { kind: "general" });
   } finally {
     await f.pg.close();
   }

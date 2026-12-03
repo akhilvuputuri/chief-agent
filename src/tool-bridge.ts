@@ -143,7 +143,8 @@ export const WAKE_MAX = 12_000;
  *
  * One turn per command waits at a time: a second wake before the first has started is
  * refused, since that turn has not read the new text. A script that loops on wake then
- * starts turns only as fast as they run, never a growing queue.
+ * has at most one turn waiting and as many running as the work worker runs at once
+ * (src/work-worker.ts), never a growing queue.
  */
 export function commandWaker(db: Database) {
   return async (scope: BridgeScope, text: unknown): Promise<BridgeOutcome> => {
