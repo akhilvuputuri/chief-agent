@@ -1,3 +1,9 @@
+# Outdated review comments are not redelivered — tested, not yet released, 3 December 2026
+
+Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line` ([journal 216](journey/216-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
+
+Next: independent review and release; then read the inbox items of the next job whose coder fixes a Devin finding, where each comment should appear once.
+
 # Chief upgrade plan, Phases 2 and 3: a home that lasts, and scheduled commands — tested, waiting for the operator rollout, 3 December 2026
 
 Branch `feat/home-and-script-routines`. A named volume becomes Chief's home, so files, scripts and installed tools survive releases and can be executed; a routine may carry a command that the host runs with no model turn ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)).

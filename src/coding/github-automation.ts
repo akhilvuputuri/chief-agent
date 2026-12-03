@@ -245,8 +245,23 @@ export class GitHubAutomation implements PrAutomationRepository {
         throw new Error(
           "MR feedback exceeds supported bounds; explicit review needed",
         );
+      /**
+       * A comment's identity uses only what GitHub leaves alone once the comment is written:
+       * its id, its last edit, its author, its path, its body and, for a review comment, the
+       * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
+       * it moves it when the lines above shift and sets it to null when the comment becomes
+       * outdated. So the current line is no part of the identity: with it, the coder's own
+       * fix turned a handled comment into a new one (journal 216). An identity issued while
+       * the comment was still on the line it was written against is unchanged by this.
+       */
+      const identity = JSON.stringify({
+        author: c.user?.login,
+        path: c.path,
+        line: c.original_line,
+        comment: c.body,
+      });
       result.feedback.push({
-        id: digest(`${c.id}:${c.updated_at ?? c.submitted_at}:${text}`),
+        id: digest(`${c.id}:${c.updated_at ?? c.submitted_at}:${identity}`),
         text,
       });
     }
