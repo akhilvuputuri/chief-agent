@@ -56,12 +56,11 @@ export const responsibilitySpec = z
       .object({ start: clock, end: clock })
       .strict()
       .default({ start: "23:00", end: "08:00" }),
-    end: z.enum([
-      "all_parcels_terminal",
-      "first_match",
-      "until_cancelled",
-      "date",
-    ]),
+    end: z
+      .enum(["all_parcels_terminal", "first_match", "until_cancelled", "date"])
+      .describe(
+        "When watching stops. all_parcels_terminal: once every parcel in parcelIds is delivered, cancelled or archived; this is 'until delivered' and needs the parcel record IDs. first_match: after the first finding that fulfils the outcome, with evidence (one new scan or update is not delivery). until_cancelled: until the owner stops it. date: at expiresAt.",
+      ),
     expiresAt: z.string().datetime({ offset: true }).optional(),
     silentClosing: z.boolean().default(false),
   })
@@ -107,11 +106,15 @@ export const responsibilityFinding = z
     proposedAttention: z.enum(["now", "briefing", "quiet", "drop"]),
     actionRequired: z.boolean().default(false),
     resolved: z.boolean().default(false),
+    couldNotCheck: z
+      .boolean()
+      .default(false)
+      .describe(
+        "True when this run could not see the watched thing: its sources could not be read, or what was read does not show the thing's current state. Then changed stays empty; this is not 'unchanged'. The host sets it when no source was read in this run.",
+      ),
   })
   .strict();
-export const responsibilityReport = z
-  .object({
-    operation: z.literal("responsibility_report"),
-    finding: responsibilityFinding,
-  })
+// The finding's fields are the tool's own parameters; the host stores them as one finding.
+export const responsibilityReport = responsibilityFinding
+  .extend({ operation: z.literal("responsibility_report") })
   .strict();

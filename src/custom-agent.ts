@@ -614,6 +614,9 @@ export class CustomAgent implements Agent {
         // A step that only finishes the turn has no next model call to raise.
         const working = calls.some((c) => c.function.name !== "finish_turn");
         const failedBefore = failedCalls;
+        // A watch's finding that failed to save in this step: a finish_turn in the same step
+        // would end the run with nothing saved, so it does not end it.
+        let reportFailed = false;
         if (working) askEffort();
         for (const [callIndex, call] of calls.entries()) {
           if (req.shouldYield?.() || req.signal.aborted) {
@@ -704,6 +707,10 @@ export class CustomAgent implements Agent {
               if (!enabled.has(op)) throw new Error("Operation unavailable");
             }
             const args = JSON.parse(call.function.arguments);
+            if (op === "finish_turn" && reportFailed)
+              throw new ToolValidationError(
+                "Not finished: responsibility_report failed in this step, so no finding is saved. Fix and save the report, then finish.",
+              );
             if (op === "finish_turn") {
               candidate = finishSchema.parse(args);
               const { reason: _reason, ...envelope } = candidate;
@@ -864,6 +871,15 @@ export class CustomAgent implements Agent {
               dispatched && failure === "TOOL_FAILED" && externalWrites.has(op);
             if (unknown) (result as any).error.message += OUTCOME_UNKNOWN;
             if (op !== "finish_turn") failedCalls++;
+            if (op === "responsibility_report") {
+              reportFailed = true;
+              if (finishObservation) {
+                finish = undefined;
+                finishObservation = undefined;
+                (result as any).error.message +=
+                  " The finish_turn earlier in this step did not end the run; save the report, then finish.";
+              }
+            }
             await execution.endCall(
               journal,
               result,
