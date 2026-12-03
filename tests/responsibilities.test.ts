@@ -10,7 +10,11 @@ import { CalendarTools } from "../src/calendar.js";
 import { migratedPGlite } from "./helpers/pglite.js";
 import { MemoryStore } from "../src/memory.js";
 import { ensureUser, type Database } from "../src/db.js";
-import { Responsibilities, attention } from "../src/responsibilities.js";
+import {
+  Responsibilities,
+  attention,
+  preview,
+} from "../src/responsibilities.js";
 import {
   ResponsibilityWorker,
   ResponsibilityDelivery,
@@ -261,16 +265,15 @@ test("U1 real runtime reads one admitted email, applies parcel provenance, resol
         observedAt: new Date(f.clock().toUTCString()).toISOString(),
       },
       {
+        // The finding's fields are the tool's own parameters (issue 507).
         operation: "responsibility_report",
-        finding: {
-          changed: "Parcel delivered",
-          matters: "The delivery is complete",
-          understanding: "Delivered",
-          reply: "Your parcel arrived.",
-          evidence: ["gmail:primary:abc", `parcel:${f.p.id}`],
-          factKey: "delivered",
-          proposedAttention: "now",
-        },
+        changed: "Parcel delivered",
+        matters: "The delivery is complete",
+        understanding: "Delivered",
+        reply: "Your parcel arrived.",
+        evidence: ["gmail:primary:abc", `parcel:${f.p.id}`],
+        factKey: "delivered",
+        proposedAttention: "now",
       },
       {
         operation: "finish_turn",
@@ -691,7 +694,11 @@ test("capability off offers no responsibility tools or domain catalogue", () => 
   );
 });
 
-async function complete(f: Awaited<ReturnType<typeof fixture>>, finding: any) {
+async function complete(
+  f: Awaited<ReturnType<typeof fixture>>,
+  finding: any,
+  noRead = false,
+) {
   const task = (
     await f.db.query(
       "SELECT id FROM work_tasks WHERE status='queued' ORDER BY created_at DESC LIMIT 1",
@@ -717,6 +724,17 @@ async function complete(f: Awaited<ReturnType<typeof fixture>>, finding: any) {
       [randomUUID(), run, randomUUID(), JSON.stringify({ result })],
     );
   }
+  // A scheduled run searches before it reports; a run that read nothing could not check.
+  if (scope!.spec.schedule && !noRead)
+    await f.db.query(
+      `INSERT INTO runtime_calls(id,run_id,call_id,operation,arguments,is_write,state,result) VALUES($1,$2,$3,'web_search','{}',false,'success',$4::jsonb)`,
+      [
+        randomUUID(),
+        run,
+        randomUUID(),
+        JSON.stringify({ result: { content: "[]" } }),
+      ],
+    );
   await f.service.report("a", run, {
     changed: "An update",
     matters: "Relevant to the outcome",
@@ -2169,6 +2187,268 @@ test("source checks revalidate expiry after waiting for an earlier source in the
         )
       ).rows[0].n,
       2,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("issue 507: a watch run that read no source records could not check, tells the owner once per streak, never unchanged", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.create({
+      parcelIds: [],
+      gmail: undefined,
+      schedule: "every 1h",
+      publicQuery: "synthetic product restock",
+      end: "first_match",
+    });
+    let sends = 0;
+    const texts: string[] = [];
+    const delivery = new ResponsibilityDelivery(
+      f.service,
+      () => true,
+      async (_u: string, finding: any) => {
+        texts.push(JSON.stringify(finding));
+        return { message_id: ++sends };
+      },
+      f.clock,
+    );
+    const next = async () => {
+      f.time(new Date(f.clock().getTime() + 3600000));
+      await f.due();
+      await f.worker.tick();
+    };
+    await f.due();
+    await f.worker.tick();
+    // The model claims nothing changed, and even proposes resolution, but read nothing.
+    await complete(
+      f,
+      { changed: "", proposedAttention: "quiet", resolved: true },
+      true,
+    );
+    await delivery.tick();
+    let history = await f.service.history("a", id);
+    assert.equal(history.findings[0].reason, "could_not_check");
+    assert.equal(history.findings[0].payload.couldNotCheck, true);
+    assert.equal(history.findings[0].payload.changed, "");
+    assert.equal(history.responsibility.status, "active");
+    assert.equal(sends, 1);
+    assert.match(texts[0] ?? "", /couldn’t check/);
+    // A second run that also could not check stays quiet.
+    await next();
+    await complete(f, { changed: "", proposedAttention: "quiet" }, true);
+    await delivery.tick();
+    history = await f.service.history("a", id);
+    assert.equal(history.findings[0].reason, "could_not_check");
+    assert.equal(history.findings[0].decision, "quiet");
+    assert.equal(sends, 1);
+    // A run that searched and saw no change is unchanged again.
+    await next();
+    await complete(f, { changed: "", proposedAttention: "quiet" });
+    history = await f.service.history("a", id);
+    assert.equal(history.findings[0].reason, "not_actionable");
+    // The model can say it could not see the thing even after a successful search,
+    // and after a working check the next failure is a new streak and is told.
+    await next();
+    await complete(f, {
+      changed: "",
+      proposedAttention: "quiet",
+      couldNotCheck: true,
+    });
+    await delivery.tick();
+    history = await f.service.history("a", id);
+    assert.equal(history.findings[0].reason, "could_not_check");
+    assert.equal(sends, 2);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("issue 507: a watch may read the exact https links its confirmed outcome or publicQuery names", async () => {
+  const f = await fixture();
+  try {
+    await f.create({
+      parcelIds: [],
+      gmail: undefined,
+      schedule: "every 2h",
+      outcome:
+        "Tell me when the status on https://tracking.example.com/item/123. changes",
+      publicQuery: "example item 123 status",
+      end: "until_cancelled",
+    });
+    await f.due();
+    await f.worker.tick();
+    const task = (await f.db.query("SELECT id FROM work_tasks")).rows[0].id,
+      run = randomUUID();
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,task_id) VALUES($1,'a',$2)",
+      [run, task],
+    );
+    await f.db.query(
+      "INSERT INTO work_turns(run_id,user_id,request,task_id,background) VALUES($1,'a','research',$2,true)",
+      [run, task],
+    );
+    // Trailing sentence punctuation is not part of the link.
+    await f.service.authorize("a", run, {
+      operation: "web_read",
+      url: "https://tracking.example.com/item/123",
+    });
+    await assert.rejects(
+      () =>
+        f.service.authorize("a", run, {
+          operation: "web_read",
+          url: "https://tracking.example.com/item/456",
+        }),
+      /exact URLs/,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("issue 507: the card words the end condition plainly and lists links it reads; the create description states a watch's reach", () => {
+  const card = preview(
+    responsibilitySpec.parse({
+      title: "Synthetic parcel",
+      outcome: "Follow https://carrier.example.com/track/ABC until delivered",
+      schedule: "every 2h",
+      notifyWhen: "A new scan",
+      end: "first_match",
+    }),
+  );
+  assert.match(card, /Ends: after the first finding that fulfils the outcome/);
+  assert.doesNotMatch(card, /first_match/);
+  assert.match(
+    card,
+    /Pages it may read directly: https:\/\/carrier\.example\.com\/track\/ABC/,
+  );
+  assert.match(
+    preview(
+      responsibilitySpec.parse({
+        title: "x",
+        outcome: "x",
+        parcelIds: [randomUUID()],
+        notifyWhen: "x",
+        end: "all_parcels_terminal",
+      }),
+    ),
+    /Ends: when every watched parcel is delivered, cancelled or archived/,
+  );
+  const create = runtimeContext({ responsibilities: true }, null).tools.find(
+    (t) => t.name === "responsibility_create",
+  )!;
+  assert.match(create.description, /no browser/);
+  assert.match(create.description, /routine_create/);
+  assert.match(create.description, /parcelIds/);
+  const end = (create.parameters as any).properties.spec.properties.end;
+  assert.match(end.description, /all_parcels_terminal: .*until delivered/);
+  assert.match(end.description, /first_match: /);
+});
+test("issue 507: responsibility_report takes the finding's fields flat, and a failed report stops a finish_turn in the same step", async () => {
+  const f = await fixture();
+  try {
+    await f.create();
+    f.setHits([{ id: "abc", threadId: "def" }]);
+    await f.worker.tick();
+    f.time(new Date(f.clock().getTime() + 60000));
+    const task = (await f.db.query("SELECT * FROM work_tasks")).rows[0];
+    const report = {
+      changed: "",
+      matters: "Nothing new",
+      understanding: "Still in transit",
+      reply: "No change to the parcel.",
+      evidence: [],
+      factKey: "in transit",
+      proposedAttention: "quiet",
+    };
+    const steps: any[][] = [
+      [{ operation: "gmail_read", messageId: "abc", account: "primary" }],
+      // The incident's shape: a garbled report and a finish in one step.
+      [
+        {
+          operation: "responsibility_report",
+          ...report,
+          finding: "<parameter",
+        },
+        { operation: "finish_turn", reply: "Done.", reason: "answer" },
+      ],
+      [
+        { operation: "responsibility_report", ...report },
+        { operation: "finish_turn", reply: "Done.", reason: "answer" },
+      ],
+    ];
+    let index = 0;
+    let reportTool: any;
+    const results: string[] = [];
+    const assistant = new Assistant(
+      f.db,
+      new CustomAgent({
+        generate: async (input) => {
+          reportTool = input.tools.find(
+            (t) => t.name === "responsibility_report",
+          );
+          for (const m of input.messages)
+            if (m.role === "tool") results.push(String(m.content));
+          return {
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: steps[index++].map(({ operation, ...args }) => ({
+                id: randomUUID(),
+                type: "function",
+                function: { name: operation, arguments: JSON.stringify(args) },
+              })),
+            },
+          };
+        },
+      }),
+      new JobTools(
+        f.db,
+        {
+          call: async () => {
+            throw new Error("unwanted web");
+          },
+        },
+        f.gmail as any,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        f.service,
+      ),
+      { responsibilities: true, gmail: true, parcels: true, mailIndex: true },
+    );
+    const work = new WorkWorker(
+      f.db,
+      (u, t) => assistant.resumeDetailed(u, t, async () => {}),
+      async () => {
+        throw new Error("generic send forbidden");
+      },
+      (u, t, p) => f.worker.capture(u, t, p),
+    );
+    await work.tick();
+    assert.equal(index, 3, "the failed step's finish_turn did not end the run");
+    assert.ok(reportTool.parameters.properties.factKey);
+    assert.ok(!reportTool.parameters.properties.finding);
+    assert.ok(
+      results.some((r) => /Not finished: responsibility_report/.test(r)),
+    );
+    const row = (
+      await f.db.query(
+        "SELECT status,pause_reason FROM work_tasks WHERE id=$1",
+        [task.id],
+      )
+    ).rows[0];
+    assert.equal(row.status, "done");
+    assert.equal(
+      (
+        await f.db.query(
+          "SELECT finding->>'factKey' k FROM responsibility_investigations WHERE task_id=$1",
+          [task.id],
+        )
+      ).rows[0].k,
+      "in transit",
     );
   } finally {
     await f.pg.close();

@@ -14,6 +14,8 @@ Default allocation is 6 investigations per concern and 25 per owner per Singapor
 
 Default quiet hours are 23:00–08:00 SGT; equal endpoints disable quiet hours. Optional monitoring windows reuse the stock window calculation and are separate from quiet hours. Delivery can be set to an exact daily Singapore-time slot. Otherwise deferred findings use an 08:00 digest. Initial interrupt caps are 3 per concern and 8 across responsibilities per owner/day. They do not alter existing news/stock policy. Every default is displayed before confirmation.
 
+> **Update, 3 December 2026 ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md)):** the card words the end condition plainly instead of the raw `end` value, and the schema describes each `end` value; a parcel watch passes the parcel record's ID so `all_parcels_terminal` can mean "until delivered".
+
 An optional owner-confirmed `urgentWhen` criterion lets an interpreted action requirement bypass the daily delivery slot. Email urgency still respects quiet hours. A watched meeting starting within two hours is the deterministic time-critical rule that can bypass both the slot and quiet hours. Calendar `internalDomains` defines organization domains to exclude; an explicitly empty list means any non-owner, non-resource attendee.
 
 ## Changes and investigations
@@ -27,6 +29,8 @@ Reads are restricted to admitted Gmail message IDs and watched parcel IDs. Publi
 Calendar creation, deletions, library writes and skill activation cannot run unattended from this surface. A finding can propose an action; the owner requests it in the foreground and the existing Telegram approval boundary remains authoritative. A responsibility is never approval.
 
 The model saves `responsibility_report` after investigation work. Findings include what changed, why it matters, a current understanding, evidence keys, an optional next action, a stable substantive fact key and proposed attention. First-match completion additionally needs a substantive, relevant finding with verified references and an explicit resolved proposal; mere candidate admission or an unchanged/irrelevant result never closes it. This semantic interpretation remains model-proposed, not independently certified. The host accepts the report for attention only after normal runtime completion. Missing reports, failed or budget-paused work stay inspectable and produce one policy-controlled intervention notice per task. A completed report/outbox gap is recoverable with local database work, never another model or tool execution.
+
+> **Update, 3 December 2026 ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md)):** `responsibility_report` takes the finding's fields as its own parameters (it took one nested `finding` object, which failed on most first calls). A finding can say `couldNotCheck`; the host sets it when the run read no source successfully, clears `changed` and `resolved`, and stores the finding with reason `could_not_check`, never as unchanged. The owner is told on the first such run of a streak; later ones stay quiet until a check works. A `finish_turn` in the same step as a failed report does not end the run.
 
 ## Source adapters
 
@@ -42,9 +46,13 @@ Both documented time forms are accepted: RFC3339 with offset, or an unambiguous 
 
 Public research uses the exact confirmed `publicQuery`; page reads must name exact URLs returned by that investigation's search. Source text cannot widen a search or add private data to an outgoing query/URL.
 
+> **Update, 3 December 2026 ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md)):** a run may also read the exact `https` links written in the owner-confirmed `outcome` or `publicQuery`, and the card lists them. The `responsibility_create` description states this reach (no browser or shell) and points checks of one specific page or endpoint to `routine_create`.
+
 ## Attention and delivery
 
 Final outcomes are `now`, `briefing`, `quiet` and `drop`. History records the decision and reason, including unchanged, irrelevant, duplicate, non-actionable parcel status, quiet-hour deferral, interrupt-cap deferral, source degradation and superseded revision. Parcel notifications default to delayed, out-for-delivery, delivered or an interpreted action requirement. A deterministic end condition can close silently or send one closing message; a last parcel finding and closure are combined where possible.
+
+> **Update, 3 December 2026 ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md)):** reasons also include `could_not_check`, for a run that could not see the watched thing.
 
 Known facts use persisted identities and structured state. Generic scheduled findings also depend on the model's substantive fact key; semantic equivalence and factual interpretation are not independently certified. Delivery serializes duplicate checks and interrupt reservations per owner. Sending and uncertain attempts count toward the cap. Deferred findings form bounded digests with exact member IDs, retaining per-finding feedback and send state.
 
