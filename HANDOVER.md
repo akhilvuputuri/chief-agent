@@ -25,6 +25,8 @@
 
 > **Update, 3 December 2026 (file tools and history):** the next part of Phase 3 is built on branch `feat/home-file-tools` ([journal 224](docs/journey/224-file-tools-and-history-for-the-home.md)): `file_read`, `file_write` and `file_edit` beside the shell, and the home as a git repository the host commits to after every command and file write. Tested, not yet released; an ordinary release.
 
+> **Update, 3 December 2026 (file tools and history, released):** live in `123796e7` (PR 557). Not yet used by a real request. One test, `tests/calendar-approval.test.ts` ("a draft carries its deadline…"), has failed once in each of the last two full local runs and passes alone; not diagnosed.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

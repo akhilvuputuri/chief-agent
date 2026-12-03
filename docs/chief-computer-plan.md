@@ -184,6 +184,8 @@ Owner decisions: D5.
 
 > **Update, 3 December 2026 ([journal 224](journey/224-file-tools-and-history-for-the-home.md)):** the file tools (`file_read`, `file_write`, `file_edit`) and the history are built and tested, not yet released, as an ordinary release. The home is a git repository that the host commits to after every shell command and file write, for files up to 5 MiB outside what `~/.gitignore` lists. The backup item is not built: the nightly backup is kept on the same host, so adding the home to it would protect only against losing the Docker volume; a copy off the host is the owner's decision. The capacity item (usage in the heartbeat log) is not built either.
 
+> **Update, 3 December 2026 (released):** the file tools and the history are live in `123796e7` (PR 557). Not yet used by a real request. Of Phase 3, the backup and the capacity report remain.
+
 ### Phase 4: skills that carry scripts
 
 Goal: Chief learns a method once and reuses it, including the code.
