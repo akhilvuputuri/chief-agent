@@ -1,3 +1,19 @@
+## What is waiting on the owner, as a tool (3 December 2026)
+
+- **Code.** `open_loops`, a read tool (`src/tools.ts`, `src/protocol.ts`): it returns the coding jobs that need the owner, the monitoring proposals never confirmed and Chief's own unanswered questions, the same lists a conversation turn is shown.
+- **Why.** Only a conversation turn was shown these, so a scheduled check could not see them. A routine's run can now read them, and a routine's command can with `chief tool open_loops` and no model turn. See [journal 230](journey/230-what-is-waiting-as-a-tool.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `e04c5c3e` with nothing to fix.
+- **Release.** [PR 568](https://github.com/akhilvuputuri/chief-agent/pull/568) merged as `f1b272cd`; `checks` run 47116124893 and `release` run 47117013923 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning.
+- **Not measured.** The tool called in production. No proactive check exists yet: it is a routine Chief creates when asked, and how often is the owner's decision D9.
+
+## A weekly report of how Chief is doing (3 December 2026)
+
+- **Code.** `scripts/weekly-signals.sql` and `tests/weekly-signals.test.ts`: eight read-only queries over the last eight weeks (how turns ended, calls that did not succeed by tool and code, owner messages that signal a miss, replies that push work back, use of the shell, file tools and `chief` commands). It prints no text. No runtime code. See [journal 229](journey/229-weekly-signals.md).
+- **Review.** Independent review (Claude Opus 5.5) requested changes on head `f5899037` (a turn that never replied was counted with the reply before it), then approved `d0077bde`.
+- **Merged.** [PR 567](https://github.com/akhilvuputuri/chief-agent/pull/567) as `72040e19`; `checks` run 47109361722 and `release` run 47110222697 succeeded, redeploying the same application.
+- **First run.** Read-only against production on 3 December. Keep its output off the repository.
+
 ## A command asks for a turn (3 December 2026)
 
 - **Code.** `commandWaker` in `src/tool-bridge.ts` and `chief wake` in `bin/chief`: a command queues a background turn of Chief's own whose request is the script's text. Such a run is treated as a routine's run is (`src/agent.ts`, `src/routines.ts`, `src/main.ts`): quiet on the way, allowed to finish with nothing sent, its task done once it has answered, its reply labelled.

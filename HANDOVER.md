@@ -47,6 +47,8 @@
 
 > **Update, 3 December 2026 (what is waiting, as a tool):** `open_loops` is built on branch `feat/open-loops-tool` ([journal 230](docs/journey/230-what-is-waiting-as-a-tool.md)): a read tool returning what is waiting on the owner, so a routine's run or a routine's command (`chief tool open_loops`) can check it. Tested, not yet released; an ordinary release.
 
+> **Update, 3 December 2026 (what is waiting, as a tool, released):** live in `f1b272cd` (PR 568). Nothing shipped on 3 December (shell use, file tools, skills, `chief tool`, `chief notify`, `chief wake`, `open_loops`) has been used by a real request yet. What waits for the owner: a real request; decisions D7 and D8 (retiring tools), D9 (how often a proactive check runs, webhooks), D10 (a paid replay suite); whether a restart should resume background tasks it paused.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

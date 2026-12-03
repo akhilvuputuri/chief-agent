@@ -1,7 +1,7 @@
 # 230 — How does a morning check know what is waiting on the owner?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested, not yet released. The missing piece for the "Proactive check" of Phase 6 of [the upgrade plan](../chief-computer-plan.md).
+Status: released 3 December 2026 in `f1b272cd` (PR 568); no routine or command has called it in production yet. The missing piece for the "Proactive check" of Phase 6 of [the upgrade plan](../chief-computer-plan.md).
 
 ## User-visible problem and preceding iteration
 
@@ -39,11 +39,28 @@ The plan's proactive check is a routine that looks at open loops, the calendar a
 
 No database, Compose or image-layout change. An ordinary release.
 
+### Review — 2026-12-03
+
+An independent review (Claude Opus 5.5) of head `e04c5c3e` approved it with nothing to fix. It confirmed that every query behind the tool is filtered by the calling owner, that a watch's run is refused the tool because its allowed operations are fixed, and that no helper is granted it. Its notes, none changed:
+
+- **Tests not written:** the coding list through the tool (the test's tools have no coding controller; the function's coding branch is covered by the earlier tests in the same file), that the bridge's list includes it, and that a watch's run is refused.
+- **Prompt size:** as a tool that is always offered, its description is in every conversation turn, where the context already carries the same items. A few hundred characters of the cached prefix.
+- **Helpers:** it could join the tools no helper may ever be granted. `memory_list` and `work_status`, the same kind of read, are not in that set.
+
 ## Verification and outcome
 
 `tests/open-loops.test.ts`: with nothing waiting the tool returns three empty lists; with an unanswered question and an expired monitoring card it returns them as the conversation context does; the conversation's guidance is not in its note; another owner sees none of it; it is classified as a read and described as callable with `chief tool`.
 
 **Not measured:** a routine or a command using it in production.
+
+The full local check passed on `e04c5c3e`.
+
+### Release closure — 2026-12-03
+
+- **Merged.** [PR 568](https://github.com/akhilvuputuri/chief-agent/pull/568) as `f1b272cd`, from reviewed head `e04c5c3e`, with every hosted check passing on that head.
+- **Released.** On main, `checks` run 47116124893 and `release` run 47117013923 succeeded.
+- **On the host (read-only):** `RELEASE` is `f1b272cd`; all seven containers are healthy; the built code contains the tool; the gateway logged no warning or error in its first minutes. Memory 1,307 of 1,906 MB used, swap 868 MB, disk 62%.
+- **Not measured:** the tool called by a routine, a turn or a command in production.
 
 ## Follow-up and next iteration
 
