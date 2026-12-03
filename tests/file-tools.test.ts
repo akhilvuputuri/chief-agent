@@ -119,6 +119,18 @@ test("with a home, the file space is ~/files and a fileId is a path", () => {
       space.list("owner").find((f) => f.name === "statement")!.mimeType,
       "application/pdf",
     );
+    // A tool that gave only the generic type (a browser download) has it guessed from the name.
+    const chart = space.put("owner", {
+      name: "chart.png",
+      mimeType: "application/octet-stream",
+      bytes: Buffer.from("png"),
+      source: "download:https://example.com/chart.png",
+    });
+    assert.equal(space.get("owner", chart.fileId).mimeType, "image/png");
+    assert.equal(
+      space.list("owner").find((f) => f.name === "chart.png")!.mimeType,
+      "image/png",
+    );
     // Two ids that name one file give it once.
     assert.deepEqual(
       space
@@ -171,7 +183,7 @@ test("with a home, the file space is ~/files and a fileId is a path", () => {
     );
     // The list is ~/files only, and directories there are left out.
     mkdirSync(join(home, "files", "folder"));
-    assert.equal(space.list("owner").length, 3);
+    assert.equal(space.list("owner").length, 4);
 
     // A file the owner sent goes to ~/inbox, never over an earlier one of the same name.
     assert.equal(

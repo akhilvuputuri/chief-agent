@@ -102,3 +102,5 @@ Not built yet: a backup of the home, history or undo for what is written there, 
 - **Without a home** nothing changes: the in-memory file space, and the two refusals.
 
 Still not built: file tools beside the shell (read, write, edit), history, and a backup of the home.
+
+> **Update, 3 December 2026 (released):** the files section above is live in `8b2fb408` (PR 554). No file has been sent to or from Chief in production yet.

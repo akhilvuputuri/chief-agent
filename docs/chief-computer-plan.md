@@ -116,6 +116,8 @@ Owner decisions: D1, D2, D3 (section 7).
 
 > **Update, 3 December 2026 (item 0.11, images):** with the owner's approval, the unused images were removed on the host, each by name with `docker rmi` and no force: five superseded agentwatch digests, four `chief-agent-coding` digests (coding workers run on boxes, and none was a current pin), `chief-kite-debug:browser`, five `chief-gathering-app` tags (no Compose service uses that image), four old `chief-gathering-browser` tags, three old `chief-gathering-proxy` tags and `node:22-bookworm-slim`. Kept: every image a container runs, every `rollback` tag, the previous agentwatch image, the two base images the host builds from, the build cache, and four untagged images that five stopped containers from 28 October still use. Measured: disk use fell from 48 GB to 36 GB of 58 GB (83% to 62%, 22 GB free), images from 40 to 18, and all seven services stayed healthy with no warning or error from the gateway. Still open in 0.11: streaming the backup and the request bodies in `coding_model_calls`. Nothing removes a superseded agentwatch digest or an old gathering tag after an update, so these will collect again.
 
+> **Update, 3 December 2026 (item 0.11, backup; [journal 223](journey/223-the-backup-held-the-dump-in-memory.md)):** measured, and the cause fixed in the script: the backup's encryption held the whole dump in memory (962 MB peak, all swap used, every application container unhealthy for 16 minutes on 3 December, and the same every day of the week before). `deploy/backup-database.sh` now encrypts as a stream. Tested, not yet released; the first nightly run after the release is the measurement. Still open, and the owner's to decide: the request bodies in `coding_model_calls`, which make the dump 1 GB, and how many days of backups stay on the host (fourteen take 15 GB).
+
 ### Phase 1: the shell
 
 Goal: Chief can run a command on its own machine in any turn, live or scheduled.
@@ -175,6 +177,8 @@ Owner decisions: D5.
 > **Update, 3 December 2026:** the volume, the executable home and item 2.3 (scheduled commands) are built in one change with one operator rollout ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)). Decision D5 is taken as recommended: the home only, no writable root. File tools, the Telegram file bridges, history and the backup are not in it; 2.7 (pruning) waits for real numbers.
 
 > **Update, 3 December 2026 ([journal 222](journey/222-files-in-and-out-of-the-home.md)):** the bridges are built and tested, not yet released, as an ordinary release with no database or Compose change. Files the owner sends are kept in `~/inbox`, any type; tools write to `~/files`; a `fileId` is a path, so `file_send` sends any file. The in-memory file space remains only for a host without the home. File tools, history and the backup are still to do.
+
+> **Update, 3 December 2026 (released):** the bridges are live in `8b2fb408` (PR 554). No file has been sent in production yet.
 
 ### Phase 4: skills that carry scripts
 
