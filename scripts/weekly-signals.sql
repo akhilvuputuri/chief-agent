@@ -20,8 +20,9 @@ WITH turns AS (
 SELECT 'turns' AS row, week, kind, ended, count(*) AS turns
 FROM turns GROUP BY week, kind, ended ORDER BY week, kind, count(*) DESC, ended;
 
--- 2. The share of conversation turns that did not end in an answer or a question to the
--- owner, and how long a conversation turn worked (the time charged to it), in seconds.
+-- 2. The share of conversation turns that failed or ran out of their allocation, and the
+-- time charged to a conversation turn (its model and tool calls, not the wall clock), in
+-- seconds.
 WITH turns AS (
   SELECT date_trunc('week', r.started_at AT TIME ZONE 'Asia/Singapore')::date AS week,
     coalesce(r.stop_reason, r.state) AS ended, r.used_ms
@@ -35,7 +36,8 @@ SELECT 'conversation' AS row, week, count(*) AS turns,
 FROM turns GROUP BY week ORDER BY week;
 
 -- 3. Tool calls, and how many did not succeed. "uncertain" is a write to another service
--- whose outcome is unknown; "interrupted" was cut off by a restart.
+-- whose outcome is unknown; "interrupted" was not run or was cut off: the owner wrote again,
+-- the turn was cancelled, or the gateway restarted.
 SELECT 'calls' AS row,
   date_trunc('week', c.started_at AT TIME ZONE 'Asia/Singapore')::date AS week,
   count(*) AS calls,
@@ -58,7 +60,9 @@ SELECT 'failures' AS row, week, tool, code, count(*) AS calls
 FROM failed GROUP BY week, tool, code ORDER BY week, count(*) DESC, tool, code;
 
 -- 5. Owner messages that signal a miss: one that is only punctuation (a bare "?"), and one
--- that repeats the message before it within ten minutes. Also the messages whose turn failed.
+-- that repeats the message before it within ten minutes. Also the messages the host marked
+-- failed: their turn failed, or they were set aside by a cancel, a stopped turn or a restart,
+-- or could not be prepared.
 WITH inputs AS (
   SELECT date_trunc('week', received_at AT TIME ZONE 'Asia/Singapore')::date AS week,
     btrim(message) AS text, state, received_at,
@@ -68,25 +72,37 @@ WITH inputs AS (
 SELECT 'owner' AS row, week, count(*) AS messages,
   count(*) FILTER (WHERE text ~ '^[?!.…[:space:]]+$') AS only_punctuation,
   count(*) FILTER (WHERE text = before_text AND received_at - before_at < interval '10 minutes') AS repeated_within_10_minutes,
-  count(*) FILTER (WHERE state='failed') AS turn_failed
+  count(*) FILTER (WHERE state='failed') AS marked_failed
 FROM inputs WHERE received_at >= now() - interval '8 weeks'
 GROUP BY week ORDER BY week;
 
 -- 6. Final replies of conversation turns that push the work back to the owner or say it
 -- could not be done. The phrases are a rough net: read a week that stands out, do not
 -- trust one number.
-WITH finals AS (
-  SELECT DISTINCT ON (m.run_id)
+-- A run's stored messages begin with the earlier conversation it was given, so a turn's
+-- reply is looked for only after its last message from the owner: a turn that failed
+-- before replying has none, and is not counted with the turn before it. A reply replaced
+-- before it was sent is left out.
+WITH turns AS (
+  SELECT r.id AS run_id, r.user_id,
     date_trunc('week', r.started_at AT TIME ZONE 'Asia/Singapore')::date AS week,
-    c.payload->>'content' AS reply
-  FROM run_messages m
-  JOIN message_contents c ON c.user_id=m.user_id AND c.hash=m.hash
-  JOIN runtime_runs r ON r.id=m.run_id AND r.user_id=m.user_id
+    (SELECT max(m.ordinal) FROM run_messages m
+      JOIN message_contents c ON c.user_id=m.user_id AND c.hash=m.hash
+      WHERE m.run_id=r.id AND m.user_id=r.user_id AND c.payload->>'role'='user') AS asked_at
+  FROM runtime_runs r
   JOIN work_turns w ON w.run_id=r.id AND w.user_id=r.user_id AND NOT w.background
-  WHERE r.started_at >= now() - interval '8 weeks'
-    AND c.payload->>'role'='assistant'
+  WHERE r.started_at >= now() - interval '8 weeks'),
+finals AS (
+  SELECT DISTINCT ON (m.run_id) t.week, c.payload->>'content' AS reply
+  FROM turns t
+  JOIN run_messages m ON m.run_id=t.run_id AND m.user_id=t.user_id AND m.ordinal > t.asked_at
+  JOIN message_contents c ON c.user_id=m.user_id AND c.hash=m.hash
+  WHERE c.payload->>'role'='assistant'
     AND coalesce(jsonb_array_length(c.payload->'tool_calls'),0)=0
     AND coalesce(c.payload->>'content','')<>''
+    AND NOT EXISTS (SELECT 1 FROM run_message_context_exclusions x
+      WHERE x.user_id=m.user_id AND x.run_id=m.run_id AND x.message_index=m.ordinal
+        AND x.reason='superseded')
   ORDER BY m.run_id, m.ordinal DESC)
 SELECT 'replies' AS row, week, count(*) AS final_replies,
   count(*) FILTER (WHERE reply ~* '(try again later|ask (me )?again|ask me later|come back later)') AS ask_again_later,
@@ -121,9 +137,11 @@ SELECT 'machine' AS row, w.week, coalesce(c.shell,0) AS shell, coalesce(c.file_t
 FROM weeks w LEFT JOIN calls c USING (week) LEFT JOIN notified n USING (week)
 LEFT JOIN woken k USING (week) LEFT JOIN commands r USING (week) ORDER BY w.week;
 
--- 8. Messages Chief started itself: replies of background turns that were sent, and routine
--- outputs sent as they are. The weekly reviews recorded none before December 2026.
-SELECT 'unprompted' AS row, week, sum(sent) AS sent FROM (
+-- 8. Messages sent with no message from the owner just before: replies of routines' and
+-- other background turns, and routine outputs sent as they are. It includes owner-requested
+-- work that finished in the background, and leaves out watch findings, reminders, alerts
+-- and chief notify (row 7).
+SELECT 'background_sent' AS row, week, sum(sent) AS sent FROM (
   SELECT date_trunc('week', sent_at AT TIME ZONE 'Asia/Singapore')::date AS week, count(*) AS sent
   FROM routine_deliveries WHERE state='sent' AND sent_at >= now() - interval '8 weeks' GROUP BY 1
   UNION ALL

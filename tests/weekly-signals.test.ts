@@ -104,10 +104,20 @@ test("the weekly signals report counts how turns ended, what failed, what the ow
 
     // The owner's messages: a bare question mark, the same request twice within minutes,
     // an ordinary one, and one whose turn failed.
+    // In the first hour of a Singapore week the seeded minutes would straddle two weeks,
+    // so the messages are then placed just ahead of now instead of just behind it.
+    const intoWeek = Number(
+      (
+        await db.query(
+          "SELECT extract(epoch FROM (now() AT TIME ZONE 'Asia/Singapore') - date_trunc('week', now() AT TIME ZONE 'Asia/Singapore'))/60 AS minutes",
+        )
+      ).rows[0].minutes,
+    );
+    const shift = intoWeek < 60 ? 60 : 0;
     const input = (message: string, minutesAgo: number, state = "completed") =>
       db.query(
         "INSERT INTO conversation_inputs(id,user_id,message,state,received_at) VALUES($1,'owner',$2,$3,now()-make_interval(mins => $4))",
-        [randomUUID(), message, state, minutesAgo],
+        [randomUUID(), message, state, minutesAgo - shift],
       );
     await input("is my flight on time", 50);
     await input("?", 45);
@@ -127,28 +137,55 @@ test("the weekly signals report counts how turns ended, what failed, what the ow
         [runId, ordinal, hash],
       );
     };
+    // A run's stored messages begin with the earlier conversation, then this turn's
+    // message from the owner, then what this turn said.
+    const earlier = [
+      { role: "user", content: "PRIVATE earlier question" },
+      { role: "assistant", content: "I can't do that until Monday." },
+    ];
+    const turn = async (runId: string, spoken: object[]) => {
+      const all = [
+        ...earlier,
+        { role: "user", content: "PRIVATE question" },
+        ...spoken,
+      ];
+      for (const [ordinal, payload] of all.entries())
+        await said(runId, ordinal, payload);
+      return all.length - 1;
+    };
     // An earlier line of the same turn is not its final reply.
-    await said(answered[0]!, 0, {
-      role: "assistant",
-      content: "I can't find it yet; looking further.",
-    });
-    await said(answered[0]!, 1, {
-      role: "assistant",
-      content: "It is on time.",
-    });
-    await said(answered[1]!, 0, {
-      role: "assistant",
-      content: "I couldn't reach the booking site. Please try again later.",
-    });
-    await said(answered[2]!, 0, {
-      role: "assistant",
-      content: "I don't have access to that calendar.",
-    });
+    await turn(answered[0]!, [
+      { role: "assistant", content: "I can't find it yet; looking further." },
+      { role: "assistant", content: "It is on time." },
+    ]);
+    await turn(answered[1]!, [
+      {
+        role: "assistant",
+        content: "I couldn't reach the booking site. Please try again later.",
+      },
+    ]);
+    // A reply replaced before it was sent is not the final one.
+    const replaced = await turn(answered[2]!, [
+      { role: "assistant", content: "I don't have access to that calendar." },
+      { role: "assistant", content: "I cannot open it at all." },
+    ]);
+    await db.query(
+      "INSERT INTO run_message_context_exclusions(user_id,run_id,message_index,reason) VALUES('owner',$1,$2,'superseded')",
+      [answered[2], replaced],
+    );
+    // A turn that failed before replying has no final reply: the earlier turn's "I can't"
+    // at the start of its messages is not counted again.
+    await turn(failed, [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ function: { name: "gmail_search" } }],
+      },
+    ]);
     // A background turn's reply is not a conversation reply.
-    await said(background, 0, {
-      role: "assistant",
-      content: "I cannot do that.",
-    });
+    await turn(background, [
+      { role: "assistant", content: "I cannot do that." },
+    ]);
 
     // The machine: a message a command sent, a turn a command asked for, and a message
     // Chief started itself.
@@ -190,11 +227,13 @@ test("the weekly signals report counts how turns ended, what failed, what the ow
       ["summon_the_answer", "TOOL_FAILED", "1"],
     ]);
     assert.deepEqual(of("owner"), [["5", "1", "1", "1"]]);
+    // Three turns replied; the failed one did not. One says to try again later, and two
+    // say something could not be done (one of them also says to try again).
     assert.deepEqual(of("replies"), [["3", "1", "2"]]);
     // The current week is the last row; shell, file tools, chief tool, notify, wake, commands.
     assert.deepEqual(of("machine").at(-1), ["1", "1", "1", "1", "1", "0"]);
     assert.equal(of("machine").length, 9);
-    assert.deepEqual(of("unprompted"), [["1"]]);
+    assert.deepEqual(of("background_sent"), [["1"]]);
 
     // No text of the owner's or the model's is printed: not a message, a request, a reply,
     // an argument or an error's wording.
