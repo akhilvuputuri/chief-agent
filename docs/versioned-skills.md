@@ -29,3 +29,5 @@ Version 1 uses the existing daily model. Frontier review/model switching and aut
 ## Verification
 
 Integration tests cover migration reruns, drafts staying inactive, evaluation prerequisites, owner isolation, one-use and expiring approvals, stale-head rejection, denied activation, immutable rollback and forbidden payload fields. Existing role deletion regression tests remain required.
+
+> **Update, 3 December 2026 ([journal 225](journey/225-skills-chief-writes-itself.md)):** where Chief has a home directory, it writes its own skills as folders in `~/skills` with no approval ([the shell](shell.md#update-3-december-2026-skills-in-the-home)), and `skill_draft`, `skill_evaluate` and `skill_activate` are not offered. Production had no drafted or approved version at that date. The repository's skills are still listed and read as described above, and a deployment without a home keeps the whole flow.

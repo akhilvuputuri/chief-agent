@@ -183,7 +183,11 @@ export function runtimeContext(
     ((op === "browser" || op === "file_merge") && !availability.browser) ||
     // Offered where bash can start (src/shell-tool.ts), and the file tools with it.
     (["shell", "file_read", "file_write", "file_edit"].includes(op) &&
-      !availability.shell);
+      !availability.shell) ||
+    // With a home, Chief writes its skills as folders there with no approval (journal 225),
+    // so the drafts that wait for /approve are not offered beside them.
+    (["skill_draft", "skill_evaluate", "skill_activate"].includes(op) &&
+      !!availability.shellHome);
   const enabled = action.options.filter(
     (o) =>
       !disabled(o.shape.operation.value) &&

@@ -27,6 +27,8 @@
 
 > **Update, 3 December 2026 (file tools and history, released):** live in `123796e7` (PR 557). Not yet used by a real request. One test, `tests/calendar-approval.test.ts` ("a draft carries its deadline…"), has failed once in each of the last two full local runs and passes alone; not diagnosed.
 
+> **Update, 3 December 2026 (skills in the home):** Phase 4 is built on branch `feat/home-skills` ([journal 225](docs/journey/225-skills-chief-writes-itself.md)). The owner answered decision D6 with "Yes, no approval": Chief writes its own skills as folders in `~/skills` (a `SKILL.md` and its scripts), each turn's context lists them, and with a home the draft-and-approve skill tools are not offered. Tested, not yet released; an ordinary release. No first skills are shipped.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

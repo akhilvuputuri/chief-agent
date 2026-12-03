@@ -137,3 +137,20 @@ Still not built: file tools beside the shell (read, write, edit), history, and a
 Still not built: a backup of the home. The nightly backup stays on the same host, so it would add little; a copy off the host is the owner's decision ([backups](backups.md)).
 
 Tests: `tests/home-files.test.ts`.
+
+## Update, 3 December 2026: skills in the home
+
+[Journal 225](journey/225-skills-chief-writes-itself.md). Tested, not yet released. The owner decided on 3 December that skills Chief writes itself need no approval (decision D6 of [the plan](chief-computer-plan.md)).
+
+- **Shape.** A skill is a folder in `~/skills` holding `SKILL.md` and any scripts or files its method uses. `SKILL.md` starts with a frontmatter block (`name`, `description`) and then gives the method.
+- **Listing.** As each of Chief's turns starts, the host lists the folders in `~/skills` that hold a `SKILL.md`. The context key `homeSkills` carries a note on what skills are, and each skill's `name` (the folder), `description` and `file`. Only the first 4 KiB of each `SKILL.md` are read for this. A skill written during a turn is listed from the next one.
+- **Use.** Chief reads a skill with `file_read` and runs its scripts with the shell. There is no skill tool for these.
+- **Authoring.** Chief writes and changes skills with the file tools or the shell. Nothing is approved. The home's history records every change and undoes one.
+- **A fault is shown, not refused.** A `SKILL.md` without a frontmatter description is listed with a description saying what to add.
+- **The database skills.** With a home, `skill_draft`, `skill_evaluate` and `skill_activate` are not offered ([versioned skills](versioned-skills.md)). The repository's skills are still read with `skill_read`.
+- **Limits of a skill.** It grants no permission: approval cards and read-only rules are enforced by the host inside the tools. Chief does not install skills from anywhere. Nothing stops it from copying text it read elsewhere into a skill; the history is the record of that and the undo.
+- **Helpers** have no shell and no file tools and are not given the list.
+
+Not built: first skills shipped with the release. Chief writes each one from a real request.
+
+Tests: `tests/home-skills.test.ts`.
