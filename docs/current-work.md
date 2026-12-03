@@ -4,6 +4,8 @@ Branch `feat/home-skills`. The owner decided that skills Chief writes itself nee
 
 Next: independent review and release; then a real request that makes Chief work something out and keep the method. No first skills are shipped. After this, Phase 5 (a command that lets scripts call Chief's tools, then fewer tools).
 
+> **Update, 3 December 2026:** live in `76dc0c62` (PR 559, reviewed head `a4c7bf7a`); the gateway is healthy on it. Chief has not written a skill yet. Next: a real request that makes Chief work something out and keep the method; then Phase 5.
+
 # Chief upgrade plan, Phase 3 (file tools and history) — tested, not yet released, 3 December 2026
 
 Branch `feat/home-file-tools`. Three tools beside the shell read, write and edit a text file by path. The home is a git repository the host commits to after every shell command and file write, so Chief can undo a change with `git checkout <commit> -- <path>`. A long shell output now reaches the model with its end and the name of the file holding the rest ([journal 224](journey/224-file-tools-and-history-for-the-home.md)). No database, Compose or image change.

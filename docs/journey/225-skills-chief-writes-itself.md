@@ -1,7 +1,7 @@
 # 225 — Where does Chief keep a method it worked out, and who approves it?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: implemented and tested, not yet released. Phase 4 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
+Status: released 3 December 2026 in `76dc0c62` (PR 559); Chief has not written a skill yet. Phase 4 of [the upgrade plan](../chief-computer-plan.md). Design: [the shell](../shell.md).
 
 ## User-visible problem and preceding iteration
 
@@ -66,6 +66,13 @@ An independent review (Claude Opus 5.5) of head `01818973` approved it with one 
 - **Left as they are:** a folded description with a blank line inside it is cut at the blank line; quote escapes inside a quoted description are kept as typed; the 4 KiB read can cut a very long frontmatter. None affects a one-line description.
 - **Noted:** a file a skill keeps in an ignored folder, such as a `venv` inside the skill, is not in the history. That follows from the home's `.gitignore`.
 
+The review of the corrected head `a4c7bf7a` approved it and added two notes, neither changed:
+
+- **The new summary of the skills domain is not exact.** It says the domain holds "earlier versions and history of the shipped skills". `skill_history` and `skill_version_read` read the versions saved in the database for a catalogue key. Production has none, and with a home none can be made, so the domain is empty there. The cost is at most one wasted `tools_load`.
+- **A stale notice.** `skill_read` on a repository skill still returns "Personal drafts only override it after approval", though with a home drafts are not offered.
+
+Both go away when the draft-and-approve tools are removed (see Follow-up). The review also listed ordinary behaviour the tests do not cover: the list surviving a mid-turn `tools_load`, the list reaching a background or routine run, and the drafting tools being hidden on the full `Assistant` path rather than in `runtimeContext` alone. It read the code for each and found no defect.
+
 ## Verification and outcome
 
 `tests/home-skills.test.ts`, five tests:
@@ -77,6 +84,16 @@ An independent review (Claude Opus 5.5) of head `01818973` approved it with one 
 - Without a home there is no list.
 
 **Not measured:** any production turn. On the host `~/skills` does not exist yet.
+
+The full local check passed on `01818973` with no failure. The calendar test that failed once in each of the two full runs before this one ([journal 224](224-file-tools-and-history-for-the-home.md)) passed.
+
+### Release closure — 2026-12-03
+
+- **Merged.** [PR 559](https://github.com/akhilvuputuri/chief-agent/pull/559) as `76dc0c62`, from reviewed head `a4c7bf7a`, with every hosted check passing on that head.
+- **Released.** On main, `checks` run 47073261708 and `release` run 47074130062 succeeded.
+- **On the host (read-only):** `RELEASE` is `76dc0c62`; all seven containers are healthy; the gateway logged no warning or error in its first minutes; the built code contains `dist/home-skills.js`. Memory 1,293 of 1,906 MB used, swap 878 MB, disk 62%.
+- **The home** still holds only the empty `.outputs` folder: no `~/skills` and no repository. Chief's turns now carry the note and an empty list.
+- **Not measured:** a skill written, listed or used in production.
 
 ## Follow-up and next iteration
 

@@ -153,4 +153,6 @@ Tests: `tests/home-files.test.ts`.
 
 Not built: first skills shipped with the release. Chief writes each one from a real request.
 
+> **Update, 3 December 2026 (released):** this section is live in `76dc0c62` (PR 559). The home holds no skill yet. With a home, the summary of the `skills` tool domain names the shipped skills' history; what `skill_history` and `skill_version_read` read is the versions saved in the database, of which there are none.
+
 Tests: `tests/home-skills.test.ts`.

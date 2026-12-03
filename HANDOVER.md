@@ -29,6 +29,8 @@
 
 > **Update, 3 December 2026 (skills in the home):** Phase 4 is built on branch `feat/home-skills` ([journal 225](docs/journey/225-skills-chief-writes-itself.md)). The owner answered decision D6 with "Yes, no approval": Chief writes its own skills as folders in `~/skills` (a `SKILL.md` and its scripts), each turn's context lists them, and with a home the draft-and-approve skill tools are not offered. Tested, not yet released; an ordinary release. No first skills are shipped.
 
+> **Update, 3 December 2026 (skills in the home, released):** live in `76dc0c62` (PR 559). Chief has not written a skill yet; the first real request that makes it keep a method is the test. The full local check passed on this change, calendar test included.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -201,6 +201,8 @@ Owner decisions: D6.
 
 > **Update, 3 December 2026 ([journal 225](journey/225-skills-chief-writes-itself.md)):** the owner answered D6 with "Yes, no approval". Built and tested, not yet released, as an ordinary release: a skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists every skill's name, description and file, and Chief reads one with `file_read`. With a home the draft-and-approve tools are not offered; the repository's skills are still read with `skill_read`. No first skills are shipped: Chief writes each the first time the need comes up, which is also the first real test.
 
+> **Update, 3 December 2026 (released):** Phase 4 is live in `76dc0c62` (PR 559). Chief has not written a skill yet.
+
 ### Phase 5: fewer tools
 
 Goal: the tool list shrinks to general capabilities plus real integrations.
