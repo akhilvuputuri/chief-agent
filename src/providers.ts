@@ -144,7 +144,7 @@ export class Voice implements SpeechToText, TextToSpeech {
 export function botCheckPage(text: string) {
   return (
     text.length < 3000 &&
-    /verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot|checking (?:if the site connection is secure|your browser before accessing)|just a moment\.\.\.|attention required! \| cloudflare|enable javascript and cookies to continue|press (?:&|and) hold|unusual traffic from your computer network/i.test(
+    /verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot|checking (?:if the site connection is secure|your browser before accessing)|just a moment\.\.\.|attention required! \| cloudflare|enable javascript and cookies to continue|press (?:&|and) hold to confirm|unusual traffic from your computer network/i.test(
       text,
     )
   );

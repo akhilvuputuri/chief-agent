@@ -246,7 +246,7 @@ test("identical content and question reuse the stored result; stale attachment I
     const stale = await f.assistant.respond("owner", "stale request");
     assert.match(
       stale,
-      /PDF sent in chat is a stored source.*image can be read only in the turn it arrives.*resend/,
+      /\[Attached PDF\] is a stored source.*image can be read only in the turn it arrives.*resend/,
     );
     const foreign = await f.assistant.respond("owner", "foreign request");
     assert.match(

@@ -170,7 +170,7 @@ export async function runAgentType(
                 refs.unresolved.length
               )
                 throw new Error(
-                  "Media validation: no attachment of this turn or stored source in owner scope matches these IDs. A PDF sent in chat is a stored source: pass the sourceId from its [Attached PDF] note (source_read also reads it). An image can be read only in the turn it arrives; for an earlier image, ask the owner to resend it.",
+                  "Media validation: no attachment of this turn or stored source in owner scope matches these IDs. A PDF sent in chat whose note is [Attached PDF] is a stored source: pass that sourceId (source_read also reads it). A PDF filed as an invoice has an artifactId in its note and is opened by the gathering tools. An image can be read only in the turn it arrives; for an earlier image, ask the owner to resend it.",
                 );
               return delegateMedia(
                 req,

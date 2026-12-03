@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { JobTools } from "../src/tools.js";
+import { botCheckPage } from "../src/providers.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { Assistant, type Agent } from "../src/agent.js";
 import { server } from "../src/server.js";
@@ -541,6 +542,17 @@ test("a bot-check page is not a read: web_read says it was blocked and stores no
       /^Blocked: .*bot check.*nothing was read/.test(error.message),
   );
   assert.equal(await count(), before);
+  // A short help page with ordinary words that a bot check also uses is still a page.
+  assert.equal(
+    botCheckPage(
+      "Restart the phone: press and hold the side button until the logo appears, then let go.",
+    ),
+    false,
+  );
+  assert.equal(
+    botCheckPage("Press & Hold to confirm you are a human (and not a bot)."),
+    true,
+  );
   // A long article that mentions such a phrase is still a page.
   const article = new JobTools(db, {
     call: async () => ({

@@ -859,7 +859,7 @@ test("a media brief with no readable target says how a sent PDF is read, not onl
       ),
       (error: Error) =>
         /^Media validation:/.test(error.message) &&
-        /PDF sent in chat is a stored source/.test(error.message) &&
+        /\[Attached PDF\] is a stored source/.test(error.message) &&
         /sourceId/.test(error.message),
     );
     assert.equal(childStarted, false);
