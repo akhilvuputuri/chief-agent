@@ -823,6 +823,50 @@ test("a brief naming more targets than a contract allows is refused, never silen
     await pg.close();
   }
 });
+
+test("a media brief with no readable target says how a sent PDF is read, not only images", async () => {
+  // Journal 219: the error spoke only about images, after a PDF had gone to the vault.
+  const { pg, db } = await database();
+  try {
+    const signal = new AbortController().signal,
+      runId = randomUUID();
+    const execution = new Execution(db, "owner", runId, signal);
+    await execution.start();
+    let childStarted = false;
+    await assert.rejects(
+      runAgentType(
+        {
+          runId,
+          capability: "",
+          execution,
+          signal,
+          history: [],
+          memories: [],
+          message: "read the dates in the PDF",
+          runtime: runtimeContext({ web: true }, null),
+        },
+        {
+          operation: "agent_run",
+          type: "media",
+          objective: "List the travel dates",
+          context: `artifactId=${randomUUID()}`,
+        },
+        async () => {
+          childStarted = true;
+          throw new Error("unexpected child");
+        },
+        "main/model",
+      ),
+      (error: Error) =>
+        /^Media validation:/.test(error.message) &&
+        /\[Attached PDF\] is a stored source/.test(error.message) &&
+        /sourceId/.test(error.message),
+    );
+    assert.equal(childStarted, false);
+  } finally {
+    await pg.close();
+  }
+});
 test("a delegated agent's refused write stops a second delegation to that agent in the turn, and no other", async () => {
   // Devin, PR 249: a child's WRITE_BLOCKED did not reach the coordinator, which could
   // re-delegate the same write. 30 November 2026: the refusal then stopped every delegation;

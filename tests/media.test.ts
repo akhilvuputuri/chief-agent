@@ -244,9 +244,15 @@ test("identical content and question reuse the stored result; stale attachment I
       1,
     );
     const stale = await f.assistant.respond("owner", "stale request");
-    assert.match(stale, /attachment unavailable.*resend/);
+    assert.match(
+      stale,
+      /\[Attached PDF\] is a stored source.*image can be read only in the turn it arrives.*resend/,
+    );
     const foreign = await f.assistant.respond("owner", "foreign request");
-    assert.match(foreign, /stored source not found in owner scope/);
+    assert.match(
+      foreign,
+      /no attachment of this turn or stored source in owner scope/,
+    );
     assert.equal(childCalls, 1);
     assert.notEqual(
       mediaCacheKey("What does this sign say?", [first], []),
