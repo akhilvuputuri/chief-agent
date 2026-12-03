@@ -1,3 +1,9 @@
+# A routine command's tool calls in the traces — tested, not yet released, 3 December 2026
+
+Branch `feat/command-traces`. A routine's command that calls Chief's tools had no trace, so its calls were dropped from the trace export. The run the host creates for them now has one, under the service `chief-command`, ended when the command returns ([journal 231](journey/231-a-commands-calls-in-the-traces.md)). No database, Compose or image-layout change.
+
+Next: independent review and release.
+
 # Chief upgrade plan, Phase 6 (what is waiting, as a tool) — tested, not yet released, 3 December 2026
 
 Branch `feat/open-loops-tool`. `open_loops` is a read tool that returns what is waiting on the owner: coding jobs that need them, monitoring proposals never confirmed, and Chief's own unanswered questions. Until now only a conversation turn was shown these, so a scheduled check could not see them ([journal 230](journey/230-what-is-waiting-as-a-tool.md)). A routine's command can call it with `chief tool open_loops`. No database, Compose or image-layout change.

@@ -35,6 +35,9 @@ import {
 } from "../src/tool-bridge.js";
 import type { Delivery } from "../src/answer.js";
 import { ensureUser } from "../src/db.js";
+import { startTracing, stopTracing } from "../src/otel.js";
+import { RoutineScheduler, RoutineTools } from "../src/routines.js";
+import { ScheduleParser } from "../src/schedule.js";
 
 const CHIEF = join(import.meta.dirname, "..", "bin", "chief");
 const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "chief-bridge-")));
@@ -1048,6 +1051,96 @@ test("a bridge whose host cannot send has no notify", async () => {
     assert.equal(answer.status, 404);
   } finally {
     await bridge.close();
+  }
+});
+
+test("a routine's command that calls tools has a trace: its run, under its own service, and each call", async () => {
+  const f = await bridged();
+  const bodies: string[] = [];
+  startTracing({
+    endpoint: "http://collector/v1/traces",
+    intervalMs: 60_000,
+    fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch,
+  });
+  try {
+    f.steps.push(f.say("Hello."));
+    await f.assistant.respond("owner", "hello");
+    const turn = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    // Two routines whose commands the host runs with no model turn: one calls a tool twice,
+    // one calls none.
+    const tools = new RoutineTools(f.db, new ScheduleParser(), true);
+    for (const [name, command] of [
+      [
+        "Reads",
+        "chief tool memory_list >/dev/null && chief tool memory_list >/dev/null",
+      ],
+      ["Quiet", "true"],
+    ])
+      await tools.call("owner", turn, {
+        operation: "routine_create",
+        name,
+        instruction: "Tell the owner what changed.",
+        schedule: "every 5m",
+        missedPolicy: "latest",
+        command,
+      });
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 second'",
+    );
+    const scheduler = new RoutineScheduler(
+      f.db,
+      () => true,
+      undefined,
+      f.shell,
+    );
+    await scheduler.tick();
+    await scheduler.idle();
+    await stopTracing(1000);
+
+    const occurrences = (
+      await f.db.query(
+        "SELECT o.id,r.name FROM routine_occurrences o JOIN agent_routines r ON r.id=o.routine_id",
+      )
+    ).rows;
+    const reads = occurrences.find((o) => o.name === "Reads").id as string;
+    const quiet = occurrences.find((o) => o.name === "Quiet").id as string;
+    const spans = bodies.flatMap((body) =>
+      (JSON.parse(body).resourceSpans as any[]).flatMap((resource) =>
+        (resource.scopeSpans[0].spans as any[]).map((span) => ({
+          service: resource.resource.attributes.find(
+            (a: any) => a.key === "service.name",
+          ).value.stringValue as string,
+          name: span.name as string,
+          traceId: span.traceId as string,
+          spanId: span.spanId as string,
+          parentSpanId: span.parentSpanId as string | undefined,
+        })),
+      ),
+    );
+    // The command's trace is named after the occurrence: its run, then each call under it.
+    const mine = spans.filter((s) => s.traceId === reads.replaceAll("-", ""));
+    assert.deepEqual(mine.map((s) => [s.service, s.name]).sort(), [
+      ["chief-command", "execute_tool memory_list"],
+      ["chief-command", "execute_tool memory_list"],
+      ["chief-command", "invoke_agent command"],
+    ]);
+    const run = mine.find((s) => s.name === "invoke_agent command")!;
+    assert.equal(run.parentSpanId, undefined);
+    for (const call of mine.filter((s) => s !== run))
+      assert.equal(call.parentSpanId, run.spanId);
+    // A command that called no tool has no run and no trace.
+    assert.ok(!spans.some((s) => s.traceId === quiet.replaceAll("-", "")));
+    assert.equal(
+      (await f.db.query("SELECT 1 FROM runtime_runs WHERE id=$1", [quiet])).rows
+        .length,
+      0,
+    );
+  } finally {
+    await stopTracing(0);
+    await f.close();
   }
 });
 

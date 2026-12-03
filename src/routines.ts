@@ -8,6 +8,7 @@ import type { Delivery } from "./answer.js";
 import { ScheduleParser } from "./schedule.js";
 import { ToolValidationError } from "./tool-errors.js";
 import type { ShellResult, ShellTool } from "./shell-tool.js";
+import * as otel from "./otel.js";
 
 type RoutineAction = Extract<Action, { operation: `routine_${string}` }>;
 export class RoutineTools {
@@ -251,6 +252,9 @@ export class RoutineScheduler {
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
       }
+    // If the command called tools, the run they were recorded under has a trace
+    // (bridgeCall in src/agent.ts); it ends with the command. Otherwise this does nothing.
+    otel.runEvent(occurrence, "runtime.stopped", { stopReason: "command" });
     const failed = !result || result.exitCode !== 0 || result.timedOut;
     const text = (result?.stdout ?? "").trim();
     const errors = (result?.stderr ?? "").trim();
