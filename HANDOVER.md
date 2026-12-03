@@ -11,6 +11,8 @@
 
 > **Update, 3 December 2026 (later):** that change is built ([journal 215](docs/journey/215-a-home-that-lasts-and-scheduled-commands.md)): branch `feat/home-and-script-routines`, rollout script `scripts/deploy-chief-home.py`. Do not merge it without running the rollout straight after; until the rollout runs, the release refuses every later merge.
 
+> **Update, 3 December 2026 (rolled out):** merged as `4ce7d90b` (PR 543) and rolled out the same day with the owner's approval; migration 038 is installed and the `chief-home` volume is mounted at `/home/chief`. The warning above no longer applies. Quiet, frequent routines ([journal 214](docs/journey/214-quiet-frequent-scheduled-runs.md)) are live too. No real request has used the shell, the home or a scheduled command yet. Host hygiene (plan item 0.11) still waits for the owner; the disk is at 84%.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
