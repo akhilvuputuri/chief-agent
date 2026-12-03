@@ -1846,10 +1846,18 @@ export class Assistant {
       const input = action.parse({ ...args, operation });
       // A command the host ran with no model turn (a routine's) has no run until it calls
       // a tool; this is its record. A turn's run already exists.
-      await this.db.query(
-        "INSERT INTO runtime_runs(id,user_id,state,stop_reason) VALUES($1,$2,'stopped','command') ON CONFLICT (id) DO NOTHING",
+      const created = await this.db.query(
+        "INSERT INTO runtime_runs(id,user_id,state,stop_reason) VALUES($1,$2,'stopped','command') ON CONFLICT (id) DO NOTHING RETURNING id",
         [scope.run, scope.user],
       );
+      if (created.rows.length) {
+        // Its trace starts with it, so the calls a routine's command makes are in the owner's
+        // traces as a turn's are. Its own service, as the learner has, keeps a script's
+        // calls out of the monitors set for turns. The scheduler ends it with the command
+        // (src/routines.ts).
+        otel.runStarted(scope.run);
+        otel.runAgent(scope.run, "command", "chief-command");
+      }
       journal = await execution.beginCall(`chief-${randomUUID()}`, operation, {
         raw: JSON.stringify(args),
         from: "chief tool",
