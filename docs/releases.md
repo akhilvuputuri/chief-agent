@@ -7,6 +7,8 @@
 - **Not measured.** A real routine in production that polls and stays quiet; the token cost of a quiet run; three background turns at once on the host.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
 
+> **Update, 3 December 2026: merged, not yet live.** [PR 541](https://github.com/akhilvuputuri/chief-agent/pull/541) merged as `59e72659` after an independent review (Claude Opus 5.5) approved head `21e83417`. Main's `checks` run 46929641682 failed in "publish gateway image" at its `ghcr.io` login, so the `release` run was skipped, and GitHub never started the re-run that was requested. The host still reports `baa8f5e2`. The commit goes out with the next merge to main; see [journal 214](journey/214-quiet-frequent-scheduled-runs.md).
+
 ## Chief gets a shell (2 December 2026)
 
 - **Code.** New `shell` tool for the coordinator (`src/shell-tool.ts`): `bash -c` in the gateway container, in its own process group, with a model-chosen timeout (120 s by default, 600 at most); exit code, stdout and stderr returned, a non-zero exit being a result; long output saved to a file (up to 20 MiB of each stream) with its start and end shown; a failure to write that file is reported and never thrown. It is a core tool, outside the uncertain-write lock, never retried by the host and never granted to a plugin agent. The command's environment omits secret-named variables and `DATABASE_URL`, and returned output has the host's secret values and credential shapes removed. "No shell" is removed from the coordinator's instructions.

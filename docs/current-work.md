@@ -4,6 +4,8 @@ Branch `feat/quiet-schedules`. The part of Phase 2 that needs no database change
 
 Next: independent review and release; then ask Chief for a real check every few minutes and read its runs. Still waiting for the owner: host hygiene (plan item 0.11), and one operator rollout for the database and Compose changes of Phases 2 and 3 (scheduled commands with no model turn, a persistent home).
 
+> **Update, 3 December 2026:** merged as `59e72659` (PR 541, reviewed head `21e83417`) but not live: a registry login failed in main's checks, the release was skipped, and the re-run never started. It goes out with the next merge to main. The host is on `baa8f5e2`.
+
 # Chief upgrade plan, Phase 1: the shell — tested, not yet released, 2 December 2026
 
 Branch `feat/shell-tool`. The coordinator gets a `shell` tool that runs commands in the gateway container, by the owner's decision of 30 November ([journal 213](journey/213-chief-gets-a-shell.md), [the shell](shell.md)). The image gains `curl`, `jq`, `git` and Python; there is no Compose change.
