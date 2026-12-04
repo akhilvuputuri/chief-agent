@@ -81,7 +81,7 @@ Not measured: the nightly backup itself on the new script, and a restore of a re
 
 ### The first nightly run — 2026-12-04
 
-Read on the host over SSH, read-only, about an hour after the run.
+Read on the host over SSH, read-only, at 04:30 UTC, about an hour after the run. Each run below ended with systemd's "Deactivated successfully" and "Finished" lines.
 
 | Run (UTC)             | Duration       | CPU time | Memory peak | Swap peak | Result  |
 | --------------------- | -------------- | -------- | ----------- | --------- | ------- |
@@ -93,7 +93,7 @@ Read on the host over SSH, read-only, about an hour after the run.
 
 - **The cause is gone.** The service no longer swaps: its swap peak fell from about 1 GB to nothing, and its memory peak to a fifth of what it was.
 - **The file is the same size.** `database-20261204T031752Z.dump.cms` is 1,035,776,988 bytes; the day before's was 1,034,742,736. Its checksum file was written beside it.
-- **The host stayed responsive.** The gateway's heartbeat was logged every five minutes through the run. The host health record that ran during the backup took one second; the one that ran during the 3 December backup took seventeen. The kernel logged no out-of-memory event.
+- **The host stayed responsive.** The gateway's heartbeat was logged on schedule before, during and after the run (03:16:55, 03:21:55, 03:26:55). The host health record that ran during the backup took one second; the one that ran during the 3 December backup took seventeen. The kernel logged no out-of-memory event.
 - **The Docker daemon logged no health-check timeout** during the run, and none on 4 December up to the time of reading. It logged three during the 3 December run and four during the 30 November run. It logged none during the runs of 1 and 2 December, which were as slow, so this alone does not show the containers stayed healthy.
 - **Not measured: each container's health status during the run.** Docker keeps only its most recent events, about three minutes' worth on this host, so by the time of reading the run's events were gone. A reading taken during a run, as on 3 December, would show it.
 - **Why 188 MB and not 5 MB.** The 5 MB measured locally was `openssl` alone. The service's figure is for everything the unit ran (the `docker compose exec` that carries the dump, `openssl`, the checksum) and, as systemd counts it, the file cache charged to the unit while it wrote 1 GB. Which part is largest was not measured.
