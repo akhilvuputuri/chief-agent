@@ -51,6 +51,8 @@
 
 > **Update, 3 December 2026 (a command's calls in the traces):** built on branch `feat/command-traces` ([journal 231](docs/journey/231-a-commands-calls-in-the-traces.md)): the tool calls a routine's command makes are exported to the traces under the service `chief-command`. Tested, not yet released; an ordinary release.
 
+> **Update, 4 December 2026 (a command's calls in the traces, released):** live in `d482a618` (PR 570). Still to do after 4 December 03:17 UTC: read the first nightly backup on the streaming script (see the backup note above). Besides D7 to D10 above, D11 (a bigger host) also waits for the owner.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
