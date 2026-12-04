@@ -1,7 +1,7 @@
 # 223 — Why did every container go unhealthy at 11:19?
 
-Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: released 3 December 2026 in `988ad100` (PR 555); the first nightly run on the new script is that of 4 December, about 03:17 UTC, and has not happened yet. Part of item 0.11 (host hygiene) of [the upgrade plan](../chief-computer-plan.md). Operations: [database backup and recovery](../backups.md).
+Work date(s): 2026-12-03 to 2026-12-04. Written/revised: 2026-12-04.
+Status: released 3 December 2026 in `988ad100` (PR 555); the first nightly run on the new script, on 4 December, took 4 minutes with a 188 MB memory peak and no swap (see "The first nightly run"). Part of item 0.11 (host hygiene) of [the upgrade plan](../chief-computer-plan.md). Operations: [database backup and recovery](../backups.md).
 
 ## User-visible problem and preceding iteration
 
@@ -78,6 +78,26 @@ Measured locally at the real dump's size (1,034,742,736 bytes of random data, th
 So a restore takes about 4 GB of memory on the machine that decrypts, a little more than before. Restores run on the operator's Mac, which has it. The host has 2 GB, less than either form took, so it should not be used to decrypt.
 
 Not measured: the nightly backup itself on the new script, and a restore of a real streamed backup with the real key.
+
+### The first nightly run — 2026-12-04
+
+Read on the host over SSH, read-only, about an hour after the run.
+
+| Run (UTC)             | Duration       | CPU time | Memory peak | Swap peak | Result  |
+| --------------------- | -------------- | -------- | ----------- | --------- | ------- |
+| 30 November, 03:18    | 13 min 20 s    | 40.9 s   | 1.0 GB      | 1.0 GB    | success |
+| 1 December, 03:16     | 11 min 56 s    | 35.1 s   | 1.0 GB      | 1.0 GB    | success |
+| 2 December, 03:17     | 13 min 36 s    | 41.1 s   | 1,000 MB    | 903 MB    | success |
+| 3 December, 03:19     | 16 min 16 s    | 40.1 s   | 962 MB      | 1.0 GB    | success |
+| **4 December, 03:17** | **4 min 14 s** | 15.1 s   | **188 MB**  | **0 B**   | success |
+
+- **The cause is gone.** The service no longer swaps: its swap peak fell from about 1 GB to nothing, and its memory peak to a fifth of what it was.
+- **The file is the same size.** `database-20261204T031752Z.dump.cms` is 1,035,776,988 bytes; the day before's was 1,034,742,736. Its checksum file was written beside it.
+- **The host stayed responsive.** The gateway's heartbeat was logged every five minutes through the run. The host health record that ran during the backup took one second; the one that ran during the 3 December backup took seventeen. The kernel logged no out-of-memory event.
+- **The Docker daemon logged no health-check timeout** during the run, and none on 4 December up to the time of reading. It logged three during the 3 December run and four during the 30 November run. It logged none during the runs of 1 and 2 December, which were as slow, so this alone does not show the containers stayed healthy.
+- **Not measured: each container's health status during the run.** Docker keeps only its most recent events, about three minutes' worth on this host, so by the time of reading the run's events were gone. A reading taken during a run, as on 3 December, would show it.
+- **Why 188 MB and not 5 MB.** The 5 MB measured locally was `openssl` alone. The service's figure is for everything the unit ran (the `docker compose exec` that carries the dump, `openssl`, the checksum) and, as systemd counts it, the file cache charged to the unit while it wrote 1 GB. Which part is largest was not measured.
+- **Not done:** a restore of this streamed backup with the real key. The key is on the operator's Mac.
 
 ## Follow-up and next iteration
 

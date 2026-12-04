@@ -53,6 +53,8 @@
 
 > **Update, 4 December 2026 (a command's calls in the traces, released):** live in `d482a618` (PR 570). Still to do after 4 December 03:17 UTC: read the first nightly backup on the streaming script (see the backup note above). Besides D7 to D10 above, D11 (a bigger host) also waits for the owner.
 
+> **Update, 4 December 2026 (backup, first streamed run):** the nightly backup of 4 December ran in 4 minutes 14 seconds with a 188 MB memory peak and no swap; the four runs before it took 12 to 16 minutes with about 1 GB of each ([journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md#the-first-nightly-run--2026-12-04)). The file is the same size. Not done: a restore of a streamed backup with the real key, which only the owner can do.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
