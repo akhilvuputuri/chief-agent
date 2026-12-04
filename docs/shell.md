@@ -221,3 +221,5 @@ Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
 > **Update, 3 December 2026 (released):** this section is live in `a6c420d8` (PR 565). No command has asked for a turn in production yet.
 
 > **Update, 3 December 2026 ([journal 231](journey/231-a-commands-calls-in-the-traces.md)):** built and tested, not yet released: the tool calls a routine's command makes with `chief tool` are exported to the traces. The run the host creates for them gets a trace at its first call, under the service `chief-command`, and the scheduler ends it when the command returns. Calls from a job the command left running afterwards are recorded in the database and not exported.
+
+> **Update, 4 December 2026 (released):** live in `d482a618` (PR 570). One correction to the note above: a job left running by a command that had called no tool has its calls exported, with no run span above them. No routine's command has called a tool in production yet.

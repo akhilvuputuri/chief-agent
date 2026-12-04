@@ -1,3 +1,13 @@
+## A routine command's tool calls in the traces (4 December 2026)
+
+- **Code.** `bridgeCall` in `src/agent.ts` starts a trace for the run the host creates when a routine's command first calls a tool, under the service `chief-command`; the scheduler in `src/routines.ts` ends it when the command returns.
+- **Why.** Those calls were recorded in the database and dropped from the trace export, since the run never had a trace. See [journal 231](journey/231-a-commands-calls-in-the-traces.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `dfbd30f1` with nothing to fix.
+- **Release.** [PR 570](https://github.com/akhilvuputuri/chief-agent/pull/570) merged as `d482a618`; `checks` run 47213767841 and `release` run 47214895802 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning.
+- **Not measured.** A trace of a routine's command in production.
+- **Known limit.** Calls from a job a command left running after it returned are not exported, or are exported without their run's span.
+
 ## What is waiting on the owner, as a tool (3 December 2026)
 
 - **Code.** `open_loops`, a read tool (`src/tools.ts`, `src/protocol.ts`): it returns the coding jobs that need the owner, the monitoring proposals never confirmed and Chief's own unanswered questions, the same lists a conversation turn is shown.
