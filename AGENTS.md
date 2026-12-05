@@ -20,6 +20,7 @@ Non-negotiable even without the plugin:
   - While working, run only the test files that cover the change: `kite test tests/links.test.ts` builds and runs the named files alone, in seconds. Run `kite run check` once, when the change is finished.
   - Do not run routinely: `kite run smoke:runtime` (paid) and other paid evals, which remain deferred.
   - Exception: run `kite run eval:picker` (about $0.04) by hand after changing `config/tool-picker.json`, and record the result in the journal.
+  - Owner-approved exception (5 December 2026): `kite run eval:replay -- --live` (about $0.65 a full run; it stops at `--max-dollars`, 5 unless given) may be run by hand to compare a change to how Chief behaves, with the result and cost recorded in the journal. The owner has not set a standing budget, so it is not run on a schedule or in CI. In a live run the model's shell commands run on the machine running the suite ([the suite](evals/replay/README.md)).
 - **Reviewer:** the most capable model available. That is GPT-6 Astra where available; Opus 5.5 is accepted in Claude sessions. Select it explicitly.
   - Devin Review runs automatically when a PR is ready and on each push. It is a second signal only.
   - The reviewer contract is [REVIEW.md](REVIEW.md).

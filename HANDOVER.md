@@ -59,6 +59,8 @@
 
 > **Update, 5 December 2026 (released):** the restart change is live in `81d7ff13` (PR 573). On branch `fix/restart-log-field`: the start-up log line's count of kept tasks, which the log's field list had dropped. Still to put to the owner: a release pauses a watch's investigation and that watch waits for `/continue` or a cancel; whether an unstarted one should stay queued too.
 
+> **Update, 5 December 2026 (replay suite):** on branch `feat/replay-suite` ([journal 233](docs/journey/233-a-replay-suite.md)): `evals/replay`, six synthetic scenarios that run whole requests against a complete Chief; `kite run eval:replay -- --live` runs them for about $0.65. Two full runs passed 6 of 6. Run it by hand after a change to how Chief behaves and record the result; the owner has not set a standing budget.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

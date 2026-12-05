@@ -1,7 +1,7 @@
 # 232 — Why did a release lose work that had not begun?
 
 Work date(s): 2026-12-05. Written/revised: 2026-12-05.
-Status: released 5 December 2026 in `81d7ff13` (PR 573); no release has had a task to keep yet. The count in the start-up log line was dropped by the log's field list and is corrected, not yet released. A follow-up of [journal 228](228-a-command-asks-for-a-turn.md), whose review found it. Reference: [execution and recovery](../reliable-execution.md).
+Status: released 5 December 2026 in `81d7ff13` (PR 573); no release has had a task to keep yet. The count in the start-up log line, first dropped by the log's field list, is live in `e5e59664` (PR 574). A follow-up of [journal 228](228-a-command-asks-for-a-turn.md), whose review found it. Reference: [execution and recovery](../reliable-execution.md).
 
 ## User-visible problem and preceding iteration
 
@@ -75,8 +75,15 @@ The existing tests that pin restart behaviour pass unchanged, among them: a rout
 - **Review of the correction (Claude Opus 5.5, head `caf5d8e8`):** the fix and its test are right. It found that this section first said nothing was queued on the strength of the log line alone, which cannot show it. The counts above were read after that and the sentence now rests on them.
 - **Fixed, not yet released:** the field is in the list, and `tests/ops-log.test.ts` now starts a recovery with one unstarted task and asserts the line carries the count and drops nothing.
 
+### Release closure of the correction — 2026-12-05
+
+[PR 574](https://github.com/akhilvuputuri/chief-agent/pull/574) merged as `e5e59664` after the review approved head `2784a629` and every check on that head passed. `checks` run 47506033516 and `release` run 47506449008 succeeded.
+
+- **On the host:** the release file names `e5e59664`, all seven containers are healthy, and the gateway logged no warning or error after it started.
+- **The line is whole.** `runtime.recovered` at 09:52:50 UTC carried `keptQueuedTasks` 0 and `pausedTasks` 0, with no `dropped` field.
+
 ## Follow-up and next iteration
 
-- **The first release with something queued.** The start-up log line `runtime.recovered` carries `keptQueuedTasks` once the correction above is released; read it after a release once routines with commands are in use.
+- **The first release with something queued.** The start-up log line `runtime.recovered` carries `keptQueuedTasks` since `e5e59664`; read it after a release once routines with commands are in use.
 - **A message the owner sent just before a restart** is marked failed. Whether it should be handled after the restart is a separate question.
 - **Watches.** Ask the owner whether an unstarted investigation should also stay queued.

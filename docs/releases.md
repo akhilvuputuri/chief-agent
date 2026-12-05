@@ -1,3 +1,11 @@
+## The restart log line carries the count of kept tasks (5 December 2026)
+
+- **Code.** `keptQueuedTasks` is in the operational log's field list (`src/ops-log.ts`), so `runtime.recovered` writes it.
+- **Why.** The release of PR 573 logged the line without the count: the log writes only fields its list names. See [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md).
+- **Review.** Independent review (Claude Opus 5.5) found the fix right and asked for evidence that nothing had been queued at PR 573's restart, which the log line could not show. Database counts were read and recorded; it approved head `2784a629`.
+- **Release.** [PR 574](https://github.com/akhilvuputuri/chief-agent/pull/574) merged as `e5e59664`; `checks` run 47506033516 and `release` run 47506449008 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. The line carried `keptQueuedTasks` 0 and no `dropped` field.
+
 ## A restart keeps background work that had not begun (5 December 2026)
 
 - **Code.** `recoverRuntime` in `src/execution.ts` leaves a background task queued at start-up when it had not started: status queued, no pass run and no run attached. Everything else is paused as before.

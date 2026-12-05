@@ -1,3 +1,11 @@
+# A replay suite — built and run, not yet merged, 5 December 2026
+
+Branch `feat/replay-suite` ([journal 233](journey/233-a-replay-suite.md)). Six synthetic scenarios in `evals/replay` run whole requests against a complete Chief and check the outcome: the 30 November flight request, a failed write, earlier conversation, a kept skill, a file change undone, and a proactive check. Two full runs on the production model passed 6 of 6 at about $0.65 each; about $1.48 was spent in all. The owner approved the paid suite (D10) on 5 December. Nothing in the gateway changes.
+
+Also released on 5 December: the count of kept tasks in the start-up log line, live in `e5e59664` (PR 574, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)).
+
+Next: independent review and merge. Then the owner's real requests to Chief, which nothing built since 2 December has had yet.
+
 # A restart keeps background work that had not begun — released, 5 December 2026
 
 Live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Nothing was queued at that restart, so it is not yet seen keeping a task. Branch `fix/restart-log-field` adds the count of kept tasks to the start-up log line, which the release showed was dropped; tested, not yet released.
