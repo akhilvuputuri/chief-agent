@@ -270,6 +270,8 @@ Owner decisions: D10.
 
 > **Update, 5 December 2026 ([journal 233](journey/233-a-replay-suite.md)):** the owner approved D10 on 5 December ("proceed"), and the replay suite is built, not yet merged: six synthetic scenarios in `evals/replay`, each a whole request run against a complete Chief (shell, home, scheduler, worker) and checked from what was sent, saved and requested. Three replay failures from section 1 (the 30 November flight request, a failed write blocking later writes, earlier conversation not seen), one the missing proactive message, and two the new abilities (a kept skill, a file change undone). Two full runs on `anthropic/claude-opus-5.5` passed 6 of 6, at about $0.65 a run. "Baseline first" could not be done as written: the suite did not exist before Phase 1 and its world needs the shell, home and tool bridge that came after, so there is no measurement of the old code short of building a separate world for it. The size of the budget is still the owner's to set.
 
+> **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). Run it by hand after a change to how Chief behaves (`AGENTS.md`); the owner has not set a standing budget.
+
 ## 5. Limits: what happens to each
 
 The owner's rule is to treat existing limits as suspects and keep only what a recorded incident justifies. Of the 34 limits found, the ones that matter:

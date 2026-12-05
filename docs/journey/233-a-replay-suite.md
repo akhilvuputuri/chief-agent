@@ -1,7 +1,7 @@
 # 233 — Can the requests Chief got wrong be run again, automatically?
 
 Work date(s): 2026-12-05. Written/revised: 2026-12-05.
-Status: built and run, not yet merged; nothing in the gateway changes. Phase 7 ("Replay suite") of [the upgrade plan](../chief-computer-plan.md), decision D10. Reference: [the suite's README](../../evals/replay/README.md).
+Status: merged 5 December 2026 as `0d67a927` (PR 575); evaluation code, so nothing in the gateway changed. Phase 7 ("Replay suite") of [the upgrade plan](../chief-computer-plan.md), decision D10. Reference: [the suite's README](../../evals/replay/README.md).
 
 ## User-visible problem and preceding iteration
 
@@ -95,6 +95,13 @@ An independent review (Claude Opus 5.5) of head `dea5ec08` compared the world wi
 - Read by hand for each scenario in run 1: what was sent, every tool call and the routines created. Each passed for the reason the scenario intends.
 
 **Not measured:** how often each scenario passes over many runs; the same scenarios on the code before 2 December.
+
+### Release closure — 2026-12-05
+
+[PR 575](https://github.com/akhilvuputuri/chief-agent/pull/575) merged as `0d67a927` after the review approved head `484d2b95` and every check on that head passed. `checks` run 47507531342 and `release` run 47507943838 succeeded.
+
+- **On the host:** the release file names `0d67a927`, all seven containers are healthy, and the gateway logged no warning or error after it started. The release carries no change to the gateway's code.
+- **Not run since the merge:** a live run of the suite. The two full runs above are from before the review's change to the `failed-write` check.
 
 ## Follow-up and next iteration
 

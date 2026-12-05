@@ -61,6 +61,8 @@
 
 > **Update, 5 December 2026 (replay suite):** on branch `feat/replay-suite` ([journal 233](docs/journey/233-a-replay-suite.md)): `evals/replay`, six synthetic scenarios that run whole requests against a complete Chief; `kite run eval:replay -- --live` runs them for about $0.65. Two full runs passed 6 of 6. Run it by hand after a change to how Chief behaves and record the result; the owner has not set a standing budget.
 
+> **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). What comes next on the upgrade plan waits for the owner: real requests to Chief, a budget for replay runs, the watch question above, and D7/D8. Two small items need no decision and are not started: pruning old routine occurrences, and a capacity report in the host-health log.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
