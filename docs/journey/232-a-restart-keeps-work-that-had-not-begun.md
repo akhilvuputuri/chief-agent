@@ -9,7 +9,7 @@ Every release restarts the gateway. On start-up it paused every background task,
 
 - **A task that was running** is paused for a good reason: it would resume from a checkpoint the owner has not seen.
 - **A task that had not started** was paused too. A routine's occurrence, or a turn a script asked for with `chief wake`, that was queued a few seconds before a release never ran. The command that queued it had been told the turn was queued. Nobody was told it was lost.
-- **Releases are frequent.** There were about twenty on 3 and 4 December. Each one is a moment when queued work could be dropped.
+- **Releases are frequent.** About thirty changes were merged to main on 3 and 4 December, each starting a release. Each one is a moment when queued work could be dropped.
 
 ## Evidence
 
@@ -30,7 +30,7 @@ The work worker then runs it as it would have. Every other task is paused as bef
 - **Resume everything.** Rejected: the rule that paused work waits for the owner exists so that a half-done task is not picked up from a checkpoint after a change of version. That reason still holds for work that was under way.
 - **Tell the owner what was paused and leave it.** Rejected: it reports the loss without removing it, and a routine that runs every few minutes would report at every release.
 
-**Watches are left as they were.** A watch's investigation that had not started is still paused. The watch pipeline has its own handling of a paused investigation: it records the pause as a finding and checks again at the next due time. Changing that belongs with the decision on retiring the watch pipeline.
+**Watches are left as they were.** A watch's investigation that had not started is still paused. The watch pipeline has its own handling of that: it records the pause as a finding, and the notice to the owner says to continue or cancel the task. Until the owner does, that watch starts no new investigation, since a paused one still counts as open. So a release can still stop a watch until the owner acts. The owner's decision would cover these too; including them changes the watch pipeline's own recovery, so it is put to the owner separately, with the decision on retiring that pipeline.
 
 **What is not changed.**
 
@@ -42,6 +42,17 @@ The work worker then runs it as it would have. Every other task is paused as bef
 - **`src/execution.ts`.** `recoverRuntime` leaves unstarted queued tasks alone and logs how many it kept (`keptQueuedTasks`).
 
 No database, Compose or image-layout change. An ordinary release.
+
+### Review — 2026-12-05
+
+An independent review (Claude Opus 5.5) of head `e1f80a6e` found the code does what was decided and keeps no task that had started. It traced every way a task becomes queued: a task a conversation created or changed always has a run attached, the worker's own re-queue always has a pass, and a claimed task is "running", so each of those is paused. It requested one change, to this journal:
+
+- **Fixed: what happens to a paused watch.** This journal first said the watch pipeline "checks again at the next due time". It does not: a paused investigation blocks that watch's later investigations until the owner continues or cancels it. The section above now says so.
+- **Fixed: the number of releases** on 3 and 4 December, about thirty and not about twenty.
+- **Noted:** a kept routine task holds back that routine's next occurrence as an overlap until it has run, where a paused one was superseded. A kept `chief wake` turn runs even though the command that asked for it died in the restart; its text was complete when it was queued.
+- **Untested:** a never-started task re-queued by `/continue` and then kept, a real turn after the restart, and the overlap just described.
+
+The full local check passed on `e1f80a6e`.
 
 ## Verification and outcome
 
@@ -55,3 +66,4 @@ The existing tests that pin restart behaviour pass unchanged, among them: a rout
 
 - **The first release with something queued.** The start-up log line `runtime.recovered` now carries `keptQueuedTasks`; read it after a release once routines with commands are in use.
 - **A message the owner sent just before a restart** is marked failed. Whether it should be handled after the restart is a separate question.
+- **Watches.** Ask the owner whether an unstarted investigation should also stay queued.
