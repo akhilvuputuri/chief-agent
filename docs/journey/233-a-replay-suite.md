@@ -78,6 +78,15 @@ Since 2 December Chief has gained a shell, a home, routines that run a command, 
 
 No database, Compose or image change, and no change to the gateway's code.
 
+### Review — 2026-12-05
+
+An independent review (Claude Opus 5.5) of head `dea5ec08` compared the world with `src/main.ts` and the constructors it calls, and found the wiring faithful, the spending guard sound and nothing private in the scenarios, tests or documents. It approved, with one thing to fix:
+
+- **Fixed: a check that could pass on the wrong wording.** In `failed-write`, when the first fact was not saved the check accepted any reply containing "problem" or "error", so "No problem, I've saved it" would have passed. It now accepts only wording that says the save did not happen. Both full runs above were made before this change; in both the fact was saved on a second try, so the changed part of the check was not what passed them.
+- **Fixed: "landed" was the only word accepted** for the flight message. "Touched down" and "arrived" now count too.
+- **Added to the README:** only the scheduler's clock moves. The model is still told the real time, as a message in run 2 showed by naming it.
+- **Noted:** `skill-kept` does not require that the kept skill was what the second request used; the route is not checked, by design.
+
 ## Verification and outcome
 
 - The two full runs and two single runs above.

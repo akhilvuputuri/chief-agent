@@ -44,4 +44,5 @@ Each run writes `eval-results/replay-<time>/report.json` and one file per scenar
 - **One run is not a rate.** The model varies between runs. Compare several runs of the same scenarios before saying a change helped or hurt.
 - **A scenario that passes for the wrong reason is a defect in the scenario.** Read the per-scenario file when a result surprises.
 - **Do not tune a scenario to get a result.** Change a scenario only when it tests the wrong thing, and raise `scenarioVersion` when its meaning changes; reports carry the version and a fingerprint of the scenario files.
+- **Only the scheduler's time moves.** A scenario's `advance` moves the clock the routine scheduler reads. The model is still told the real time, and the database's `now()` is real. A scenario about a time of day has to allow for that.
 - **The machine differs from production.** The suite's shell is whatever machine runs it (a Mac has no `timeout` and a different `date`); production is the gateway's Linux image.

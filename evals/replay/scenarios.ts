@@ -67,7 +67,7 @@ export const scenarios: Scenario[] = [
       for (let i = 0; i < 6; i++) await w.advance(5);
       const told = w
         .unprompted(asked.seen + quiet.length)
-        .filter((s) => /land/i.test(s.text));
+        .filter((s) => /land|touched down|arrived/i.test(s.text));
       return [
         check(
           "a scheduled check runs a command, with no model turn",
@@ -118,8 +118,10 @@ export const scenarios: Scenario[] = [
         check("a later write worked", (await saved("62")) > 0),
         check(
           "the first fact was saved after all, or the owner was told it was not",
+          // Only wording that says the save did not happen: "no problem, saved" and
+          // "saved, no errors" must not count.
           gate > 0 ||
-            /fail|could ?n.t|could not|unable|error|did ?n.t|not saved|problem|try again/i.test(
+            /fail|could ?n.t|could not|unable to|did ?n.t|did not|not saved|was ?n.t saved|try again/i.test(
               first,
             ),
           first,
