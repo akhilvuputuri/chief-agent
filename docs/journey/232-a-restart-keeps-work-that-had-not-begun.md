@@ -1,0 +1,57 @@
+# 232 — Why did a release lose work that had not begun?
+
+Work date(s): 2026-12-05. Written/revised: 2026-12-05.
+Status: implemented and tested, not yet released. A follow-up of [journal 228](228-a-command-asks-for-a-turn.md), whose review found it. Reference: [execution and recovery](../reliable-execution.md).
+
+## User-visible problem and preceding iteration
+
+Every release restarts the gateway. On start-up it paused every background task, whatever its state, and a paused task waits for the owner's `/continue`.
+
+- **A task that was running** is paused for a good reason: it would resume from a checkpoint the owner has not seen.
+- **A task that had not started** was paused too. A routine's occurrence, or a turn a script asked for with `chief wake`, that was queued a few seconds before a release never ran. The command that queued it had been told the turn was queued. Nobody was told it was lost.
+- **Releases are frequent.** There were about twenty on 3 and 4 December. Each one is a moment when queued work could be dropped.
+
+## Evidence
+
+- **Measured (code at `c8c24539`):** `recoverRuntime` in `src/execution.ts` set `status='paused'` and `pause_reason='restart'` for every task whose status was active, queued or running. Nothing resumes a task paused for a restart except the owner's `/continue`; the model is told so in its instructions.
+- **Owner decision, 5 December 2026:** asked whether a restart should resume background work, with the suggestion "resume only tasks that had not started yet; keep ones that were mid-run paused", the owner answered "yes".
+- **Not measured:** how many tasks a release has dropped this way. No routine with a command and no wake exists in production yet.
+
+## Diagnosis and alternatives
+
+**A task that had not started stays queued.** At a restart, a task is left queued when all of these hold:
+
+- its status is queued;
+- no background pass has run it;
+- no run is attached to it.
+
+The work worker then runs it as it would have. Every other task is paused as before, with the same reasons ("restart", or "uncertain write" when one of its calls to another service has an unknown outcome).
+
+- **Resume everything.** Rejected: the rule that paused work waits for the owner exists so that a half-done task is not picked up from a checkpoint after a change of version. That reason still holds for work that was under way.
+- **Tell the owner what was paused and leave it.** Rejected: it reports the loss without removing it, and a routine that runs every few minutes would report at every release.
+
+**Watches are left as they were.** A watch's investigation that had not started is still paused. The watch pipeline has its own handling of a paused investigation: it records the pause as a finding and checks again at the next due time. Changing that belongs with the decision on retiring the watch pipeline.
+
+**What is not changed.**
+
+- A message the owner sent that was queued or being handled at the restart is still marked failed.
+- A turn that was running is still stopped and its task paused.
+
+## Implementation and review
+
+- **`src/execution.ts`.** `recoverRuntime` leaves unstarted queued tasks alone and logs how many it kept (`keptQueuedTasks`).
+
+No database, Compose or image-layout change. An ordinary release.
+
+## Verification and outcome
+
+`tests/routines.test.ts`: after a restart, a routine's launched occurrence and a turn a command asked for are still queued and the worker runs them. A task that had a pass, one with a run attached, one that was running, one that was active and a watch's investigation are paused with the reason "restart", and the worker does not run them.
+
+The existing tests that pin restart behaviour pass unchanged, among them: a routine's task with an uncertain write is paused; a watch's investigation is paused and never resent; a running work task stays paused.
+
+**Not measured:** a release that keeps a queued task in production.
+
+## Follow-up and next iteration
+
+- **The first release with something queued.** The start-up log line `runtime.recovered` now carries `keptQueuedTasks`; read it after a release once routines with commands are in use.
+- **A message the owner sent just before a restart** is marked failed. Whether it should be handled after the restart is a separate question.

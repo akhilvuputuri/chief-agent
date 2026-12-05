@@ -40,3 +40,5 @@ Coding requests settle the same way (`settleUncertainCoding` in `execution.ts`, 
 ## Evidence limitations
 
 Completion guards require matched recorded evidence or successful receipts for the declared operation. Applicability labels and semantic coverage are still model judgments. A completed ledger is not independent factual certification. `/status` reports these records; ordinary Telegram answers remain model-written.
+
+> **Update, 5 December 2026 ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)):** built and tested, not yet released: at a restart, a background task that had not started (queued, no pass run, no run attached) stays queued and runs afterwards, by the owner's decision of 5 December. Work that was under way is paused for `/continue` as before, and a watch's investigation keeps its own handling.
