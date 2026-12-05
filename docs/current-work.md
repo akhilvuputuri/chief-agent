@@ -1,3 +1,9 @@
+# A replay suite — merged, 5 December 2026
+
+On main in `0d67a927` (PR 575, [journal 233](journey/233-a-replay-suite.md)). `kite run eval:replay -- --live` runs six synthetic scenarios against a complete Chief for about $0.65; two full runs passed 6 of 6.
+
+Next, all with the owner: real requests to Chief, which nothing built since 2 December has had; a standing budget for replay runs; whether a watch's unstarted investigation should stay queued at a restart; and the decisions on retiring tools (D7, D8) after a week of use.
+
 # A replay suite — built and run, not yet merged, 5 December 2026
 
 Branch `feat/replay-suite` ([journal 233](journey/233-a-replay-suite.md)). Six synthetic scenarios in `evals/replay` run whole requests against a complete Chief and check the outcome: the 30 November flight request, a failed write, earlier conversation, a kept skill, a file change undone, and a proactive check. Two full runs on the production model passed 6 of 6 at about $0.65 each; about $1.48 was spent in all. The owner approved the paid suite (D10) on 5 December. Nothing in the gateway changes.

@@ -1,3 +1,13 @@
+## A replay suite (5 December 2026)
+
+- **Code.** `evals/replay`: a whole Chief on synthetic ground (`world.ts`), six scenarios checked from their outcomes (`scenarios.ts`) and a paid runner with a spending ceiling (`run.ts`, `kite run eval:replay`). `tests/replay-eval.test.ts` runs the scenarios against scripted models. Nothing under `src/` changed.
+- **Why.** The upgrade plan's Phase 7: run the requests Chief got wrong again, automatically. The owner approved the paid suite (D10) on 5 December. See [journal 233](journey/233-a-replay-suite.md).
+- **Results.** Two full runs on `anthropic/claude-opus-5.5` passed 6 of 6, at about $0.65 a run; about $1.48 was spent in all. One earlier single run of `file-undo` failed on an error whose cause was not captured.
+- **Review.** Independent review (Claude Opus 5.5) approved head `dea5ec08` and asked for one fix, a check that could pass on the wrong wording; it approved the fix at head `484d2b95`.
+- **Release.** [PR 575](https://github.com/akhilvuputuri/chief-agent/pull/575) merged as `0d67a927`; `checks` run 47507531342 and `release` run 47507943838 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error.
+- **Not measured.** A pass rate over many runs; the same scenarios on the code before 2 December.
+
 ## The restart log line carries the count of kept tasks (5 December 2026)
 
 - **Code.** `keptQueuedTasks` is in the operational log's field list (`src/ops-log.ts`), so `runtime.recovered` writes it.
