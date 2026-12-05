@@ -268,6 +268,83 @@ test("restart preserves occurrence and pauses execution instead of repeating unc
     await f.pg.close();
   }
 });
+test("a restart keeps a background task that had not started, and pauses one that had", async () => {
+  const f = await fixture();
+  try {
+    // A routine's occurrence, launched and waiting for the worker.
+    const r = await f.create();
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 minute' WHERE id=$1",
+      [r.id],
+    );
+    await new RoutineScheduler(f.db, () => true).tick();
+    const routineTask = (await f.db.query("SELECT id FROM work_tasks")).rows[0]
+      .id;
+    // A turn a command asked for with `chief wake`, also waiting.
+    await commandWaker(f.db)(
+      { user: "a", run: randomUUID() },
+      "The export finished.",
+    );
+    const task = (
+      context: Record<string, unknown>,
+      status = "queued",
+      passes = 0,
+    ) => {
+      const id = randomUUID();
+      return f.db
+        .query(
+          "INSERT INTO work_tasks(id,user_id,objective,request,status,passes,delivery_context) VALUES($1,'a','x','x',$2,$3,$4::jsonb)",
+          [id, status, passes, JSON.stringify(context)],
+        )
+        .then(() => id);
+    };
+    // Under way in one sense or another: a pass already ran, a run exists, or it was running.
+    const hadPass = await task({}, "queued", 1);
+    const hadRun = await task({});
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,'a',$2,'stopped','answer')",
+      [randomUUID(), hadRun],
+    );
+    const running = await task({}, "running", 1);
+    const active = await task({}, "active");
+    // A watch's investigation keeps its own handling.
+    const watch = await task({ source: "responsibility" });
+
+    await recoverRuntime(f.db);
+    const state = async (id: string) => {
+      const row = (
+        await f.db.query(
+          "SELECT status,pause_reason FROM work_tasks WHERE id=$1",
+          [id],
+        )
+      ).rows[0];
+      return [row.status, row.pause_reason];
+    };
+    const woken = (
+      await f.db.query(
+        "SELECT id FROM work_tasks WHERE delivery_context->>'source'='command'",
+      )
+    ).rows[0].id;
+    assert.deepEqual(await state(routineTask), ["queued", null]);
+    assert.deepEqual(await state(woken), ["queued", null]);
+    for (const id of [hadPass, hadRun, running, active, watch])
+      assert.deepEqual(await state(id), ["paused", "restart"], id);
+
+    // The worker then runs the two that were kept, and nothing else.
+    const ran: string[] = [];
+    await new WorkWorker(
+      f.db,
+      async (_user, id) => {
+        ran.push(id);
+        return "done";
+      },
+      async () => {},
+    ).tick();
+    assert.deepEqual(ran.sort(), [routineTask, woken].sort());
+  } finally {
+    await f.pg.close();
+  }
+});
 test("time calculation preserves phase and Singapore cron with latest-only catch-up", () => {
   const f = new Date("2026-09-19T15:00:00Z"),
     now = new Date("2026-09-20T15:03:00Z");

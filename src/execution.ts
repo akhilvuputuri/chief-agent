@@ -583,8 +583,20 @@ export async function recoverRuntime(db: Database) {
     "UPDATE runtime_calls SET state=CASE WHEN is_write AND operation = ANY($1::text[]) THEN 'uncertain' ELSE 'interrupted' END WHERE state='started' RETURNING state",
     [[...externalWrites]],
   );
+  // Work that was under way is paused until the owner says to continue: it would otherwise
+  // resume from a checkpoint the owner has not seen. A background task that had not started
+  // has no checkpoint and nothing done, so it stays queued and runs after the restart
+  // (journal 232): a routine's occurrence, or a turn a command asked for, queued just before
+  // a release was otherwise lost. A watch's investigation is left as it was: the watch
+  // pipeline records a paused investigation itself (src/responsibility-worker.ts).
+  const unstarted = `status='queued' AND passes=0
+    AND COALESCE(to_jsonb(work_tasks)->'delivery_context'->>'source','')<>'responsibility'
+    AND NOT EXISTS(SELECT 1 FROM runtime_runs r WHERE r.task_id=work_tasks.id)`;
+  const kept = await db.query(
+    `SELECT count(*)::int AS n FROM work_tasks WHERE ${unstarted}`,
+  );
   const tasks = await db.query(
-    `UPDATE work_tasks SET status='paused',lease=NULL,pause_reason=CASE WHEN EXISTS(SELECT 1 FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.task_id=work_tasks.id AND c.state='uncertain') THEN 'uncertain_write' ELSE 'restart' END WHERE status IN ('active','queued','running') RETURNING id`,
+    `UPDATE work_tasks SET status='paused',lease=NULL,pause_reason=CASE WHEN EXISTS(SELECT 1 FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.task_id=work_tasks.id AND c.state='uncertain') THEN 'uncertain_write' ELSE 'restart' END WHERE status IN ('active','queued','running') AND NOT (${unstarted}) RETURNING id`,
   );
   const runs = await db.query(
     "UPDATE runtime_runs SET state='stopped',stop_reason='failed' WHERE state='running' RETURNING id",
@@ -597,6 +609,7 @@ export async function recoverRuntime(db: Database) {
     interruptedCalls: calls.rows.filter((r) => r.state === "interrupted")
       .length,
     pausedTasks: tasks.rows.length,
+    keptQueuedTasks: kept.rows[0]?.n ?? 0,
     failedRuns: runs.rows.length,
     failedInputs: inputs.rows.length,
   });

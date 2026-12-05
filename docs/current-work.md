@@ -1,3 +1,9 @@
+# A restart keeps background work that had not begun — tested, not yet released, 5 December 2026
+
+Branch `fix/restart-keeps-unstarted-tasks`. Every release paused every background task, so a routine's occurrence or a `chief wake` turn queued just before one was lost. A task that had not started now stays queued and runs after the restart; work under way is paused for `/continue` as before ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). The owner decided this on 5 December. No database, Compose or image-layout change.
+
+Next: independent review and release. Then the replay suite, which the owner approved the same day.
+
 # A routine command's tool calls in the traces — tested, not yet released, 3 December 2026
 
 Branch `feat/command-traces`. A routine's command that calls Chief's tools had no trace, so its calls were dropped from the trace export. The run the host creates for them now has one, under the service `chief-command`, ended when the command returns ([journal 231](journey/231-a-commands-calls-in-the-traces.md)). No database, Compose or image-layout change.
