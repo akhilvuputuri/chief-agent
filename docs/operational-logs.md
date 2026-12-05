@@ -68,3 +68,5 @@ The mapping from recorded events to log lines is also in `ops-log.ts`. Content-b
 Add the event type to `projections`, or call `opsLog` at a boundary, with fields that already fit an existing shape. If a new field is needed, add it to `fields` with the narrowest shape. Extend the hostile-payload tests so they cover it. Never widen a shape to accept a message.
 
 > **Update, 5 December 2026 ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)):** `runtime.recovered` also has `keptQueuedTasks`, the number of background tasks that had not started and were left queued at the restart. The release that added it (`81d7ff13`) logged the line without it, because the field was not in `fields`; it is there now, not yet released.
+
+> **Update, 5 December 2026 (released):** `keptQueuedTasks` is live in `e5e59664` (PR 574); the start-up line on the host carried it, with nothing dropped.
