@@ -57,6 +57,8 @@
 
 > **Update, 5 December 2026 (restart keeps unstarted work):** on branch `fix/restart-keeps-unstarted-tasks` ([journal 232](docs/journey/232-a-restart-keeps-work-that-had-not-begun.md)): at a restart a background task that had not started stays queued instead of being paused; the owner decided this on 5 December. Tested, not yet released. The owner also answered the other open points that day: the proactive check runs morning and evening (Chief sets it up when asked), a paid replay suite may be built (D10), and the host is not upgraded (D11).
 
+> **Update, 5 December 2026 (released):** the restart change is live in `81d7ff13` (PR 573). On branch `fix/restart-log-field`: the start-up log line's count of kept tasks, which the log's field list had dropped. Still to put to the owner: a release pauses a watch's investigation and that watch waits for `/continue` or a cancel; whether an unstarted one should stay queued too.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

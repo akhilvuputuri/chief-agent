@@ -111,3 +111,5 @@ Not built: a per-routine time limit, and pruning of occurrence rows.
 > **Update, 3 December 2026 ([journal 228](journey/228-a-command-asks-for-a-turn.md)):** built and tested, not yet released: the work worker also runs turns a command asked for with `chief wake` ([the shell](shell.md#update-3-december-2026-a-command-asks-for-a-turn)). Such a run is treated as a routine's run is: quiet on the way, allowed to finish silently, and its task marked done once it has answered. A routine's own command still wakes Chief by printing.
 
 > **Update, 5 December 2026 ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)):** built and tested, not yet released: a routine's occurrence that was queued when the gateway restarted is no longer paused. It stays queued and its run starts after the restart. One that was already running is still stopped and paused.
+
+> **Update, 5 December 2026 (released):** live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Not yet seen in production: no occurrence was queued at that restart.

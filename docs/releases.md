@@ -1,3 +1,14 @@
+## A restart keeps background work that had not begun (5 December 2026)
+
+- **Code.** `recoverRuntime` in `src/execution.ts` leaves a background task queued at start-up when it had not started: status queued, no pass run and no run attached. Everything else is paused as before.
+- **Why.** Every release paused every background task, so a routine's occurrence or a `chief wake` turn queued just before one never ran. The owner decided the change on 5 December. See [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md).
+- **Review.** Independent review (Claude Opus 5.5) requested one correction to the journal (what happens to a paused watch) and approved head `f2ea7f98`.
+- **Release.** [PR 573](https://github.com/akhilvuputuri/chief-agent/pull/573) merged as `81d7ff13`; `checks` run 47504648193 and `release` run 47505071648 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. Nothing was queued at that restart: the database shows no background task created in the hour before it and none whose first run came after it.
+- **Found on the host.** The start-up line did not carry `keptQueuedTasks`: the log's field list did not name it, so it was dropped. Corrected in `src/ops-log.ts`, not yet released.
+- **Not measured.** A release that keeps a queued task.
+- **Known limit.** A release still pauses a watch's investigation, and that watch starts no new one until the owner continues or cancels it.
+
 ## A routine command's tool calls in the traces (4 December 2026)
 
 - **Code.** `bridgeCall` in `src/agent.ts` starts a trace for the run the host creates when a routine's command first calls a tool, under the service `chief-command`; the scheduler in `src/routines.ts` ends it when the command returns.

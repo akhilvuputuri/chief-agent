@@ -157,6 +157,7 @@ const fields: Record<string, Shape> = {
   interruptedCalls: "count",
   failedRuns: "count",
   pausedTasks: "count",
+  keptQueuedTasks: "count",
   failedInputs: "count",
   failedCount: "count",
   uncertainCount: "count",
