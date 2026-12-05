@@ -1,3 +1,9 @@
+# A restart keeps background work that had not begun — released, 5 December 2026
+
+Live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Nothing was queued at that restart, so it is not yet seen keeping a task. Branch `fix/restart-log-field` adds the count of kept tasks to the start-up log line, which the release showed was dropped; tested, not yet released.
+
+Next: the replay suite, which the owner approved on 5 December.
+
 # A restart keeps background work that had not begun — tested, not yet released, 5 December 2026
 
 Branch `fix/restart-keeps-unstarted-tasks`. Every release paused every background task, so a routine's occurrence or a `chief wake` turn queued just before one was lost. A task that had not started now stays queued and runs after the restart; work under way is paused for `/continue` as before ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). The owner decided this on 5 December. No database, Compose or image-layout change.
