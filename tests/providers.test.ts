@@ -37,8 +37,17 @@ test("voice uses multipart OGG ingestion and Opus synthesis; propagates failures
     assert.equal(calls[0].options.body.get("model"), "whisper-1");
     assert.equal((await voice.speak("Hi")).bytes.length, 3);
     assert.equal(JSON.parse(calls[1].options.body).response_format, "opus");
+    // A named format is uploaded under its own name and type.
+    await voice.transcribe(new Uint8Array([1]), {
+      filename: "audio.mp3",
+      mimeType: "audio/mpeg",
+    });
+    assert.equal(calls[2].options.body.get("file").name, "audio.mp3");
+    assert.equal(calls[2].options.body.get("file").type, "audio/mpeg");
     globalThis.fetch = async () => Response.json({ text: "" });
-    await assert.rejects(() => voice.transcribe(new Uint8Array([1])));
+    await assert.rejects(() => voice.transcribe(new Uint8Array([1])), {
+      code: "NO_SPEECH",
+    });
     globalThis.fetch = async () =>
       new Response("secret provider detail", { status: 401 });
     await assert.rejects(() => voice.transcribe(new Uint8Array([1])), {
@@ -196,8 +205,9 @@ test("Missing speech configuration fails before upload; input audio is bounded",
     assert.equal(v.synthesisReady, false);
     await assert.rejects(() => v.transcribe(new Uint8Array([1])));
     await assert.rejects(() => v.speak("hello"));
+    // Telegram's 20 MB download cap, not the earlier 10 MB.
     await assert.rejects(() =>
-      new Voice(config).transcribe(new Uint8Array(10 * 1024 * 1024 + 1)),
+      new Voice(config).transcribe(new Uint8Array(20 * 1024 * 1024 + 1)),
     );
     assert.equal(calls, 0);
   } finally {

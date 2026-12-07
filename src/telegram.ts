@@ -68,6 +68,7 @@ import {
 } from "./telegram-controls.js";
 import { Voice, boundedBytes } from "./providers.js";
 import {
+  animationMessage,
   classifyInbound,
   describeBytes,
   documentMessage,
@@ -77,9 +78,19 @@ import {
   hasText,
   imageMessage,
   limits,
+  recordingOf,
+  sniffImageType,
   toImageAttachment,
+  transcriptMessage,
   validFilePath,
 } from "./attachments.js";
+import {
+  batchKind,
+  InboundBatches,
+  type BatchWindows,
+  type PartContent,
+} from "./telegram-batch.js";
+import { richMessageText } from "./telegram-rich.js";
 import type { ImageAttachment } from "./protocol.js";
 import { StatusLine } from "./telegram-status-line.js";
 import { BriefingAudio, listenCallback } from "./briefing-audio.js";
@@ -93,6 +104,8 @@ export function telegram(
   assistant: Assistant,
   db: Database,
   media?: MediaOutbox,
+  /** Shorter batching windows let tests run quickly; production uses the defaults. */
+  options: { batchWindows?: BatchWindows } = {},
 ) {
   const bot = new Bot(c.TELEGRAM_BOT_TOKEN);
   const views = new TelegramViews(db, bot.api, undefined, c.MINIAPP_ORIGIN);
@@ -101,6 +114,24 @@ export function telegram(
   const voice = new Voice(c);
   const controls = new SerialQueue();
   const preparation = new PreparationQueue(2);
+  const batches = new InboundBatches(
+    db,
+    (user) => ({
+      commit: async (inputId, message, images) => {
+        await assistant.prepareInput(user, inputId, message, images);
+        await event(db, user, inputId, "telegram.input_ready", {
+          inputId,
+          characters: message.length,
+          batched: true,
+        });
+      },
+      merge: (inputId, message, into) =>
+        assistant.mergeInput(user, inputId, message, into),
+      fail: (inputId) => assistant.failInput(user, inputId),
+      mark: (inputIds, into) => assistant.markBatch(user, inputIds, into),
+    }),
+    options.batchWindows,
+  );
   const ids = new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(","));
   const linkChoiceWork = new Set<Promise<unknown>>();
   const listenWork = new Set<Promise<unknown>>();
@@ -1653,14 +1684,36 @@ export function telegram(
       else await controls.run(user, applyCommand);
       return;
     }
+    // Album items, a split paste and forwards in a row become one input
+    // (src/telegram-batch.ts). The place is taken here, before any await, so parts keep
+    // their arrival order; each part is still claimed and recorded before it waits.
+    const batchable = batchKind(ctx.message);
+    const slot = batchable
+      ? batches.reserve(
+          user,
+          thread,
+          batchable,
+          ctx.message.message_id,
+          (ctx.message.text ?? ctx.message.caption ?? "").length,
+        )
+      : undefined;
     await ensureUser(db, user);
     const claimed = await db.query(
       "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
       [ctx.update.update_id, user],
     );
-    if (!claimed.rows.length) return;
+    if (!claimed.rows.length) {
+      slot?.abandon();
+      return;
+    }
     const file = classifyInbound(ctx.message);
-    const needsPreparation = !!(file || ctx.message.voice || !ctx.message.text);
+    const recording = recordingOf(ctx.message);
+    // A long or formatted message may come as a Bot API 10.1 rich message with no text.
+    const rich =
+      ctx.message.text === undefined && ctx.message.rich_message
+        ? richMessageText(ctx.message.rich_message)
+        : undefined;
+    const needsPreparation = !!(file || recording || !ctx.message.text);
     const forwarded = ctx.message.forward_origin !== undefined;
     const receivedAt = new Date();
     // Telegram's send time, in whole seconds; 0 only in synthetic updates.
@@ -1669,10 +1722,11 @@ export function telegram(
     const received =
       ctx.message.text ??
       ctx.message.caption ??
+      rich ??
       "[attachment awaiting extraction]";
     const inputId = await assistant.recordInput(
       user,
-      forwarded && (ctx.message.text ?? ctx.message.caption)
+      forwarded && (ctx.message.text ?? ctx.message.caption ?? rich)
         ? forwardedMessage(received)
         : received,
       {
@@ -1709,6 +1763,8 @@ export function telegram(
         : null,
     });
     const track: Delivering = {};
+    // The input that carries this message: its own, or a batch's joined input.
+    let prepared: (PartContent & { inputId: string }) | undefined;
     try {
       // Intake is durable before any topic API/ledger wait. Pending preparation is
       // the FIFO fence while Main/subject identity is resolved.
@@ -1725,8 +1781,8 @@ export function telegram(
           ? undefined
           : await jobForThread(db, user, thread).catch(() => undefined),
       );
-      const prepare = async () => {
-        let message = ctx.message.text ?? "";
+      const prepare = async (): Promise<PartContent | undefined> => {
+        let message = ctx.message.text ?? rich ?? "";
         let images: ImageAttachment[] | undefined;
         const reject = async (notice: string) => {
           // A terminal input unblocks later ready messages in the ordered inbox.
@@ -1786,6 +1842,54 @@ export function telegram(
           await event(db, user, randomUUID(), "file.received", {
             bytes: bytes.length,
             mimeType: file.mimeType,
+          });
+        } else if (file?.kind === "animation") {
+          // The animation itself is an MP4 nothing here reads; its preview frame is an image
+          // the media agent can read. Without a usable frame the owner is told plainly.
+          const refuse = () =>
+            reject(
+              "I can't watch GIFs or animations, and I could not get a still frame of this one. Send a screenshot of it, or tell me what it shows.",
+            );
+          const thumbnail = file.thumbnail;
+          if (!thumbnail || thumbnail.bytes > limits.imageBytes) {
+            await refuse();
+            return;
+          }
+          let data: Uint8Array;
+          try {
+            data = await download(thumbnail.fileId, limits.imageBytes);
+          } catch (error) {
+            opsLog(
+              "telegram.animation_frame_failed",
+              "warn",
+              errorFields(error),
+            );
+            await refuse();
+            return;
+          }
+          const mimeType = sniffImageType(data);
+          if (!mimeType) {
+            await refuse();
+            return;
+          }
+          const image = toImageAttachment(
+            {
+              kind: "image",
+              fileId: thumbnail.fileId,
+              name: "gif-frame." + mimeType.slice(6).replace("jpeg", "jpg"),
+              mimeType,
+              bytes: data.length,
+            },
+            data,
+          );
+          images = [image];
+          message = animationMessage(ctx.message.caption ?? "", image, file);
+          await event(db, user, randomUUID(), "image.received", {
+            bytes: image.bytes,
+            mimeType: image.mimeType,
+            attachmentId: image.id,
+            sha256: image.sha256,
+            animationFrame: true,
           });
         } else if (file?.kind === "image") {
           if (file.bytes > limits.imageBytes)
@@ -1899,25 +2003,62 @@ export function telegram(
               truncated: extracted.truncated,
             });
         }
-        if (ctx.message.voice) {
+        // Voice notes, video notes, audio files and videos: their speech is transcribed.
+        if (recording) {
           if (!voice.transcriptionReady) {
             await reject(
-              "Voice transcription is not configured yet. Please send text for now.",
+              "Voice transcription is not configured yet, so I cannot listen to recordings. Please send text for now.",
             );
             return;
           }
-          if (
-            ctx.message.voice.duration > 180 ||
-            (ctx.message.voice.file_size ?? 0) > 10 * 1024 * 1024
-          )
-            throw new Error("Voice note too long");
-          const audio = await download(
-            ctx.message.voice.file_id,
-            10 * 1024 * 1024,
+          if (!recording.format) {
+            await reject(
+              `I can transcribe recordings in MP3, M4A, MP4, OGG, WAV, FLAC or WebM, and this ${recording.label} is ${recording.mimeType || "in another format"}. Send it in one of those formats, or send the text.`,
+            );
+            return;
+          }
+          if (recording.bytes > limits.recordingBytes) {
+            await reject(
+              `That ${recording.label} is ${describeBytes(recording.bytes)}, and Telegram lets me download files of at most ${describeBytes(limits.recordingBytes)}. Send a shorter recording, or split it into parts.`,
+            );
+            return;
+          }
+          const audio = await download(recording.fileId, limits.recordingBytes);
+          let transcript: string;
+          try {
+            transcript = await voice.transcribe(audio, recording.format);
+          } catch (error) {
+            if ((error as { code?: unknown } | null)?.code !== "NO_SPEECH")
+              throw error;
+            await reject(
+              `I could not hear any speech in that ${recording.label}, so there is nothing to transcribe. ${recording.kind === "video" || recording.kind === "video_note" ? "I cannot see video, only hear it. " : ""}Tell me in text what you need.`,
+            );
+            return;
+          }
+          let sourceId: string | undefined;
+          if (transcript.length > limits.transcriptInline) {
+            sourceId = randomUUID();
+            await db.query(
+              "INSERT INTO research_sources(id,user_id,url,content) VALUES($1,$2,$3,$4)",
+              [
+                sourceId,
+                user,
+                `telegram:${recording.kind}/${recording.uniqueId}/${encodeURIComponent(recording.name)}`,
+                transcript,
+              ],
+            );
+          }
+          message = transcriptMessage(
+            { ...recording, bytes: audio.length },
+            ctx.message.caption ?? "",
+            transcript,
+            sourceId,
           );
-          message = await voice.transcribe(audio);
           await event(db, user, randomUUID(), "voice.transcribed", {
             bytes: audio.length,
+            kind: recording.kind,
+            characters: transcript.length,
+            stored: !!sourceId,
           });
         }
         if (!message.trim() && ctx.message.location) {
@@ -1946,51 +2087,81 @@ export function telegram(
           message = chatSharedMessage(ctx.message.chat_shared);
         if (!message.trim()) {
           await reject(
-            "Please send text, a voice note, a photo, a PDF document or a location.",
+            "Please send text, a voice note or other recording, a photo, a PDF document or a location.",
           );
           return;
         }
         if (forwarded) message = forwardedMessage(message);
-        await assistant.prepareInput(user, inputId, message, images);
-        await event(db, user, inputId, "telegram.input_ready", {
-          inputId,
-          characters: message.length,
-          inTopic: !!thread,
-        });
         return { message, images };
       };
       // Only bounded attachment work occupies a preparation slot. The Assistant
       // owns response serialization and may absorb this input into an active run.
-      const prepared = needsPreparation
-        ? await preparation.run(user, prepare)
-        : await prepare();
+      const extract = () =>
+        needsPreparation ? preparation.run(user, prepare) : prepare();
+      // A batched part is already claimed and recorded above; it waits only from here.
+      const joined = slot?.attach({
+        inputId,
+        prepare: extract,
+        fail: async (error) => {
+          await assistant.failInput(user, inputId);
+          await db.query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          );
+          await ctx.reply(failureNotice(error));
+        },
+        settled: async (failed) => {
+          await db.query(
+            "UPDATE inbound_updates SET status=$2 WHERE update_id=$1 AND status='processing'",
+            [ctx.update.update_id, failed ? "failed" : "completed"],
+          );
+        },
+      });
+      // Another part's handler carries this one; this handler's slot is free for the next.
+      if (joined && !joined.leader) return;
+      if (joined) prepared = await joined.outcome;
+      else {
+        const content = await extract();
+        if (content) {
+          await assistant.prepareInput(
+            user,
+            inputId,
+            content.message,
+            content.images,
+          );
+          await event(db, user, inputId, "telegram.input_ready", {
+            inputId,
+            characters: content.message.length,
+            inTopic: !!thread,
+          });
+          prepared = { ...content, inputId };
+        }
+      }
       if (prepared)
         await respondAndDeliver(
           user,
-          inputId,
+          prepared.inputId,
           prepared,
           thread,
           (text, other) => ctx.reply(text, other),
           track,
         );
+      // Still processing unless this batch part already failed on its own.
       await db.query(
-        "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+        "UPDATE inbound_updates SET status='completed' WHERE update_id=$1 AND status='processing'",
         [ctx.update.update_id],
       );
     } catch (error) {
+      slot?.abandon();
       await assistant.failInput(user, inputId);
+      if (prepared && prepared.inputId !== inputId)
+        await assistant.failInput(user, prepared.inputId);
       await db.query(
         "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
         [ctx.update.update_id],
       );
-      const tooLong =
-        (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH";
       if (!track.guard || (await track.guard()))
-        await ctx.reply(
-          tooLong
-            ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
-            : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Voice notes must be under 3 minutes and 10 MB; images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`,
-        );
+        await ctx.reply(failureNotice(error));
     } finally {
       if (track.run) await assistant.finishDelivery?.(user, track.run);
     }
@@ -2006,7 +2177,16 @@ export function telegram(
     listenIdle: () => Promise.all([...listenWork]),
     /** Settles once in-flight link-choice taps have finished (tests). */
     linkChoicesIdle: () => Promise.all([...linkChoiceWork]),
+    /** Settles once no inbound batch is open or being joined (tests). */
+    batchesIdle: () => batches.idle(),
   });
+}
+
+/** What the owner is told when an input could not be handled. */
+function failureNotice(error: unknown) {
+  return (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH"
+    ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
+    : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Recordings must be under ${describeBytes(limits.recordingBytes)}, images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`;
 }
 
 const approvalSends = new SerialQueue();

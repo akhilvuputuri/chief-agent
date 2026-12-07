@@ -249,6 +249,14 @@ export class Assistant {
       !this.controllers.get(run)?.signal.aborted
     );
   }
+  /** Close a queued input as joined into another input (Telegram inbound batching). */
+  async mergeInput(user: string, id: string, message: string, into: string) {
+    await this.inbox.merge(user, id, message, into);
+  }
+  /** Mark other parts of a batch (refused ones too) as answered by its carrier input. */
+  async markBatch(user: string, ids: string[], into: string) {
+    await this.inbox.markBatch(user, ids, into);
+  }
   async isCurrentRun(user: string, run: string) {
     const active = this.foreground.get(user);
     if (active?.run === run)
@@ -292,9 +300,10 @@ export class Assistant {
     if (delivery.inputRevision === undefined) return true;
     const key = `${user}:${threadId(delivery.threadId) ?? 0}`;
     const version = this.inputVersions.get(key) ?? 0;
+    // A part of a Telegram batch is answered by the input carrying it, never newer than it.
     const current = (
       await this.db.query(
-        "SELECT coalesce(max(ordinal),0) AS revision FROM conversation_inputs WHERE user_id=$1 AND COALESCE((metadata->>'threadId')::bigint,0)=$2 AND ordinal < COALESCE((SELECT min(ordinal) FROM conversation_inputs WHERE user_id=$1 AND ordinal>$3 AND COALESCE((metadata->>'threadId')::bigint,0)<>$2),9223372036854775807)",
+        "SELECT coalesce(max(ordinal),0) AS revision FROM conversation_inputs WHERE user_id=$1 AND COALESCE((metadata->>'threadId')::bigint,0)=$2 AND NOT (metadata ? 'batchOf') AND ordinal < COALESCE((SELECT min(ordinal) FROM conversation_inputs WHERE user_id=$1 AND ordinal>$3 AND COALESCE((metadata->>'threadId')::bigint,0)<>$2),9223372036854775807)",
         [user, threadId(delivery.threadId) ?? 0, delivery.inputRevision],
       )
     ).rows[0];

@@ -15,8 +15,14 @@ export async function boundedBytes(
   if (!response.body) throw new Error("Empty response");
   return readBody(response, max);
 }
+/** Telegram's Bot API download cap; every configured provider takes at least 25 MB. */
+export const TRANSCRIPTION_BYTES = 20 * 1024 * 1024;
+const TRANSCRIPT_CHARS = 400_000;
 export interface SpeechToText {
-  transcribe(bytes: Uint8Array): Promise<string>;
+  transcribe(
+    bytes: Uint8Array,
+    format?: { filename: string; mimeType: string },
+  ): Promise<string>;
 }
 export type SpeechAudio = {
   bytes: Uint8Array;
@@ -44,10 +50,21 @@ export class Voice implements SpeechToText, TextToSpeech {
         : this.c.OPENAI_API_KEY,
     );
   }
-  async transcribe(bytes: Uint8Array) {
+  /**
+   * `format` names the upload for the provider, which goes by the file name and type; a
+   * Telegram voice note is OGG/Opus. Input is bounded by Telegram's 20 MB download cap
+   * (the earlier 10 MB was sized for three-minute voice notes).
+   */
+  async transcribe(
+    bytes: Uint8Array,
+    format: { filename: string; mimeType: string } = {
+      filename: "voice.ogg",
+      mimeType: "audio/ogg",
+    },
+  ) {
     if (!this.transcriptionReady)
       throw new Error("Voice provider is not configured");
-    if (!bytes.length || bytes.length > 10 * 1024 * 1024)
+    if (!bytes.length || bytes.length > TRANSCRIPTION_BYTES)
       throw new Error("Invalid audio size");
     const eleven = this.c.STT_PROVIDER === "elevenlabs";
     const groq = this.c.STT_PROVIDER === "groq";
@@ -62,8 +79,8 @@ export class Voice implements SpeechToText, TextToSpeech {
     );
     form.set(
       "file",
-      new Blob([new Uint8Array(bytes)], { type: "audio/ogg" }),
-      "voice.ogg",
+      new Blob([new Uint8Array(bytes)], { type: format.mimeType }),
+      format.filename,
     );
     if (eleven) {
       form.set("tag_audio_events", "false");
@@ -83,17 +100,22 @@ export class Voice implements SpeechToText, TextToSpeech {
       method: "POST",
       headers,
       body: form,
-      signal: AbortSignal.timeout(60000),
+      // 60 s was sized for three-minute notes; a 20 MB recording gets 60 s more per 5 MB.
+      signal: AbortSignal.timeout(
+        60000 + Math.ceil(bytes.length / (5 * 1024 * 1024)) * 60000,
+      ),
     });
+    // A 20 MB recording can run past an hour; its transcript is stored as a source when long.
     const data = JSON.parse(
-      new TextDecoder().decode(await boundedBytes(res, 100000)),
+      new TextDecoder().decode(await boundedBytes(res, 4 * 1024 * 1024)),
     );
-    if (
-      typeof data.text !== "string" ||
-      !data.text.trim() ||
-      data.text.length > 20000
-    )
+    if (typeof data.text !== "string" || data.text.length > TRANSCRIPT_CHARS)
       throw new Error("Invalid transcript");
+    // Silence, music or a video without speech: a definite outcome, not a failure.
+    if (!data.text.trim())
+      throw Object.assign(new Error("No speech in the recording"), {
+        code: "NO_SPEECH",
+      });
     return data.text as string;
   }
   /**
