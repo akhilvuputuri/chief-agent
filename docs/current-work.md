@@ -1,3 +1,9 @@
+# Telegram features — tested, not yet released, 7 December 2026
+
+Branch `claude/sharp-davinci-vtavw9` ([journal 235](journey/235-telegram-features.md)). After a study of the current Bot API, the owner asked on 7 December for everything in it except the larger items. Built: live typing of the final answer as a Telegram draft with Stop; tap-to-answer choices, polls, pickers and copy buttons; coloured approval cards that keep a greyed record; `/btw` side questions answered beside a running turn; a topic per coding job; reactions and live location as context; contacts; replies that find their job; 20 MB recordings, GIFs, batched albums, pastes and forwards; a command menu, a pinned status line, owner-time entities and briefing audio; renewed typing, reactions on the owner's message, one silent progress message and notification tiers with `QUIET_HOURS`. No database, Compose or image-layout change. Nothing has run against a live bot; full check and independent review are pending.
+
+Next: independent review; merge and release on the owner's go-ahead; then the journal's device checklist, starting with whether Telegram delivers reactions to the bot in a private chat.
+
 # Older conversation from the cache — tested, not yet released, 7 December 2026
 
 Branch `claude/cross-turn-prompt-cache` ([journal 234](journey/234-older-conversation-from-the-cache.md)). The exchange index changes every turn and sat ahead of older history, so each new owner message wrote the whole conversation to the cache again. The index now sits just before the owner's message, and the end of older history and of the previous exchange are marked, so the next message reads them back. Both routes use four explicit marks. No database, Compose or image-layout change. An effort change between messages still misses; pinning effort is the owner's decision.

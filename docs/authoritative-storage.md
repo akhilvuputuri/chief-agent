@@ -12,6 +12,8 @@ A run retains references to its initial bounded context plus messages produced d
 
 The old JSON array columns remain in the schema for explicit rollback compatibility, but are empty under this runtime. New startup refuses missing migration 012 or unreconciled legacy arrays. Historical Hermes and reset archives are not migrated or erased.
 
+> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** a delivered `/btw` aside is appended as one assistant message under its own run (`HistoryStore.appendAside`). It is appended after the turn it was asked during has finished, or at once when idle; any left over is appended before the next foreground turn reads history. Because it is an assistant message, it joins the previous exchange rather than starting one, so older history and the cross-turn cache entry of [journal 234](journey/234-older-conversation-from-the-cache.md) are unchanged. Its trail is the `aside.received`, `aside.answered`, `aside.delivered` and `aside.recorded` events on the aside's run.
+
 ## Loading and fallback reads
 
 Foreground requests read recent conversation references. Continuations read their latest owner-scoped task run. SQL selects at most 1,000 recent references, 20 user turns and approximately 100,000 message characters before returning payloads. The context selector removes incomplete tool groups and applies the final JSON character limit. The existing smaller model-request budget is applied afterward. Full history is not loaded into the Node process on every turn.

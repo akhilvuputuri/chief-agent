@@ -35,6 +35,8 @@ Near-identical stories (title-token Jaccard ≥ 0.6) keep only the best-scoring 
 
 Each item carries one button (`nw:sv:<item id>`), five to a row. A press is answered at once ("Saving 2 to Reader…") and the button shows `…`. The save then finishes outside the Telegram handler, so a slow save (link resolution plus Reader's import status, up to about a minute) never holds one of the runner's update slots. It goes through Chief's reviewed Reader MCP grant (`save_link`, [MCP connectors](mcp.md)) with the same durable journal, link resolution and status polling as an agent save. **The item id is the idempotency key**, so repeated or concurrent presses, or a press after an uncertain outcome, can never create a second article. The keyboard's ✓ comes from that journal (`mcp_operations`, state `complete`); there is no second copy of save state. Handlers check the Telegram allowlist and the item's owner, accept only items from delivered (`sent` or `uncertain`) editions, and are never queued behind the model. Buttons on bulletins sent before this change answer that votes are retired.
 
+> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** a 👍 or 👎 reaction on a bulletin is recorded as owner feedback on that edition, with its titles, and can inform the next conversation turn. It does not change ranking: votes stay retired ([journal 86](journey/86-news-reader-saves.md)), and ranking learns from Reader saves. A bulletin is one message for the whole edition, so a reaction cannot name an item. Editions are sent silently (notification kind `feed`).
+
 Success is shown only as ✓. Everything else gets a short reply in the same topic:
 
 - an import Reader could not prepare ("it is in Reader's Imports");

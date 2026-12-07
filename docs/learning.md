@@ -22,6 +22,8 @@ The owner asked for the recommended defaults for the issue's open questions on 2
 | Judge (10 November)     | A model judges each night whether new facts mean what the owner said and whether the memory in each turn's context was relevant and followed, because the owner rates nothing. It measures and changes no memory ([nightly judge](#nightly-judge)).                                                                                      |
 | Packaging               | A module in this repository (`src/memory.ts`, later `src/learning/`) with the issue's `Store`/`Model`/`SuccessSignal`/`TrustPolicy`/`Clock` boundaries kept internal. Extracting it into a package waits for the #323 repository.                                                                                                        |
 
+> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** Chief now receives Telegram reactions. The owner's reactions on its messages from the last day reach the next owner turn as data in the per-call state (`ownerReactions`), linked to the run, feed record or job they were left on. They are optional: nothing asks for them. The learner does not use them; the 29 October decision in the Reactions row stands, and outcomes still come only from task proof and corrections.
+
 ## Phases
 
 1. **Revisioned memory (this phase).** Migration 010, `MemoryStore`, prompt selection with a learned-item budget, per-run context records, legacy import, bulk rollback in the store. No model calls and no new tools.
