@@ -105,6 +105,9 @@ const schema = z.object({
   // scheduled output into topics and sends a message typed in a topic to its agent first;
   // "file" only files output and answers in the topic; "off" uses General only.
   TELEGRAM_TOPICS: z.enum(["auto", "file", "off"]).default("auto"),
+  // Live typing: the final answer is shown as a Telegram draft while the model writes it, with
+  // a Stop button (src/telegram-draft.ts). "off" also keeps model requests as they were.
+  TELEGRAM_LIVE_TYPING: z.enum(["on", "off"]).default("on"),
   RESPONSIBILITIES: z.enum(["on", "off"]).default("off"),
   // Read-only IBKR holdings (issue #146). Needs migration 026, IBKR_TOKEN_KEY and
   // MINIAPP_ORIGIN (the OAuth redirect is served on that origin).
@@ -204,6 +207,7 @@ export const RUNTIME_SETTINGS = [
   "SHADOW_DECISIONS",
   "EFFORT_PICKER",
   "TELEGRAM_TOPICS",
+  "TELEGRAM_LIVE_TYPING",
   "VOICE_REPLIES",
   "MARKET_DATA_PROVIDER",
   "MARKET_DATA_EXTENDED",

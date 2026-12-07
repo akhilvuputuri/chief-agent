@@ -269,6 +269,8 @@ export type ModelRouterOptions = {
   cooldown?: DirectCooldown;
   /** Called once for each direct failure that falls back (not for calls skipped in a cooldown). */
   onFallback?: (notice: FallbackNotice) => void;
+  /** Tools whose input the direct route streams as generated (AnthropicDirect streamInputs). */
+  streamInputs?: readonly string[];
   /** Test seams; production builds the real adapters. */
   openRouter?: (model: string) => ModelAdapter;
   anthropic?: (model: string, route: AnthropicRoute) => ModelAdapter;
@@ -324,6 +326,7 @@ export class ModelRouter {
           nativeModel: route.nativeModel,
           prices: route.prices,
           workspaceId: o.anthropicWorkspaceId ?? "",
+          ...(o.streamInputs ? { streamInputs: o.streamInputs } : {}),
         });
     if (!route.fallback) return direct;
     return new FallbackAdapter(

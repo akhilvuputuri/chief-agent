@@ -90,6 +90,12 @@ export interface ModelAdapter {
     /** Coding-only opt-in. Ordinary assistant requests keep their existing path. */
     stream?: boolean;
     onProgress?: (value: StreamProgress) => Promise<void> | void;
+    /**
+     * Observes each tool call's input while it streams (Telegram live typing): a start event
+     * per tool_use block, then its raw JSON fragments. Only the direct Anthropic adapter calls
+     * it; other adapters ignore it. Synchronous; a throw is ignored and never fails the call.
+     */
+    onToolInput?: (event: import("./live-reply.js").ToolInputEvent) => void;
   }): Promise<Generation>;
 }
 /** Mark one message for prompt caching; text content becomes a single marked text block. */

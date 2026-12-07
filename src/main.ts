@@ -190,6 +190,9 @@ const models = new ModelRouter({
   anthropicKey: c.ANTHROPIC_API_KEY,
   anthropicWorkspaceId: c.ANTHROPIC_WORKSPACE_ID,
   ceilings: priceCeilings,
+  // Telegram live typing reads finish_turn's reply as it is written (src/telegram-draft.ts).
+  // Off, every request is the same as before live typing.
+  ...(c.TELEGRAM_LIVE_TYPING === "on" ? { streamInputs: ["finish_turn"] } : {}),
 });
 const db = connect(c.DATABASE_URL);
 await db.query("SELECT 1");
@@ -1812,7 +1815,8 @@ if (!stopping)
   // reports outages to the owner, the log and /healthz (journal 196).
   runner = startPolling(bot, {
     notifyOwner: (text) => notifyOwner(text),
-    allowedUpdates: ["message", "callback_query"],
+    // stopped_message_generation: the owner pressed Stop on a live draft (telegram-draft.ts).
+    allowedUpdates: ["message", "callback_query", "stopped_message_generation"],
     concurrency: 8,
   });
 const started = Date.now();

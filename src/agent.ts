@@ -126,6 +126,8 @@ export class Assistant {
   private inbox: InputInbox;
   private inputVersions = new Map<string, number>();
   private outgoing = new Map<string, { run: string; cancelled: boolean }>();
+  /** Telegram live typing (src/telegram-draft.ts), set by the Telegram client when on. */
+  liveDrafts?: import("./telegram-draft.js").LiveDrafts;
   interruptForInput(user: string, thread?: number) {
     const active = this.foreground.get(user);
     if (active && sameThread(active.threadId, thread)) {
@@ -199,6 +201,18 @@ export class Assistant {
   }
   async failInput(user: string, id: string) {
     await this.inbox.fail(user, id);
+  }
+  /**
+   * The in-memory half of isCurrentRun, with no query, cheap enough for every live-draft
+   * frame: this run is the owner's foreground turn, not yielding to newer input, not cancelled.
+   */
+  isForegroundLive(user: string, run: string) {
+    const active = this.foreground.get(user);
+    return (
+      active?.run === run &&
+      !active.yield &&
+      !this.controllers.get(run)?.signal.aborted
+    );
   }
   async isCurrentRun(user: string, run: string) {
     const active = this.foreground.get(user);
@@ -349,6 +363,22 @@ export class Assistant {
       `UPDATE work_tasks SET status='paused',pause_reason='responsibility_inactive',lease=NULL WHERE user_id=$1 AND id=ANY($2::uuid[]) AND status IN ('queued','running')`,
       [user, rows.map((r) => r.task_id)],
     );
+  }
+  /**
+   * Cancels one foreground turn, as a bare /cancel cancels the active one, when it is still the
+   * owner's current turn: the owner pressed Stop on its live draft. Unlike /cancel it leaves
+   * inputs queued in other topics alone; the stopped turn parks its own topic's waiting inputs
+   * as any cancelled turn does. Returns whether it cancelled anything.
+   */
+  async cancelRun(user: string, run: string) {
+    if (!this.isForegroundLive(user, run)) return false;
+    this.controllers.get(run)?.abort();
+    const outgoing = this.outgoing.get(user);
+    if (outgoing?.run === run) {
+      outgoing.cancelled = true;
+      await event(this.db, user, run, "conversation.delivery_cancelled", {});
+    }
+    return true;
   }
   async cancel(user: string, id?: string) {
     if (!id) {
@@ -1159,6 +1189,19 @@ export class Assistant {
         runtime,
         loadTools,
         progress: progress ? (text) => progress(text, run) : undefined,
+        // Live typing for the owner's foreground turn only, and not when the answer will
+        // also be spoken (a voice note in, with voice replies on).
+        ...(!background && this.liveDrafts
+          ? {
+              draft: {
+                write: (part: string, text: string, truncated: boolean) => {
+                  if (!(voiceReply && this.liveDrafts?.spokenReplies))
+                    this.liveDrafts?.write(user, run, part, text, truncated);
+                },
+                halt: (part: string) => this.liveDrafts?.halt(run, part),
+              },
+            }
+          : {}),
         execution,
         signal: controller.signal,
         execute: (input) => this.call(capability, input),
@@ -1605,6 +1648,8 @@ export class Assistant {
       }
       throw error;
     } finally {
+      // No draft frame may follow the answer: drafting ends before the reply is returned.
+      await this.liveDrafts?.end(run);
       this.inbox.release(consumedIds);
       // The coordinator's browser session lasts one run.
       void this.tools.browser?.release(user, run);

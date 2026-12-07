@@ -287,6 +287,19 @@ function toolInput(value: string) {
   // tool_use input must be an object; the paired tool result reports the invalid call.
   return {};
 }
+/**
+ * A streamed input (eager_input_streaming) as the call's arguments. The API no longer validates
+ * it and the SDK's tolerant parse can return a silently shortened value, so it is parsed
+ * strictly: invalid JSON travels as its raw text, fails JSON.parse and is reported to the model,
+ * never run. Valid JSON gives the same arguments as the SDK's parse.
+ */
+function strictInput(raw: string) {
+  try {
+    return JSON.stringify(JSON.parse(raw.trim() ? raw : "{}"));
+  } catch {
+    return raw;
+  }
+}
 /** Truncated tool input that can never parse (see generate). */
 function unparsable(raw: string) {
   try {
@@ -642,6 +655,7 @@ export class AnthropicDirect implements ModelAdapter {
   private readonly prices: AnthropicPrices;
   private readonly transport: typeof fetch;
   private readonly workspaceId: string;
+  private readonly streamInputs: ReadonlySet<string>;
   constructor(
     private key: string,
     options: {
@@ -650,6 +664,12 @@ export class AnthropicDirect implements ModelAdapter {
       prices: AnthropicPrices;
       /** Sent as anthropic-workspace-id when set; a workspace-scoped key needs none. */
       workspaceId?: string;
+      /**
+       * Tools whose input streams as it is generated (eager_input_streaming), so a caller can
+       * show it live: finish_turn's reply for Telegram live typing. Fixed for the process, so
+       * the tool definitions, and the cached prefix after them, stay the same on every call.
+       */
+      streamInputs?: readonly string[];
       transport?: typeof fetch;
     },
   ) {
@@ -670,6 +690,7 @@ export class AnthropicDirect implements ModelAdapter {
     this.nativeModel = options.nativeModel;
     this.prices = options.prices;
     this.transport = options.transport ?? fetch;
+    this.streamInputs = new Set(options.streamInputs ?? []);
   }
 
   async generate(
@@ -700,11 +721,15 @@ export class AnthropicDirect implements ModelAdapter {
         ...request,
         ...(input.tools.length
           ? {
-              // Eager input streaming stays off: the API then validates each parameter.
+              // Eager input streaming stays off except for streamInputs: the API then buffers
+              // and validates each parameter. A streamed input is parsed strictly below.
               tools: input.tools.map((t) => ({
                 name: t.name,
                 description: t.description,
                 input_schema: t.parameters,
+                ...(this.streamInputs.has(t.name)
+                  ? { eager_input_streaming: true }
+                  : {}),
               })),
             }
           : {}),
@@ -830,7 +855,9 @@ export class AnthropicDirect implements ModelAdapter {
                 arguments:
                   index === truncated
                     ? unparsable(rawInputs.get(index) ?? "")
-                    : JSON.stringify(b.input ?? {}),
+                    : this.streamInputs.has(b.name)
+                      ? strictInput(rawInputs.get(index) ?? "")
+                      : JSON.stringify(b.input ?? {}),
               },
             },
           ]
@@ -913,6 +940,20 @@ export class AnthropicDirect implements ModelAdapter {
     let oversized = false;
     // Model output only (content blocks), never pings: fallback safety depends on it.
     let emitted = false;
+    // Tool names by content index, for onToolInput, and the streamed-input block still open.
+    const toolNames = new Map<number, string>();
+    let openStreamed: number | undefined;
+    const observe = (event: {
+      index: number;
+      name: string;
+      delta?: string;
+    }) => {
+      try {
+        input.onToolInput?.(event);
+      } catch {
+        // An observer never fails the call.
+      }
+    };
     let responseId: string | undefined;
     const progress = () =>
       input.onProgress?.({
@@ -980,23 +1021,50 @@ export class AnthropicDirect implements ModelAdapter {
           if (
             event.type === "content_block_start" &&
             event.content_block.type === "tool_use"
-          )
+          ) {
             rawInputs.set(event.index, "");
-          else if (
+            toolNames.set(event.index, event.content_block.name);
+            if (this.streamInputs.has(event.content_block.name))
+              openStreamed = event.index;
+            observe({ index: event.index, name: event.content_block.name });
+          } else if (
             event.type === "content_block_delta" &&
             event.delta.type === "input_json_delta"
-          )
+          ) {
             rawInputs.set(
               event.index,
               (rawInputs.get(event.index) ?? "") + event.delta.partial_json,
             );
+            observe({
+              index: event.index,
+              name: toolNames.get(event.index) ?? "",
+              delta: event.delta.partial_json,
+            });
+          }
           if (input.stream) await progress();
-        }
+        } else if (
+          event.type === "content_block_stop" &&
+          event.index === openStreamed
+        )
+          openStreamed = undefined;
       }
       return { message: await stream.finalMessage(), rawInputs };
     } catch (error) {
       if (oversized && !input.signal.aborted)
         throw new ModelError("Model stream failed", false, {
+          ...ROUTE,
+          failureCode: "malformed",
+        });
+      // A streamed input the SDK cannot parse ends the stream at its block's end. Without eager
+      // streaming the API validates the input instead; this is a retryable bad sample, as a
+      // transport failure is, and never falls back (output was emitted).
+      if (
+        openStreamed !== undefined &&
+        !input.signal.aborted &&
+        error instanceof Anthropic.AnthropicError &&
+        !(error instanceof Anthropic.APIError)
+      )
+        throw new ModelError("Model stream failed", true, {
           ...ROUTE,
           failureCode: "malformed",
         });

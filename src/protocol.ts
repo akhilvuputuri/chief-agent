@@ -922,6 +922,11 @@ export interface AgentRequest {
   execute?: (input: unknown) => Promise<unknown>;
   signal?: AbortSignal;
   progress?: (text: string) => Promise<void>;
+  /**
+   * Telegram live typing: receives the finish_turn reply while the model writes it. Only an
+   * owner's foreground turn gets one; children, routines and background runs never do.
+   */
+  draft?: import("./live-reply.js").LiveReplySink;
 }
 export interface AgentResponse extends Answer {
   reply: string;

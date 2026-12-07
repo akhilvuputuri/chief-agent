@@ -18,6 +18,7 @@
     "SHADOW_DECISIONS": "jev",
     "EFFORT_PICKER": "jev",
     "TELEGRAM_TOPICS": "auto",
+    "TELEGRAM_LIVE_TYPING": "on",
     "VOICE_REPLIES": "false",
     "MARKET_DATA_PROVIDER": "",
     "MARKET_DATA_EXTENDED": "",

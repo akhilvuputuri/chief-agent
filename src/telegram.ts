@@ -44,6 +44,7 @@ import type { Database } from "./db.js";
 import type { MediaOutbox } from "./media-outbox.js";
 import { saveInbound } from "./file-space.js";
 import { sendRunMedia } from "./telegram-media.js";
+import { installLiveTyping } from "./telegram-draft.js";
 import { ensureUser, event } from "./db.js";
 import { allowedChat, SerialQueue } from "./security.js";
 import { Voice, boundedBytes } from "./providers.js";
@@ -89,6 +90,16 @@ export function telegram(
     coding: !!assistant.tools?.coding,
   });
   const briefingAudio = new BriefingAudio(db, voice, bot.api);
+  // Live typing and its Stop button (src/telegram-draft.ts); off leaves no handler and no drafts.
+  if (c.TELEGRAM_LIVE_TYPING === "on")
+    installLiveTyping({
+      bot,
+      db,
+      assistant,
+      topics,
+      owners: ids,
+      spokenReplies: c.VOICE_REPLIES === "true",
+    });
   if (assistant.tools?.responsibilities) {
     const responsibilities = assistant.tools.responsibilities;
     const feedback = new ResponsibilityDelivery(

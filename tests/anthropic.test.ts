@@ -125,7 +125,7 @@ function stream(
 
 function adapter(
   respond: (call: number) => Response | Promise<Response>,
-  options: { workspaceId?: string } = {},
+  options: { workspaceId?: string; streamInputs?: string[] } = {},
 ) {
   const requests: { url: string; headers: Headers; body: any }[] = [];
   const model = new AnthropicDirect("test-key", {
@@ -1712,5 +1712,126 @@ test("failures after a complete, billed response carry its normalized usage", as
         return true;
       },
     );
+  }
+});
+
+/** Splits each tool_use input delta of a stream into pieces of `size` characters. */
+function chunked(events: Block[], size: number) {
+  return events.flatMap((e) =>
+    e.type === "content_block_delta" && e.delta.type === "input_json_delta"
+      ? (
+          e.delta.partial_json.match(new RegExp(`[^]{1,${size}}`, "g")) ?? [""]
+        ).map((partial_json: string) => ({
+          ...e,
+          delta: { type: "input_json_delta", partial_json },
+        }))
+      : [e],
+  );
+}
+const liveTools = [
+  { name: "web_search", description: "Search", parameters: { type: "object" } },
+  {
+    name: "finish_turn",
+    description: "Finish",
+    parameters: { type: "object" },
+  },
+];
+
+test("live typing: only the listed tool streams its input, and requests are unchanged without it", async () => {
+  const content = [
+    { type: "tool_use", id: "t1", name: "web_search", input: { q: "a" } },
+    {
+      type: "tool_use",
+      id: "t2",
+      name: "finish_turn",
+      input: { reply: 'Hi "there" 😀', reason: "answer" },
+    },
+  ];
+  const plain = adapter(() => sse(stream(content, { stop: "tool_use" })));
+  await run(plain.model, [{ role: "user", content: "x" }], {
+    tools: liveTools,
+  });
+  // Off: the tool definitions are exactly what they were before live typing.
+  assert.deepEqual(plain.requests[0]!.body.tools, [
+    {
+      name: "web_search",
+      description: "Search",
+      input_schema: { type: "object" },
+    },
+    {
+      name: "finish_turn",
+      description: "Finish",
+      input_schema: { type: "object" },
+    },
+  ]);
+  const events: unknown[] = [];
+  const live = adapter(
+    () => sse(chunked(stream(content, { stop: "tool_use" }), 5)),
+    { streamInputs: ["finish_turn"] },
+  );
+  const generation = await run(live.model, [{ role: "user", content: "x" }], {
+    tools: liveTools,
+    onToolInput: (event) => events.push(event),
+  });
+  assert.deepEqual(
+    live.requests[0]!.body.tools.map((t: Block) => t.eager_input_streaming),
+    [undefined, true],
+  );
+  // The same definitions on every call: the cached prefix after them does not move.
+  await run(live.model, [{ role: "user", content: "x" }], { tools: liveTools });
+  assert.deepEqual(live.requests[1]!.body.tools, live.requests[0]!.body.tools);
+  // Every tool block is observed, in order, with its raw fragments.
+  const finish = JSON.stringify(content[1]!.input);
+  assert.deepEqual(events[0], { index: 0, name: "web_search" });
+  assert.equal(
+    events
+      .filter((e: any) => e.index === 1 && e.delta !== undefined)
+      .map((e: any) => e.delta)
+      .join(""),
+    finish,
+  );
+  assert.ok(events.filter((e: any) => e.index === 1).length > 3);
+  // The arguments are what they were without streaming.
+  assert.deepEqual(
+    generation.message.tool_calls!.map((c) => c.function.arguments),
+    [JSON.stringify({ q: "a" }), finish],
+  );
+});
+
+test("live typing: a streamed input is parsed strictly and an observer cannot fail the call", async () => {
+  // Valid-looking but not JSON: the API no longer checks a streamed input.
+  const raw = '{"reply":"He said "hi" there","reason":"answer"}';
+  const { model } = adapter(
+    () =>
+      sse(
+        stream(
+          [{ type: "tool_use", id: "t1", name: "finish_turn", input: {}, raw }],
+          { stop: "tool_use" },
+        ),
+      ),
+    { streamInputs: ["finish_turn"] },
+  );
+  const outcome = await run(model, [{ role: "user", content: "x" }], {
+    tools: liveTools,
+    onToolInput: () => {
+      throw new Error("observer failed");
+    },
+  }).then(
+    (g) => ({ arguments: g.message.tool_calls![0]!.function.arguments }),
+    (error: ModelError) => ({ error }),
+  );
+  if ("error" in outcome)
+    // The SDK refused to parse it: a retryable bad sample, never a fallback.
+    assert.ok(
+      outcome.error instanceof ModelError &&
+        outcome.error.transient &&
+        outcome.error.diagnostics.failureCode === "malformed" &&
+        outcome.error.diagnostics.providerFault === undefined,
+    );
+  else {
+    // The SDK's tolerant parse would have shortened the reply; the raw text fails JSON.parse
+    // instead, so the call is reported to the model and never delivered.
+    assert.equal(outcome.arguments, raw);
+    assert.throws(() => JSON.parse(outcome.arguments));
   }
 });
