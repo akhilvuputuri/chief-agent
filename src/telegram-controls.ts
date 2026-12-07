@@ -424,6 +424,8 @@ export type ChoiceTap =
  * carries the buttons, and the first tap claims it with a conditional update, so a double tap
  * or a forwarded keyboard never yields a second input. A replay of the same update (a restart
  * before the input was recorded) passes again; the update claim in telegram.ts dedupes it.
+ * The caller claims the update and records the input before any network wait. If the tap
+ * that chose never got that far (no update claim, or a failed one), a later tap may choose.
  */
 export async function settleChoiceTap(
   db: Database,
@@ -489,8 +491,23 @@ export async function settleChoiceTap(
     const current = (
       await db.query(`SELECT data FROM events WHERE ${where}`, bound)
     ).rows[0]?.data as ChoiceState | undefined;
-    if (current?.chosenUpdate !== updateId) return { kind: "already" };
-    state = current;
+    if (!current) return { kind: "already" };
+    if (current.chosenUpdate === updateId) state = current;
+    else {
+      // The earlier tap chose but never became input: this tap may choose instead. The
+      // conditional update lets only one later tap take it over.
+      if (
+        current.chosenUpdate === undefined ||
+        !(await lostTap(db, user, current.chosenUpdate))
+      )
+        return { kind: "already" };
+      const retaken = await db.query(
+        `UPDATE events SET data=data || jsonb_build_object('chosen',$5::int,'chosenAt',$6::bigint,'chosenUpdate',$7::bigint) WHERE ${where} AND (data->>'chosenUpdate')::bigint=$8 RETURNING data`,
+        [...bound, index, now(), updateId, current.chosenUpdate],
+      );
+      if (!retaken.rows.length) return { kind: "already" };
+      state = retaken.rows[0].data as ChoiceState;
+    }
   }
   const text = state.choices[state.chosen ?? index]!;
   const chosenAt = new Date(state.chosenAt ?? now());
@@ -521,14 +538,35 @@ export async function settleChoiceTap(
   };
 }
 
+/**
+ * Whether the tap that chose (its update) never became owner input: its update was never
+ * claimed, or its claim failed. An unclaimed update is settled as failed here first, so if
+ * that tap's handler is still running, its own claim loses and it makes no input; only one
+ * of the two can.
+ */
+async function lostTap(db: Database, user: string, update: number) {
+  const settled = await db.query(
+    "INSERT INTO inbound_updates(update_id,user_id,status) VALUES($1,$2,'failed') ON CONFLICT DO NOTHING RETURNING update_id",
+    [update, user],
+  );
+  if (settled.rows.length) return true;
+  const row = (
+    await db.query("SELECT status FROM inbound_updates WHERE update_id=$1", [
+      update,
+    ])
+  ).rows[0];
+  return row?.status === "failed";
+}
+
 /** The owner's words for a tapped choice; the reply anchor names the question. */
 export const choiceInput = (text: string) =>
   `Tapped answer to your question: ${text}`;
 
 /**
  * Settles an owner's vote on a poll Chief sent. A vote that matches the last one turned into
- * input (or an empty, retracted vote) is not input again. A replay of the same update passes
- * again; the update claim in telegram.ts dedupes it.
+ * input (or an empty, retracted vote) is not input again. Votes are handled concurrently, so
+ * one older than the last one taken (a smaller update id) is never input either. A replay of
+ * the same update passes again; the update claim in telegram.ts dedupes it.
  */
 export async function settlePollVote(
   db: Database,
@@ -553,7 +591,7 @@ export async function settlePollVote(
   if (ids.some((i) => !Number.isInteger(i) || i < 0 || i >= options.length))
     return undefined;
   const claimed = await db.query(
-    "UPDATE events SET data=data || jsonb_build_object('answered',$3::jsonb,'answeredUpdate',$4::bigint) WHERE run_id=$1 AND user_id=$2 AND type='telegram.poll_state' AND (data->'answered') IS DISTINCT FROM $3::jsonb RETURNING id",
+    "UPDATE events SET data=data || jsonb_build_object('answered',$3::jsonb,'answeredUpdate',$4::bigint) WHERE run_id=$1 AND user_id=$2 AND type='telegram.poll_state' AND (data->'answered') IS DISTINCT FROM $3::jsonb AND COALESCE((data->>'answeredUpdate')::bigint,0)<$4 RETURNING id",
     [run, user, JSON.stringify(ids), updateId],
   );
   if (!claimed.rows.length) {

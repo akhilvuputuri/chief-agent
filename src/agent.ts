@@ -387,18 +387,26 @@ export class Assistant {
       });
       const fork = this.forks.get(user);
       const running = !!fork && fork.run === active?.run;
+      // Memories as the next turn will load them. A running turn's call already carries its
+      // own, so only the other modes read them: a memory deleted since the last turn is not
+      // shown, and unchanged ones render the same bytes, so the cached prefix still matches.
+      const memories = async () => {
+        const selection = await new MemoryStore(this.db).select(user);
+        return { memories: selection.explicit, learned: selection.learned };
+      };
       // No coordinator call since the process started: the same instructions and memories
       // with no configuration or tools. Correct, but with nothing to read from cache.
-      const base = fork ?? {
-        model: this.agent.coordinatorModel,
-        tools: [],
-        effort: "medium" as const,
-        runtimeContext: "",
-        ...(await (async () => {
-          const selection = await new MemoryStore(this.db).select(user);
-          return { memories: selection.explicit, learned: selection.learned };
-        })()),
-      };
+      const base = fork
+        ? running
+          ? fork
+          : { ...fork, ...(await memories()) }
+        : {
+            model: this.agent.coordinatorModel,
+            tools: [],
+            effort: "medium" as const,
+            runtimeContext: "",
+            ...(await memories()),
+          };
       const { model, tools, effort } = base;
       if (!model) throw new Error("No coordinator model for an aside");
       let input: ReturnType<typeof forkedRequest>;

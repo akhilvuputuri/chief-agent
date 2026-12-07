@@ -18,7 +18,10 @@ export const codePrompt: ForceReply = {
   input_field_placeholder: "8-digit code",
 };
 const type = "telegram.library_code_prompt";
-/** A prompt is answered within the 15-minute code window; older replies are ordinary text. */
+/**
+ * A reply to a prompt counts for 20 minutes; older replies are ordinary text. The code route
+ * still checks its own 15-minute approval window.
+ */
 const promptMinutes = 20;
 
 export async function rememberCodePrompt(

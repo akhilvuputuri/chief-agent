@@ -41,7 +41,24 @@ type Saved = {
   /** The mark the topic's name carries now ("" for none). */
   mark?: string;
   retryAt?: string;
+  /** Definite refusals (400) of a rename since its last success; at RENAME_REFUSALS the sweep stops. */
+  renameRefusals?: number;
+  /** Renaming was refused too often: the sweep no longer tries this topic. */
+  renameStopped?: boolean;
 };
+/** Definite refusals of a rename, with no success between, after which the sweep stops trying it. */
+const RENAME_REFUSALS = 3;
+const errorCode = (error: unknown) =>
+  (error as { error_code?: number })?.error_code;
+// The topic already has that name (TOPIC_NOT_MODIFIED): the mark is in place.
+const notModified = (error: unknown) =>
+  errorCode(error) === 400 &&
+  /not[ _]modified/i.test(
+    String(
+      (error as { description?: string })?.description ??
+        (error as Error)?.message,
+    ),
+  );
 
 /** The job's goal as a topic name: its first line, cut by UTF-16 units as Telegram counts. */
 export function jobTopicName(job: { id: string; objective: string }) {
@@ -344,7 +361,9 @@ export class CodingJobTopics {
    * Marks finished jobs' topics in their names (🟢 done, ❗️ failed, 💤 cancelled or closed)
    * and takes the mark off a job that reopened. Telegram cannot close a topic in a private
    * chat (closeForumTopic is for supergroups), so the mark is the close, and topics are never
-   * deleted. A rename sends nothing; a failed one is tried again later.
+   * deleted. A rename sends nothing; a failed one is tried again later, except that one
+   * Telegram definitely refuses (400) RENAME_REFUSALS times without a success is not tried again.
+   * "Not modified" means the name is already right. An unknown outcome is never success.
    */
   async sweep() {
     const rows = (
@@ -352,6 +371,7 @@ export class CodingJobTopics {
         `SELECT j.id,j.user_id,e.payload,(${MARK_SQL}) AS mark FROM coding_jobs j
          JOIN coding_events e ON e.job_id=j.id AND e.event_key='${KEY}'
          WHERE e.payload->>'state'='open' AND COALESCE(e.payload->>'mark','')<>(${MARK_SQL})
+           AND NOT e.payload ? 'renameStopped'
            AND (NOT e.payload ? 'retryAt' OR (e.payload->>'retryAt')::timestamptz<now())
          ORDER BY j.updated_at LIMIT 10`,
       )
@@ -364,10 +384,35 @@ export class CodingJobTopics {
         await this.api.editForumTopic(row.user_id, row.payload.threadId!, {
           name: row.mark ? `${row.mark} ${base}` : base,
         });
-        await this.save(row.id, { mark: row.mark });
+        await this.save(row.id, {
+          mark: row.mark,
+          ...(row.payload.renameRefusals ? { renameRefusals: 0 } : {}),
+        });
       } catch (error) {
         if (topicMissing(error)) {
           await this.save(row.id, { state: "missing" });
+          continue;
+        }
+        if (notModified(error)) {
+          await this.save(row.id, {
+            mark: row.mark,
+            ...(row.payload.renameRefusals ? { renameRefusals: 0 } : {}),
+          });
+          continue;
+        }
+        const refusals =
+          errorCode(error) === 400
+            ? (row.payload.renameRefusals ?? 0) + 1
+            : row.payload.renameRefusals;
+        if (refusals !== undefined && refusals >= RENAME_REFUSALS) {
+          opsLog("telegram.job_topic_rename_stopped", "warn", {
+            taskId: row.id,
+            ...errorFields(error),
+          });
+          await this.save(row.id, {
+            renameRefusals: refusals,
+            renameStopped: true,
+          });
           continue;
         }
         const wait =
@@ -381,6 +426,7 @@ export class CodingJobTopics {
         });
         await this.save(row.id, {
           retryAt: new Date(Date.now() + wait * 1000).toISOString(),
+          ...(refusals !== undefined ? { renameRefusals: refusals } : {}),
         });
       }
     }

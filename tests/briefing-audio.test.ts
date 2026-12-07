@@ -230,3 +230,49 @@ test("a Listen tap whose speech fails says so and sends no audio", async (t) => 
   assert.match((await audio.listen("123", id))!, /couldn't make the audio/);
   assert.match((await audio.listen("456", id))!, /no longer available/);
 });
+
+test("a refused saved file_id is spoken again; a refused topic is not", async (t) => {
+  const pg = await migratedPGlite();
+  closeAfter(t, pg);
+  const db = pg as unknown as Database;
+  await ensureUser(db, "123");
+  let spoken = 0;
+  const sent: any[] = [];
+  let refuse: Error | undefined;
+  const audio = new BriefingAudio(
+    db,
+    {
+      synthesisReady: true,
+      speak: async () => {
+        spoken++;
+        return { bytes: new Uint8Array([1]), mime: "audio/mpeg" } as any;
+      },
+    },
+    {
+      sendAudio: async (...args: any[]) => {
+        sent.push(args);
+        if (refuse && typeof args[1] === "string") throw refuse;
+        return { audio: { file_id: "AUDIO-1" } } as any;
+      },
+    } as any,
+  );
+  const [[button]] = (await audio.button("123", briefing))!;
+  const id = listenCallback.exec(
+    (button as { callback_data: string }).callback_data,
+  )![1]!;
+  assert.equal(await audio.listen("123", id, 77), undefined);
+  assert.equal(spoken, 1);
+  const refused = (description: string) =>
+    Object.assign(new Error(description), { error_code: 400, description });
+  // The briefing's topic is gone or closed: speaking again would be refused the same way.
+  refuse = refused("Bad Request: message thread not found");
+  assert.match((await audio.listen("123", id, 77))!, /Telegram refused/);
+  refuse = refused("Bad Request: TOPIC_CLOSED");
+  assert.match((await audio.listen("123", id, 77))!, /Telegram refused/);
+  assert.equal(spoken, 1);
+  // Telegram no longer knows the saved file: it is spoken and sent afresh.
+  refuse = refused("Bad Request: wrong file identifier/HTTP URL specified");
+  assert.equal(await audio.listen("123", id, 77), undefined);
+  assert.equal(spoken, 2);
+  assert.ok(sent.at(-1)[1] instanceof InputFile);
+});

@@ -6,6 +6,8 @@ import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
 import { HistoryStore } from "../src/history.js";
+import { MemoryStore } from "../src/memory.js";
+import { ensureUser } from "../src/db.js";
 import { context } from "../src/context.js";
 import { AnthropicDirect } from "../src/anthropic.js";
 import {
@@ -232,6 +234,41 @@ test("/btw with no turn running builds the next turn's prefix, and is remembered
       asideCall.messages.slice(0, end),
     );
     assert.match(JSON.stringify(next.messages), /When is my flight\?/);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("/btw between turns reads memories as the next turn will: unchanged ones keep the prefix, a deleted one is gone", async () => {
+  const f = await fixture((call, index) =>
+    isAside(call) ? text("Noted.") : text(`Answer ${index}`),
+  );
+  try {
+    await ensureUser(f.db, "owner");
+    const store = new MemoryStore(f.db);
+    const fact = (key: string, value: string) =>
+      store.write("owner", {
+        key,
+        value,
+        kind: "fact",
+        origin: "owner",
+        reason: "test",
+        source: {},
+      });
+    await fact("seat", "Prefers an aisle seat.");
+    await fact("home", "Lives in Singapore.");
+    await f.assistant.respond("owner", "First question");
+    const last = f.calls.at(-1)!;
+    assert.match(String(last.messages[0]!.content), /aisle seat/);
+    // Unchanged: the opening message, memories included, is byte-identical.
+    await f.assistant.aside("owner", "Still there?");
+    assert.deepEqual(f.calls.at(-1)!.messages[0], last.messages[0]);
+    // Deleted since the last turn: the aside no longer shows it.
+    await store.retire("owner", "seat", { origin: "owner", reason: "test" });
+    await f.assistant.aside("owner", "Which seat do I like?");
+    const opening = String(f.calls.at(-1)!.messages[0]!.content);
+    assert.doesNotMatch(opening, /aisle seat/);
+    assert.match(opening, /Lives in Singapore/);
   } finally {
     await f.pg.close();
   }

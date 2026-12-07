@@ -113,6 +113,7 @@ test("/btw is answered as a reply to it, in its topic, without becoming conversa
       message_thread_id: 42,
     }),
   );
+  await f.bot.asidesIdle();
   assert.deepEqual(f.state.asked, [
     {
       question: "what time is it in London?",
@@ -152,12 +153,30 @@ test("/btw is answered while a turn is held, and the turn is neither steered nor
   const turn = f.bot.handleUpdate(update(1, { text: "A long task" }));
   await entered.promise;
   await f.bot.handleUpdate(update(2, { text: "/btw quick one" }));
+  await f.bot.asidesIdle();
   assert.equal(f.messages().at(-1)!.payload.text, "Answer to quick one");
   // Only the first message became input; the aside reached neither intake nor the turn.
   assert.equal(f.state.recorded, 1);
   assert.equal(f.state.responds, 1);
   release.resolve();
   await turn;
+});
+
+test("/btw holds no update slot: the handler returns before the answer, and shutdown waits for it", async () => {
+  const f = await fixture();
+  const release = deferred<{ reply: string; runId: string }>();
+  f.state.aside = () => release.promise;
+  await f.bot.handleUpdate(update(1, { text: "/btw slow one" }));
+  await new Promise((done) => setTimeout(done, 10));
+  // The handler has returned; the model call is still running outside it.
+  assert.equal(f.state.asked.length, 1);
+  assert.equal(f.messages().length, 0);
+  assert.equal(f.bot.backgroundRunning(), 1);
+  release.resolve({ reply: "Slow answer", runId: randomUUID() });
+  await f.bot.asidesIdle();
+  assert.equal(f.messages().at(-1)!.payload.text, "Slow answer");
+  assert.deepEqual(f.statuses, ["completed"]);
+  assert.equal(f.bot.backgroundRunning(), 0);
 });
 
 test("a /btw from anyone but the owner is ignored without a reply", async () => {
@@ -170,6 +189,7 @@ test("a /btw from anyone but the owner is ignored without a reply", async () => 
 test("a bare /btw explains itself; a forwarded one is only conversation", async () => {
   const f = await fixture();
   await f.bot.handleUpdate(update(1, { text: "/btw" }));
+  await f.bot.asidesIdle();
   assert.equal(f.state.asked.length, 0);
   assert.match(f.messages()[0]!.payload.text, /Put the question after \/btw/);
   assert.equal(f.messages()[0]!.payload.reply_parameters.message_id, 1001);
@@ -189,6 +209,7 @@ test("a failed aside says so; a withheld answer is not sent or remembered", asyn
     throw new Error("provider down");
   };
   await f.bot.handleUpdate(update(1, { text: "/btw are you there?" }));
+  await f.bot.asidesIdle();
   assert.match(
     f.messages()[0]!.payload.text,
     /couldn't answer that side question/,
@@ -199,6 +220,7 @@ test("a failed aside says so; a withheld answer is not sent or remembered", asyn
   const g = await fixture();
   g.state.current = false;
   await g.bot.handleUpdate(update(1, { text: "/btw are you there?" }));
+  await g.bot.asidesIdle();
   assert.equal(g.messages().length, 0);
   assert.deepEqual(
     g.state.finished.map((x) => x.sent),

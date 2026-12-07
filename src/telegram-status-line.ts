@@ -40,6 +40,8 @@ interface State {
   sending?: boolean;
   uncertain?: boolean;
   retryAt?: number;
+  /** A refused pin waits until then (the same backoff); edits go on meanwhile. */
+  pinRetryAt?: number;
 }
 /** At most one edit or send a minute. */
 export const statusLineInterval = 60_000;
@@ -222,8 +224,9 @@ export class StatusLine {
     if (!force && state.editedAt && now - state.editedAt < statusLineInterval)
       return;
     const message = await this.compose(user);
+    const pinDue = !state.pinRetryAt || now >= state.pinRetryAt;
     if (state.messageId !== undefined) {
-      if (message.text === state.text && state.pinned) return;
+      if (message.text === state.text && (state.pinned || !pinDue)) return;
       let replace = false;
       if (message.text !== state.text) {
         try {
@@ -250,13 +253,14 @@ export class StatusLine {
         }
       }
       if (!replace) {
-        const pinned = state.pinned || (await this.pin(user, state.messageId));
         await this.save(user, {
           ...state,
           text: message.text,
           editedAt: now,
-          pinned,
           retryAt: undefined,
+          ...(state.pinned || !pinDue
+            ? {}
+            : await this.pin(user, state.messageId, now)),
         });
         return;
       }
@@ -288,16 +292,15 @@ export class StatusLine {
       });
       return;
     }
-    const pinned = await this.pin(user, sent.message_id);
     await this.save(user, {
       ...state,
       messageId: sent.message_id,
       threadId: sentThread(sent) ?? null,
       text: message.text,
-      pinned,
       editedAt: now,
       sending: false,
       retryAt: undefined,
+      ...(await this.pin(user, sent.message_id, now)),
     });
   }
   /** A 429 waits for retry_after; another definite refusal waits ten minutes. */
@@ -310,16 +313,24 @@ export class StatusLine {
       return { retryAt: now + 600_000 };
     return {};
   }
-  private async pin(user: string, messageId: number) {
+  /** A pin is safe to repeat; a refused one waits like a refused edit (backoff). */
+  private async pin(
+    user: string,
+    messageId: number,
+    now: number,
+  ): Promise<Pick<State, "pinned" | "pinRetryAt">> {
     try {
       // Pins in a private chat never notify; disable_notification says so explicitly.
       await this.api.pinChatMessage(user, messageId, {
         disable_notification: true,
       });
-      return true;
+      return { pinned: true, pinRetryAt: undefined };
     } catch (error) {
       opsLog("telegram.status_line_pin_failed", "warn", errorFields(error));
-      return false;
+      return {
+        pinned: false,
+        pinRetryAt: this.backoff(error, now).retryAt,
+      };
     }
   }
 
@@ -349,6 +360,7 @@ export class StatusLine {
         sending: false,
         uncertain: false,
         retryAt: undefined,
+        pinRetryAt: undefined,
       });
       await this.refreshOnce(user, true);
       const after = await this.load(user);

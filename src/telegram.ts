@@ -144,6 +144,7 @@ export function telegram(
   const ids = new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(","));
   const linkChoiceWork = new Set<Promise<unknown>>();
   const listenWork = new Set<Promise<unknown>>();
+  const asideWork = new Set<Promise<unknown>>();
   routeUnthreadedToMain(bot.api, topics, ids);
   // Wraps the router: notification tiers decide disable_notification, and a flood-control
   // 429 is retried through the router again (src/telegram-notify.ts, src/telegram-retry.ts).
@@ -1061,24 +1062,38 @@ export function telegram(
       "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
       [updateId, user],
     );
-    if (!claimed.rows.length) return;
+    if (!claimed.rows.length) return false;
     let thread = anchor.thread ?? topics.cachedThread(user, "main");
-    const inputId = await assistant.recordInput(user, text, {
-      updateId,
-      replyToMessageId: anchor.replyTo,
-      receivedAt: new Date().toISOString(),
-      preparing: true,
-      topic: topics.cachedKey(user, thread),
-      threadId: thread,
-    });
-    await event(db, user, inputId, "telegram.input_received", {
-      inputId,
-      updateId,
-      messageId: null,
-      replyToMessageId: anchor.replyTo ?? null,
-      delayS: null,
-      control: true,
-    });
+    let inputId: string | undefined;
+    try {
+      inputId = await assistant.recordInput(user, text, {
+        updateId,
+        replyToMessageId: anchor.replyTo,
+        receivedAt: new Date().toISOString(),
+        preparing: true,
+        topic: topics.cachedKey(user, thread),
+        threadId: thread,
+      });
+      await event(db, user, inputId, "telegram.input_received", {
+        inputId,
+        updateId,
+        messageId: null,
+        replyToMessageId: anchor.replyTo ?? null,
+        delayS: null,
+        control: true,
+      });
+    } catch (error) {
+      // Not recorded: the failed claim lets a later tap on the same choice count
+      // (settleChoiceTap).
+      if (inputId) await assistant.failInput(user, inputId).catch(() => {});
+      await db
+        .query(
+          "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+          [updateId],
+        )
+        .catch(() => {});
+      throw error;
+    }
     await anchor.recorded?.();
     const say: Say = (reply, other) =>
       bot.api.sendMessage(user, reply, { ...inThread(thread), ...other });
@@ -1123,6 +1138,7 @@ export function telegram(
     } finally {
       if (track.run) await assistant.finishDelivery?.(user, track.run);
     }
+    return true;
   };
   // Tap-to-answer buttons (telegram-controls.ts). Their own `q:` prefix matches no approval
   // handler, and the labels never leave the server.
@@ -1151,29 +1167,49 @@ export function telegram(
         .catch(() => {});
       return;
     }
-    await ctx
-      .answerCallbackQuery(
-        tap.kind === "already"
-          ? { text: "Already chosen." }
-          : tap.kind === "unavailable"
-            ? {
-                text: "This question is no longer open. Type your answer instead.",
-              }
-            : tap.kind === "other"
+    if (tap.kind !== "chosen") {
+      await ctx
+        .answerCallbackQuery(
+          tap.kind === "already"
+            ? { text: "Already chosen." }
+            : tap.kind === "unavailable"
               ? {
+                  text: "This question is no longer open. Type your answer instead.",
+                }
+              : {
                   text: tap.prompted
                     ? "Type your answer."
                     : "Reply to the prompt above with your answer.",
-                }
-              : {},
-      )
-      .catch(() => {});
-    if (tap.kind !== "chosen") return;
-    await controlInput(user, ctx.update.update_id, choiceInput(tap.text), {
-      thread: tap.thread ?? threadOf(message),
-      replyTo: tap.question,
-      recorded: tap.record,
-    });
+                },
+        )
+        .catch(() => {});
+      return;
+    }
+    // The tap is answered only once its input is claimed and recorded: answering is a
+    // network wait (429 retries included) that must not stand between the choice and the
+    // input, or a crash there would lose the tap while the choice refuses every later one.
+    let answered = false;
+    const answer = (other?: { text: string }) => {
+      answered = true;
+      return ctx.answerCallbackQuery(other).catch(() => {});
+    };
+    try {
+      await controlInput(user, ctx.update.update_id, choiceInput(tap.text), {
+        thread: tap.thread ?? threadOf(message),
+        replyTo: tap.question,
+        recorded: async () => {
+          await answer();
+          await tap.record();
+        },
+      });
+    } catch (error) {
+      opsLog("telegram.choice_failed", "warn", errorFields(error));
+      if (!answered)
+        await answer({ text: "That didn't work. Type your answer instead." });
+      return;
+    }
+    // Already claimed: a replay, or a later tap took over a lost choice.
+    if (!answered) await answer();
   });
   // A vote on a poll Chief sent. Only the owner's own, non-anonymous vote counts; any other
   // voter is ignored without a reply.
@@ -1357,7 +1393,10 @@ export function telegram(
         [ctx.update.update_id, user],
       );
       if (!claimed.rows.length) return;
-      await answerAside({
+      // The model call can take up to the turn budget, so it finishes outside the handler
+      // instead of holding one of the runner's update slots. The update is claimed above;
+      // answerAside settles it.
+      const work = answerAside({
         db,
         api: bot.api,
         assistant,
@@ -1369,7 +1408,17 @@ export function telegram(
         messageId: ctx.message.message_id,
         updateId: ctx.update.update_id,
         question: aside,
+      }).catch(async (error) => {
+        opsLog("aside.failed", "warn", errorFields(error));
+        await db
+          .query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1 AND status='processing'",
+            [ctx.update.update_id],
+          )
+          .catch(() => {});
       });
+      asideWork.add(work);
+      void work.finally(() => asideWork.delete(work));
       return;
     }
     // Controls never wait behind reasoning, transcription, or speech delivery.
@@ -1769,12 +1818,14 @@ export function telegram(
     }
     // Album items, a split paste and forwards in a row become one input
     // (src/telegram-batch.ts). The place is taken here, before any await, so parts keep
-    // their arrival order; each part is still claimed and recorded before it waits.
+    // their arrival order; each part is still claimed and recorded before it waits. The
+    // key is the message's own topic, not the cached Main thread: that cache fills while
+    // the first part resolves Main, and the parts after it would key apart.
     const batchable = batchKind(ctx.message);
     const slot = batchable
       ? batches.reserve(
           user,
-          thread,
+          threadOf(ctx.message),
           batchable,
           ctx.message.message_id,
           (ctx.message.text ?? ctx.message.caption ?? "").length,
@@ -2262,6 +2313,15 @@ export function telegram(
     briefingAudio,
     /** Settles once in-flight Listen taps have finished (tests). */
     listenIdle: () => Promise.all([...listenWork]),
+    /** Settles once in-flight /btw answers have finished (tests). */
+    asidesIdle: () => Promise.all([...asideWork]),
+    /**
+     * Work handlers started and returned before it finished (/btw answers, Listen taps,
+     * link-choice saves). Graceful shutdown waits for it like a running handler, within the
+     * same deadline, before it closes the database.
+     */
+    backgroundRunning: () =>
+      asideWork.size + listenWork.size + linkChoiceWork.size,
     /** Settles once in-flight link-choice taps have finished (tests). */
     linkChoicesIdle: () => Promise.all([...linkChoiceWork]),
     /** Settles once no inbound batch is open or being joined (tests). */

@@ -23,7 +23,12 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const windows = { albumMs: 60, forwardMs: 60, pasteMs: 80, maxAgeMs: 2_000 };
 
 async function setup(
-  options: { stt?: boolean; transcript?: (file: File) => string } = {},
+  options: {
+    stt?: boolean;
+    transcript?: (file: File) => string;
+    /** Threaded mode on: Main is created (thread 55) when first needed. */
+    topics?: boolean;
+  } = {},
 ) {
   const pg = await migratedPGlite([
     "001_initial",
@@ -78,7 +83,18 @@ async function setup(
     if (method === "getMe")
       return {
         ok: true,
-        result: { id: 999, is_bot: true, first_name: "Test", username: "t" },
+        result: {
+          id: 999,
+          is_bot: true,
+          first_name: "Test",
+          username: "t",
+          ...(options.topics ? { has_topics_enabled: true } : {}),
+        },
+      } as any;
+    if (method === "createForumTopic")
+      return {
+        ok: true,
+        result: { message_thread_id: 55, name: "Main", icon_color: 0 },
       } as any;
     if (method === "sendMessage") replies.push((payload as any).text);
     if (method === "getFile") {
@@ -462,6 +478,38 @@ test("album items reach Chief as one input, carried by the first and persisted b
       await t.pg.query("SELECT status FROM inbound_updates")
     ).rows.map((r: any) => r.status);
     assert.deepEqual(statuses, ["completed", "completed", "completed"]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("an album stays one input when its first item resolves Main for the first time since a restart", async () => {
+  const t = await setup({ topics: true });
+  try {
+    assert.equal(t.bot.topics.cachedThread("123", "main"), undefined);
+    const first = t.bot.handleUpdate(
+      t.update({
+        media_group_id: "C1",
+        caption: "Which receipt is larger?",
+        photo: photo("photo1"),
+      }),
+    );
+    // The first item resolves (and caches) Main before the others arrive.
+    for (let i = 0; i < 25 && !t.bot.topics.cachedThread("123", "main"); i++)
+      await new Promise((r) => setTimeout(r, 2));
+    assert.equal(t.bot.topics.cachedThread("123", "main"), 55);
+    await Promise.all([
+      first,
+      t.bot.handleUpdate(
+        t.update({ media_group_id: "C1", photo: photo("photo2") }),
+      ),
+      t.bot.handleUpdate(
+        t.update({ media_group_id: "C1", photo: photo("photo3") }),
+      ),
+    ]);
+    await t.bot.batchesIdle();
+    assert.equal(t.requests.length, 1);
+    assert.match(t.requests[0].message, /These 3 messages are one album/);
   } finally {
     await t.close();
   }

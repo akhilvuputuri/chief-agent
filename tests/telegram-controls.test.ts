@@ -7,7 +7,11 @@ import { finishSchema } from "../src/answer.js";
 import { jsonSchema } from "../src/runtime.js";
 import { setOpsSink } from "../src/ops-log.js";
 import { TelegramViews, viewCallback } from "../src/telegram-views.js";
-import { choiceCallback } from "../src/telegram-controls.js";
+import {
+  choiceCallback,
+  settleChoiceTap,
+  settlePollVote,
+} from "../src/telegram-controls.js";
 import { telegram } from "../src/telegram.js";
 import { readConfig } from "../src/config.js";
 import { Assistant } from "../src/agent.js";
@@ -420,8 +424,12 @@ async function botFixture(t: any, turn: Turn) {
     new JobTools(db, { call: async () => ({}) }),
   );
   const bot = telegram(config(), assistant, db);
+  const hook: {
+    call?: (method: string, payload: any) => Promise<void> | void;
+  } = {};
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload });
+    await hook.call?.(method, payload);
     if (method === "getMe")
       return {
         ok: true,
@@ -493,6 +501,7 @@ async function botFixture(t: any, turn: Turn) {
     db,
     bot,
     calls,
+    hook,
     requests,
     message,
     tap,
@@ -566,6 +575,151 @@ test("a tapped choice becomes exactly one durable owner input; a second tap is r
   await f.bot.handleUpdate(f.tap(5, questionId, data[0], 456) as any);
   await f.bot.handleUpdate(f.tap(6, 999, data[0]) as any);
   assert.equal(f.requests.length, 2);
+});
+
+test("a tap is claimed and recorded before it is answered, and a choice whose tap was lost can be chosen again", async (t) => {
+  const f = await botFixture(t, (req) =>
+    req.message.startsWith("Tapped")
+      ? { reply: "Booked.", stopReason: "answer" }
+      : {
+          reply: "Which time works?",
+          stopReason: "awaiting_user",
+          choices: ["Tomorrow 9am", "Friday 2pm"],
+        },
+  );
+  await f.bot.handleUpdate(f.message(1, "Book my dentist") as any);
+  const data = buttons(f.sent().at(-1)!.payload.reply_markup).map(
+    (b) => b.callback_data,
+  );
+  // When the tap is answered (a network wait), its input is already claimed and recorded.
+  const seen: unknown[] = [];
+  f.hook.call = async (method, payload) => {
+    if (method !== "answerCallbackQuery") return;
+    const update = Number(String(payload.callback_query_id).slice(3));
+    seen.push({
+      update,
+      claim: (
+        await f.db.query(
+          "SELECT status FROM inbound_updates WHERE update_id=$1",
+          [update],
+        )
+      ).rows[0]?.status,
+      inputs: (
+        await f.db.query(
+          "SELECT 1 FROM conversation_inputs WHERE (metadata->>'updateId')::int=$1",
+          [update],
+        )
+      ).rows.length,
+    });
+  };
+  await f.bot.handleUpdate(f.tap(2, 501, data[0]) as any);
+  assert.deepEqual(seen, [{ update: 2, claim: "processing", inputs: 1 }]);
+  f.hook.call = undefined;
+  assert.equal(f.requests.length, 2);
+  const state = async (patch: Record<string, unknown>) =>
+    f.db.query(
+      "UPDATE events SET data=data || $1::jsonb WHERE type='telegram.choice_state'",
+      [JSON.stringify(patch)],
+    );
+  const inputs = async () =>
+    Number(
+      (await f.db.query("SELECT count(*) AS n FROM conversation_inputs"))
+        .rows[0].n,
+    );
+  // A tap that chose and then never claimed its update (a crash before the claim): a later
+  // tap chooses instead, exactly once, even tapped twice at the same time.
+  await state({ chosen: 1, chosenUpdate: 90 });
+  await Promise.all([
+    f.bot.handleUpdate(f.tap(3, 501, data[1]) as any),
+    f.bot.handleUpdate(f.tap(4, 501, data[1]) as any),
+  ]);
+  assert.equal(f.requests.length, 3);
+  assert.equal(
+    f.requests[2]!.message,
+    "Tapped answer to your question: Friday 2pm",
+  );
+  assert.equal(await inputs(), 3);
+  // The lost update is settled as failed, so it can never make an input itself.
+  assert.equal(
+    (await f.db.query("SELECT status FROM inbound_updates WHERE update_id=90"))
+      .rows[0].status,
+    "failed",
+  );
+  // A tap whose claim failed: a later tap may choose again.
+  await f.db.query(
+    "INSERT INTO inbound_updates(update_id,user_id,status) VALUES(91,'123','failed')",
+  );
+  await state({ chosen: 0, chosenUpdate: 91 });
+  await f.bot.handleUpdate(f.tap(5, 501, data[0]) as any);
+  assert.equal(f.requests.length, 4);
+  // A tap that did become input (completed) still refuses the next one.
+  await f.bot.handleUpdate(f.tap(6, 501, data[1]) as any);
+  assert.equal(f.requests.length, 4);
+  assert.equal(
+    f.calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.payload
+      .text,
+    "Already chosen.",
+  );
+});
+
+test("a later tap that takes over an unclaimed choice settles the earlier update, so only one becomes input", async (t) => {
+  const f = await botFixture(t, () => ({
+    reply: "Which one?",
+    stopReason: "awaiting_user",
+    choices: ["A", "B"],
+  }));
+  await f.bot.handleUpdate(f.message(1, "Pick") as any);
+  const data = buttons(f.sent().at(-1)!.payload.reply_markup).map(
+    (b) => b.callback_data as string,
+  );
+  const api = {
+    sendMessage: async () => ({}),
+    editMessageReplyMarkup: async () => true,
+  } as any;
+  // Tap 2 has chosen but its handler has not claimed its update yet; tap 3 arrives.
+  const first = await settleChoiceTap(
+    f.db,
+    api,
+    "123",
+    "123",
+    501,
+    data[0]!,
+    2,
+  );
+  assert.equal(first.kind, "chosen");
+  const second = await settleChoiceTap(
+    f.db,
+    api,
+    "123",
+    "123",
+    501,
+    data[1]!,
+    3,
+  );
+  assert.equal(second.kind, "chosen");
+  assert.equal(second.kind === "chosen" && second.text, "B");
+  // Tap 2's own claim now finds its update settled and makes no input.
+  const claim = await f.db.query(
+    "INSERT INTO inbound_updates(update_id,user_id) VALUES(2,'123') ON CONFLICT DO NOTHING RETURNING update_id",
+  );
+  assert.equal(claim.rows.length, 0);
+  // A further tap while tap 3's update is still unclaimed takes over the same way and
+  // settles update 3, so of them all only the last can claim.
+  const third = await settleChoiceTap(
+    f.db,
+    api,
+    "123",
+    "123",
+    501,
+    data[0]!,
+    4,
+  );
+  assert.equal(third.kind, "chosen");
+  assert.equal(
+    (await f.db.query("SELECT status FROM inbound_updates WHERE update_id=3"))
+      .rows[0].status,
+    "failed",
+  );
 });
 
 test("Other… opens a force reply whose typed answer resolves to the question", async (t) => {
@@ -717,6 +871,32 @@ test("a poll vote becomes one owner input, a changed vote another, and other vot
     poll_answer: { ...vote(8, [0]).poll_answer, poll_id: "x" },
   } as any);
   assert.equal(f.requests.length, 3);
+  // Votes run concurrently: an older vote settled after a newer one is never input.
+  const later = await settlePollVote(
+    f.db,
+    "123",
+    { poll_id: "poll-9", option_ids: [2] },
+    20,
+  );
+  assert.match(later!.text, /Wed$/);
+  assert.equal(
+    await settlePollVote(
+      f.db,
+      "123",
+      { poll_id: "poll-9", option_ids: [0] },
+      19,
+    ),
+    undefined,
+  );
+  // The newer one replayed still passes (its update claim dedupes it).
+  assert.ok(
+    await settlePollVote(
+      f.db,
+      "123",
+      { poll_id: "poll-9", option_ids: [2] },
+      20,
+    ),
+  );
 });
 
 test("decided approval cards keep one greyed record; approve and reject buttons are coloured", async (t) => {

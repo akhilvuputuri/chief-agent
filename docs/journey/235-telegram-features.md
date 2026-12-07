@@ -1,7 +1,7 @@
 # 235 — What can Telegram do for Chief that it was not using?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
-Status: tested on branch `claude/sharp-davinci-vtavw9` (commits `6f2221a` to `25783c6`, base `2d58225`); not yet independently reviewed, merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check. Full check: run (see Verification). Independent review: pending.
+Status: tested on branch `claude/sharp-davinci-vtavw9` (commits `6f2221a` to `25783c6`, base `2d58225`); not yet independently reviewed, merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check. Full check: run (see Verification). Independent review: three reviewers approved `a2111f6`; the fixes for their findings (the commit after `1d3ba4e`) are pending re-review.
 
 ## User-visible problem and preceding iteration
 
@@ -156,7 +156,19 @@ Judgement calls a reviewer should check:
   - Job topics: `tests/telegram-job-topics.test.ts` 9; 110 of 110 with the neighbouring files.
 - **Tested, integrated at `a2111f6`:** the final focused run over 31 files passed 240 of 240.
 - **Full check, tested at `a2111f6`:** `kite run check` ran 2,244 tests: 2,229 passed, 14 failed, 1 skipped. Thirteen failures are in `tests/home-files.test.ts` and `tests/home-skills.test.ts` ("The \"string\" argument must be of type string. Received type undefined"); the same six tests fail identically on unchanged base `2d58225` in this container, so they predate this work and are environmental. The fourteenth was this work's: `tests/tool-domains.test.ts` "a plain message sends well under half of the full tool schemas" measured 13,584 against a budget of 13,100 characters. The new control fields had taken `finish_turn`, which goes with every model call, from 1,818 to 4,849 characters, mostly descriptions restating limits the schema already enforces. `25783c6` shortens them to about 3,500 characters (the five fields' schemas are the rest); the budget test and `tests/telegram-controls.test.ts` pass (30/30), and `kite run format:check` passes.
-- **Independent review: pending.**
+- **Independent review, first round (7 December 2026):** three Claude Opus 5.5 reviewers, one per area (the model and agent path; inbound and security; outbound delivery), each gave APPROVE for `a2111f6`, with no blocking findings. Their non-blocking findings were fixed in one commit on top of `1d3ba4e`, each with a focused test:
+  - A tapped choice could be claimed and then lost: the choice was written, the tap answered (a network wait with 429 retries), and only then the input claimed. The input is now claimed and recorded before the tap is answered, and a later tap may choose when the tap that chose never claimed its update or its claim failed (that update is settled as failed first, so a real double tap still makes one input).
+  - Poll votes handled concurrently could apply out of order: a vote now counts only if its update id is newer than the last one taken.
+  - An album could split after a restart: the batch key used the cached Main thread, which the first item filled. Unthreaded messages now key by their own thread (none).
+  - `/btw` held one of the runner's eight update slots for its whole model call. It now finishes outside the handler, like Listen taps, and graceful shutdown counts that work (and Listen and link-choice work) as running handlers within the same deadline.
+  - `/btw` between turns showed the memories of the previous turn. It now reads memories and learned items as the next turn will; unchanged ones render the same bytes, so the cached prefix still matches.
+  - A refused pin of the status line was retried every minute. It now waits with the module's backoff (its own retry time, so edits go on).
+  - A job-topic rename was retried forever. Telegram's "not modified" counts as done; three definite refusals without a success stop it, recorded on the row. An unknown outcome never counts as done.
+  - A Listen tap whose saved file_id was refused for a topic reason spoke the briefing again. Only a refusal about the file now does; a topic refusal says Telegram refused it.
+  - A comment in `src/telegram-library-code.ts` said 15 minutes where the code says 20; corrected.
+- **Accepted, not changed (cosmetic):** a react-only acknowledgement shows briefly as a live draft; a draft request already in flight can land just after the answer; the status line stays frozen after a 5xx until `/statusline on`; reactions do not carry `disable_notification`.
+- **Tested, fixes:** `kite build` and `kite run format:check` pass; the focused run over 15 files (the 14 Telegram, aside and context-cache files plus `tests/db-hardening.test.ts`) passed 122 of 122, and `tests/telegram-commands.test.ts`, `tests/links.test.ts` and `tests/telegram-polling.test.ts` 51 of 51. `kite run check` was left to the integrating session.
+- **Re-review of the fixed head: pending.**
 - **Environment note:** `kite ci` could not verify the session's TLS proxy (kite uses its bundled webpki roots), so `node_modules` was installed with `npm ci --no-audit --no-fund` from the unchanged lockfile. That is outside this repository's rule of kite-only installs; the hosted checks of the PR install with kite.
 - **Not run:** anything against a live bot or a real phone; paid evals; the replay suite.
 - **Not measured:** draft quality on a real device; invalid `finish_turn` JSON in eager mode; cache reads of `/btw` calls. After release, the `/btw` calls can be read with:

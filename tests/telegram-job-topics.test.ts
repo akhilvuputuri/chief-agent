@@ -346,6 +346,61 @@ test("a finished job's topic gets a status mark, and loses it if the job reopens
   assert.equal(s.bot.created.length, 2);
 });
 
+test("a rename Telegram calls not modified is in place; one it keeps refusing is stopped, an unknown outcome never counts", async (t) => {
+  const f = await fixture(t);
+  const job = await f.start();
+  await f.c.tick();
+  const s = await setup(f);
+  await f.c.progress(await f.row(job.id), {
+    key: "build",
+    stage: "implementing",
+    summary: "Implementation started",
+  });
+  await s.deliver();
+  const set = (state: string, stage: string) =>
+    f.db.query("UPDATE coding_jobs SET state=$2,stage=$3 WHERE id=$1", [
+      job.id,
+      state,
+      stage,
+    ]);
+  const due = () =>
+    f.db.query(
+      "UPDATE coding_events SET payload=payload || jsonb_build_object('retryAt',(now()-interval '1 second')::text) WHERE job_id=$1 AND event_key='telegram-topic'",
+      [job.id],
+    );
+  const refused = (description: string) =>
+    Object.assign(new Error(description), { error_code: 400, description });
+  // Already named so: the mark is saved and not tried again.
+  await set("failed", "failed");
+  s.bot.failRename(refused("Bad Request: TOPIC_NOT_MODIFIED"));
+  await s.jobTopics.sweep();
+  assert.equal((await saved(f, job.id)).mark, "❗️");
+  await s.jobTopics.sweep();
+  assert.deepEqual(s.bot.renames, []);
+  // Refused three times, with a network error between that does not count: stopped.
+  await set("cancelled", "queued");
+  const counts: unknown[] = [];
+  for (const error of [
+    refused("Bad Request: TOPIC_CLOSED"),
+    new Error("network down"),
+    refused("Bad Request: TOPIC_CLOSED"),
+    refused("Bad Request: TOPIC_CLOSED"),
+  ]) {
+    s.bot.failRename(error);
+    await s.jobTopics.sweep();
+    counts.push((await saved(f, job.id)).renameRefusals);
+    await due();
+  }
+  assert.deepEqual(counts, [1, 1, 2, 3]);
+  const stopped = await saved(f, job.id);
+  assert.equal(stopped.renameRefusals, 3);
+  assert.equal(stopped.renameStopped, true);
+  assert.equal(stopped.mark, "❗️");
+  await s.jobTopics.sweep();
+  assert.deepEqual(s.bot.renames, []);
+  assert.equal(stopped.state, "open");
+});
+
 test("a deleted job topic sends to Coding and is not used again", async (t) => {
   const f = await fixture(t);
   const job = await f.start();

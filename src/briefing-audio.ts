@@ -7,7 +7,7 @@ import { event } from "./db.js";
 import { errorFields, opsLog } from "./ops-log.js";
 import type { SpeechAudio } from "./providers.js";
 import { formatTelegram } from "./telegram-format.js";
-import { inThread } from "./telegram-topics.js";
+import { inThread, topicMissing, topicUnusable } from "./telegram-topics.js";
 
 /** The Listen button's callback: a host-made record id, never model text. */
 export const listenCallback = /^brf:([0-9a-f-]{36})$/;
@@ -115,9 +115,15 @@ export class BriefingAudio {
           await this.api.sendAudio(user, claimed.fileId, options);
           return undefined;
         } catch (error) {
-          // A refused file_id sent nothing; speak it again. Anything else may have arrived.
+          // Anything but a 400 may have arrived.
           if ((error as { error_code?: number }).error_code !== 400)
             return uncertain(error);
+          // A 400 sent nothing. Only a refused file_id is worth speaking again: a refused
+          // topic would refuse the fresh audio too.
+          if (topicMissing(error) || topicUnusable(error)) {
+            opsLog("briefing.audio_topic_refused", "warn", errorFields(error));
+            return "Telegram refused the audio just now. Tap Listen to try again.";
+          }
         }
       }
       let audio: SpeechAudio;

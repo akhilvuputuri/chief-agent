@@ -1846,7 +1846,8 @@ for (const signal of ["SIGINT", "SIGTERM"])
       void toolBridge?.close();
       const result = await stopGateway({
         stopIntake: async () => runner?.stop(),
-        handlersRunning: () => runner?.size() ?? 0,
+        // Work a handler left running (a /btw answer, a Listen tap) counts as well.
+        handlersRunning: () => (runner?.size() ?? 0) + bot.backgroundRunning(),
         closeHttp: () => closeServer(app),
         closeDatabase: () => db.end(),
       });

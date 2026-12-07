@@ -190,6 +190,49 @@ test("a deleted status message is replaced by a new pinned one", async (t) => {
   assert.match(state.text, /Call mum/);
 });
 
+test("a refused pin waits like a refused edit, while edits go on", async (t) => {
+  const f = await fixture(t);
+  const refused = () =>
+    Object.assign(new Error("refused"), {
+      error_code: 400,
+      description: "Bad Request: not enough rights to pin a message",
+    });
+  f.failures.pinChatMessage = refused();
+  await f.line.refresh("123");
+  assert.equal(f.of("pinChatMessage").length, 1);
+  let [state] = await f.stored();
+  assert.equal(state.pinned, false);
+  assert.equal(state.pinRetryAt, Date.parse("2026-12-07T02:10:00Z"));
+  // Every minute for the ten minutes: no pin is tried, but a changed text is still edited.
+  for (let i = 0; i < 4; i++) {
+    f.advance(61_000);
+    await f.line.refresh("123");
+  }
+  assert.equal(f.of("pinChatMessage").length, 1);
+  await f.db.query(
+    "INSERT INTO daily_schedules(id,user_id,kind,content,schedule,parsed,next_run) VALUES($1,'123','reminder','Call mum','sunday','{}'::jsonb,'2026-12-13T10:00:00Z')",
+    [randomUUID()],
+  );
+  f.advance(61_000);
+  await f.line.refresh("123");
+  assert.equal(f.of("editMessageText").length, 1);
+  assert.equal(f.of("pinChatMessage").length, 1);
+  // After the backoff the pin is tried again; refused again, it waits again.
+  f.failures.pinChatMessage = refused();
+  f.advance(6 * 60_000);
+  await f.line.refresh("123");
+  assert.equal(f.of("pinChatMessage").length, 2);
+  [state] = await f.stored();
+  assert.equal(state.pinned, false);
+  assert.ok(state.pinRetryAt > Date.parse("2026-12-07T02:10:00Z"));
+  f.advance(10 * 60_000);
+  await f.line.refresh("123");
+  assert.equal(f.of("pinChatMessage").length, 3);
+  [state] = await f.stored();
+  assert.equal(state.pinned, true);
+  assert.equal(state.pinRetryAt, undefined);
+});
+
 test("a network error on an edit is retried later; on a send it is never repeated until the owner turns the line on", async (t) => {
   const f = await fixture(t);
   f.failures.sendMessage = new Error("socket hang up");
