@@ -406,13 +406,26 @@ test("exchange index lists earlier exchanges with read references and excludes t
   req.conversationSummary = index;
   const input = context(req, [user(req.message)]);
   assert.equal(input.fixedSize, beforeSize + index.length);
-  // The summary follows the stable instructions in its own system message.
+  // The index is its own system message, never part of the stable opening one.
   assert.doesNotMatch(String(input.messages[0]!.content), /Exchange index/);
   assert.equal(input.messages[1]!.role, "system");
   assert.match(
     String(input.messages[1]!.content),
     /Exchange index \(historical data/,
   );
+  // With conversation before it, it sits just before the owner's message, after the previous
+  // exchange, so it never shifts the history prefix (journal 234).
+  const withHistory = context(req, [
+    user("Earlier question"),
+    { role: "assistant", content: "Earlier answer" },
+    user(req.message),
+  ]);
+  assert.deepEqual(
+    withHistory.messages.map((m) => m.role),
+    ["system", "user", "assistant", "system", "user", "system"],
+  );
+  assert.match(String(withHistory.messages[3]!.content), /^Exchange index/);
+  assert.deepEqual(withHistory.cacheBreaks, [2]);
 });
 
 test("compacted groups never alter call identities, and incomplete or duplicate-ID groups are rejected", () => {

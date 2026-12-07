@@ -308,7 +308,11 @@ const reminder = (text: string): Block => ({
  */
 function translate(
   messages: ModelMessage[],
-  { replay = true, scope }: { replay?: boolean; scope?: string } = {},
+  {
+    replay = true,
+    scope,
+    breaks = [],
+  }: { replay?: boolean; scope?: string; breaks?: number[] } = {},
 ) {
   const replayed: Block[] = [];
   let start = 0;
@@ -324,6 +328,8 @@ function translate(
       : -1;
   const volatile = new Set<Block>();
   let owner: Block | undefined;
+  // Each conversation message's last cacheable block, for the breakpoints the caller names.
+  const ends = new Map<number, Block>();
   const entries: Entry[] = [];
   for (let i = start; i < messages.length; i++) {
     const m = messages[i]!;
@@ -405,8 +411,11 @@ function translate(
       content = text.trim() ? [{ type: "text", text }] : [];
       if (i === state) content.forEach((b) => volatile.add(b));
     }
-    if (content.length)
+    if (content.length) {
+      const end = content.findLast(cacheable);
+      if (end && m.role !== "system") ends.set(i, end);
       entries.push({ role: m.role === "tool" ? "user" : m.role, content });
+    }
   }
   // Mid-conversation system messages must follow a user turn and precede an assistant turn
   // or end the request; elsewhere they become a reminder in a user turn.
@@ -441,19 +450,37 @@ function translate(
       role: "user",
       content: [{ type: "text", text: "(The conversation continues.)" }],
     });
-  // Port of cacheHints (journal 100/104), three explicit marks: the last block before the
-  // per-call state message (the last block when there is none), the owner's current message
-  // and the opening system message. Chief opens with two system messages (stable instructions
-  // and memories, then a per-turn summary); only the first is stable across turns, so it is the
-  // one marked, as cacheHints marks messages[0]. No top-level automatic mark: it would land on
-  // the trailing state message and pay a cache write on it every call.
+  // Port of cacheHints (journal 100/104/234), at most four explicit marks, Anthropic's limit:
+  // - the opening system block (instructions, memories, stable configuration), which still
+  //   reads back when the conversation misses (an effort change, a moved history window);
+  // - the end of older history and the end of the previous exchange (`breaks`, from
+  //   context.ts): this turn's second is the next turn's first, so a new owner message reads
+  //   older history and the previous exchange from cache. Both are marked because the
+  //   ~20-block lookback from one mark misses after a tool-heavy exchange;
+  // - the last block before the per-call state message (the last block when there is none),
+  //   which carries the cache from one step of a turn to the next.
+  // Without breaks (a caller that builds no conversation) the owner's current message keeps
+  // the entry journal 104 gave it; with breaks the end of the previous exchange, just before
+  // the exchange index and the owner's message, serves as that fallback. No top-level
+  // automatic mark: it takes a breakpoint and would land on the trailing state message,
+  // paying a cache write on it every call.
   const marks = new Set<Block>();
+  if (system.length) marks.add(system[0]!);
+  const at = (index: number) => {
+    for (let i = Math.min(index, messages.length - 1); i >= start; i--)
+      if (ends.has(i)) return ends.get(i);
+    return undefined;
+  };
+  const named = breaks
+    .filter((b) => Number.isSafeInteger(b) && b >= start && b !== state)
+    .map(at)
+    .filter((b): b is Block => !!b && !volatile.has(b));
+  for (const block of named) marks.add(block);
   const stable = merged
     .flatMap((e) => e.content)
     .findLast((b) => !volatile.has(b) && cacheable(b));
   if (stable) marks.add(stable);
-  if (owner && !volatile.has(owner)) marks.add(owner);
-  if (system.length) marks.add(system[0]!);
+  if (!named.length && owner && !volatile.has(owner)) marks.add(owner);
   for (const block of marks) block.cache_control = { type: "ephemeral" };
   // The trailing state, when it went out as a mid-conversation system message: what any
   // thinking block in the response was generated after.
@@ -690,7 +717,10 @@ export class AnthropicDirect implements ModelAdapter {
         betas: [BETA],
       }) as unknown as BetaMessageStreamParams;
     const scope = callScope();
-    const first = translate(input.messages, { scope });
+    const first = translate(input.messages, {
+      scope,
+      breaks: input.cacheBreaks,
+    });
     const { request, replayed } = first;
     let { trailing } = first;
     let message: BetaMessage;
@@ -716,7 +746,11 @@ export class AnthropicDirect implements ModelAdapter {
       )
         throw error;
       replayDropped = true;
-      const retry = translate(input.messages, { replay: false, scope });
+      const retry = translate(input.messages, {
+        replay: false,
+        scope,
+        breaks: input.cacheBreaks,
+      });
       try {
         ({ message, rawInputs } = await this.attempt(
           body(retry.request),
