@@ -16,6 +16,7 @@ import { GatheringBrowsers } from "./gathering/sessions.js";
 import { BrowserRpc } from "./gathering/browser-client.js";
 import { formatTelegram } from "./telegram-format.js";
 import { recordFeedSent } from "./telegram-feeds.js";
+import { recordCodingSent } from "./telegram-sent.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -1515,20 +1516,28 @@ const routineTimer = setInterval(() => {
     );
   void coding
     ?.deliver(
-      async (user, target, text, approval, plain) =>
+      async (user, target, text, approval, plain, jobs) =>
         sendCodingDelivery(
           text,
           approval,
           {
             text: (part, keyboard) =>
-              topics.deliver(user, target, (extra) =>
-                bot.api.sendMessage(user, part.text, {
+              topics.deliver(user, target, async (extra) => {
+                const sent = await bot.api.sendMessage(user, part.text, {
                   ...extra,
                   entities: part.entities,
                   link_preview_options: { is_disabled: true },
                   ...(keyboard ? { reply_markup: keyboard } : {}),
-                }),
-              ),
+                });
+                await recordCodingSent(
+                  db,
+                  user,
+                  sent,
+                  extra.message_thread_id,
+                  jobs,
+                );
+                return sent;
+              }),
           },
           plain,
         ),
@@ -1815,13 +1824,17 @@ if (!stopping)
   // reports outages to the owner, the log and /healthz (journal 196).
   runner = startPolling(bot, {
     notifyOwner: (text) => notifyOwner(text),
+    // Every type here is owner-checked by its handler (src/security.ts).
     // stopped_message_generation: the owner pressed Stop on a live draft (telegram-draft.ts).
     // poll_answer: the owner's vote on a poll an answer sent (telegram-controls.ts).
+    // message_reaction: optional owner feedback; edited_message: live-location refreshes.
     allowedUpdates: [
       "message",
       "callback_query",
       "stopped_message_generation",
       "poll_answer",
+      "message_reaction",
+      "edited_message",
     ],
     concurrency: 8,
   });

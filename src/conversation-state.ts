@@ -2,6 +2,7 @@ import { threadId } from "./delivery-routing.js";
 import type { Database } from "./db.js";
 import { exchangeIndex } from "./context-continuity.js";
 import { runFamily } from "./run-family.js";
+import { sentMessage } from "./telegram-sent.js";
 
 /** Small disposable projection of recent exchanges; no extra model call or summary. */
 export async function conversationState(
@@ -59,7 +60,7 @@ export async function conversationState(
     if (Number.isSafeInteger(messageId)) {
       const target = (
         await db.query(
-          `SELECT run_id FROM events WHERE user_id=$1 AND type IN ('telegram.message_sent','telegram.view_opened') AND data->>'messageId'=$2 ORDER BY created_at DESC LIMIT 1`,
+          `SELECT run_id,data->>'kind' AS kind FROM events WHERE user_id=$1 AND type IN ('telegram.message_sent','telegram.view_opened') AND data->>'messageId'=$2 ORDER BY created_at DESC LIMIT 1`,
           [user, String(messageId)],
         )
       ).rows[0];
@@ -76,10 +77,22 @@ export async function conversationState(
             [user, target.run_id],
           )
         ).rows[0]?.content;
+        // A reminder, briefing, notice or coding message has no text in the history; the
+        // text Telegram supplied with the reply stands in, and the frozen anchor names its job.
+        const quoted =
+          typeof input?.metadata?.quotedReplyText === "string"
+            ? input.metadata.quotedReplyText.slice(0, 3000)
+            : undefined;
+        const jobs =
+          input?.metadata?.anchor?.jobs ??
+          (await sentMessage(db, user, messageId))?.jobs;
         replyTarget = {
           runId: target.run_id,
           messageId,
-          text,
+          ...(target.kind ? { kind: target.kind } : {}),
+          text: text ?? quoted,
+          ...(text == null && quoted ? { textSource: "telegram_reply" } : {}),
+          ...(Array.isArray(jobs) && jobs.length ? { jobs } : {}),
           pendingReply: question ?? null,
           notice:
             "The user explicitly replied to this delivered message. This identifies a reference, not authorization to resume a job or approve an action.",

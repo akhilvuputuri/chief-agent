@@ -38,6 +38,13 @@ import {
 } from "./library-actions.js";
 import { Bot, InputFile, type Context } from "grammy";
 import { locationMessage } from "./telegram-location.js";
+import {
+  chatSharedMessage,
+  contactMessage,
+  recordLiveLocation,
+  recordReaction,
+  usersSharedMessage,
+} from "./telegram-signals.js";
 import type { InlineKeyboardButton } from "grammy/types";
 import { randomUUID } from "node:crypto";
 import type { Config } from "./config.js";
@@ -1066,6 +1073,48 @@ export function telegram(
       replyTo: vote.question,
     });
   });
+  // The owner's reaction to one of Chief's messages: optional feedback, recorded against
+  // what that message was sent for. It never starts a turn and never answers an approval.
+  bot.on("message_reaction", async (ctx) => {
+    const reaction = ctx.messageReaction;
+    if (!allowedChat(reaction.user?.id, reaction.chat.type, ids)) return;
+    const user = String(reaction.user!.id);
+    await ensureUser(db, user);
+    const claimed = await db.query(
+      "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+      [ctx.update.update_id, user],
+    );
+    if (!claimed.rows.length) return;
+    let status = "completed";
+    try {
+      await recordReaction(db, user, reaction);
+    } catch (error) {
+      status = "failed";
+      opsLog("telegram.reaction_failed", "warn", errorFields(error));
+    }
+    await db
+      .query("UPDATE inbound_updates SET status=$2 WHERE update_id=$1", [
+        ctx.update.update_id,
+        status,
+      ])
+      .catch((error) =>
+        opsLog("telegram.reaction_receipt_failed", "warn", errorFields(error)),
+      );
+  });
+  // Edits: only a live location's refreshes are used, as context. An edited text, caption
+  // or anything else is never a new input; the message was handled as it was first sent.
+  bot.on("edited_message", async (ctx) => {
+    const edited = ctx.editedMessage;
+    if (!allowedChat(edited.from?.id, edited.chat.type, ids)) return;
+    if (!edited.location) return;
+    const user = String(edited.from!.id);
+    try {
+      await ensureUser(db, user);
+      await recordLiveLocation(db, user, edited);
+    } catch (error) {
+      opsLog("telegram.live_location_failed", "warn", errorFields(error));
+    }
+  });
   bot.on("message", async (ctx) => {
     if (!allowedChat(ctx.from?.id, ctx.chat.type, ids)) return;
     const user = String(ctx.from.id);
@@ -1865,8 +1914,30 @@ export function telegram(
             bytes: audio.length,
           });
         }
-        if (!message.trim() && ctx.message.location)
-          message = locationMessage(ctx.message.location, ctx.message.venue);
+        if (!message.trim() && ctx.message.location) {
+          // The first pin of a live share is an input as any pin is; its later refreshes
+          // arrive as edits and only update the kept position (edited_message above).
+          const live = ctx.message.location.live_period !== undefined;
+          if (live)
+            await recordLiveLocation(db, user, ctx.message).catch((error) =>
+              opsLog(
+                "telegram.live_location_failed",
+                "warn",
+                errorFields(error),
+              ),
+            );
+          message = locationMessage(
+            ctx.message.location,
+            ctx.message.venue,
+            live,
+          );
+        }
+        if (!message.trim() && ctx.message.contact)
+          message = contactMessage(ctx.message.contact);
+        if (!message.trim() && ctx.message.users_shared)
+          message = usersSharedMessage(ctx.message.users_shared);
+        if (!message.trim() && ctx.message.chat_shared)
+          message = chatSharedMessage(ctx.message.chat_shared);
         if (!message.trim()) {
           await reject(
             "Please send text, a voice note, a photo, a PDF document or a location.",

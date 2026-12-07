@@ -4,6 +4,7 @@ import {
   recentFeedIndex,
   turnInputReferences,
 } from "./telegram-feeds.js";
+import { signalContext } from "./telegram-signals.js";
 import { InputInbox } from "./input-inbox.js";
 import { ContextLimitError } from "./context.js";
 import {
@@ -1252,6 +1253,8 @@ export class Assistant {
           : await openLoopsContext(this.db, user, {
               coding: Boolean(this.tools.coding),
             })),
+        // The owner's reactions and fresh live location: per-call state, never cached.
+        ...(await signalContext(this.db, user, { reactions: !background })),
       });
       if (topic && !background)
         runtime.context = JSON.stringify({

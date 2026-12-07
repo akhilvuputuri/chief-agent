@@ -3491,6 +3491,8 @@ export class CodingController {
       approval?: import("./delivery.js").CodingApproval,
       /** Text shown as written, never parsed as markup. */
       plain?: string,
+      /** The jobs the message is about, so a reply or reaction can be traced back to them. */
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       /** Edits a status message in place; without it, each progress run is a new message. */
@@ -3641,6 +3643,7 @@ export class CodingController {
                 ? { kind: "ask", id: e.id, options: e.payload.options }
                 : undefined,
           plain,
+          [e.job_id],
         );
         if (req || merge || ask) {
           const receipt = sent as { message_id?: number } | undefined;
@@ -3723,6 +3726,9 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       edit?: (
@@ -3769,6 +3775,9 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       edit?: (
@@ -3896,6 +3905,9 @@ export class CodingController {
       j.user_id,
       codingDestination(e.payload),
       text,
+      undefined,
+      undefined,
+      [e.job_id],
     )) as { message_id?: number } | undefined;
     const id = receipt?.message_id;
     const saved = await this.saveStatus(
@@ -3921,6 +3933,9 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
     ctx: { claimed: string[]; attempted: boolean },
   ) {
@@ -3954,6 +3969,9 @@ export class CodingController {
       jobs.length === 1
         ? `Coding job ${e.job_id}\n\n${String(e.payload.summary ?? "").slice(0, 1500)}`
         : `**${jobs.length} coding jobs cancelled**\n${jobs.map((id) => `• ${objectives.get(id) || "Coding job"} (job ${id})`).join("\n")}\n\nTheir coding boxes are cleaned up separately.`,
+      undefined,
+      undefined,
+      jobs,
     );
     await this.markSent(ctx.claimed);
   }
