@@ -86,7 +86,7 @@ const finishShape = answerSchema.extend({
     .enum(ACKNOWLEDGEMENT_REACTIONS)
     .optional()
     .describe(
-      "Only for a pure acknowledgement: the owner's message is an FYI that needs no answer (for example 'done', 'thanks', 'paid it', 'I'm home'). Chief then reacts to that message with this one emoji and sends no message; reply is still required, one short line of what you acknowledged, kept in the conversation but not sent. Never use it when the owner asked anything, when you did or found something they should read, or when a question or approval waits. Applies only to a reply to the owner's own message with reason answer; ignored anywhere else.",
+      "Instead of sending reply, react with this emoji to an owner FYI that needs no answer ('done', 'thanks', 'I\'m home'); reply is then one line, kept but not sent. Never when they asked something or you have news, a question or an approval for them.",
     ),
 });
 /** finish_turn, with the rules that span fields (answer-controls.ts). */

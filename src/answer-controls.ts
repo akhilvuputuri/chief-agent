@@ -13,27 +13,24 @@ export const answerControls = {
     .max(4)
     .optional()
     .describe(
-      "Only with reason awaiting_user, when your reply asks the owner ONE question that has 2 to 4 short, distinct answers (each at most 64 characters, e.g. ['Tomorrow 9am', 'Friday 2pm']). They are shown as tap-to-answer buttons under your reply, with an Other… button for a typed answer; the tap comes back as the owner's next message. Still ask the question in reply. Never for approving an action (approval cards do that), and not together with poll or request.",
+      "awaiting_user only: 2-4 short answers to the ONE question your reply asks, shown as tap buttons plus Other…; a tap returns as the owner's next message. Never for approvals.",
     ),
   poll: z
     .object({
       question: label(300),
       options: z.array(label(100)).min(2).max(10),
-      multiple: z
-        .boolean()
-        .optional()
-        .describe("True when the owner may pick several options."),
+      multiple: z.boolean().optional().describe("Owner may pick several."),
     })
     .strict()
     .optional()
     .describe(
-      "Only with reason awaiting_user, instead of choices, when the owner should pick from more options than choices allow or may pick several: a Telegram poll sent after your reply, with a question (at most 300 characters) and 2 to 10 options (each at most 100 characters). The owner's vote comes back as their next message. Not together with choices or request.",
+      "awaiting_user only: a Telegram poll after your reply, for more options than choices or several picks. The vote returns as the owner's next message.",
     ),
   request: z
     .enum(["location", "contact", "users"])
     .optional()
     .describe(
-      "Only with reason awaiting_user, when you need something Telegram can share in one tap: location (the owner's current location, e.g. for weather, travel time or nearby places), contact (the owner's OWN phone number, as a contact card) or users (one or more people the owner picks from their Telegram contacts, with names and usernames). Shows a one-time button under the message box; say in reply what you need. Not together with choices or poll.",
+      "awaiting_user only: a one-tap share button for location (owner's current place), contact (the owner's OWN phone number) or users (people they pick). Say in reply what you need.",
     ),
   copy: z
     .array(
@@ -48,7 +45,7 @@ export const answerControls = {
     .max(3)
     .optional()
     .describe(
-      "Up to 3 copy buttons for exact text the owner will paste somewhere else, such as a short drafted message, a code, a reference number or an address: a short label and the text (at most 256 characters). A tap copies the text to the clipboard; nothing is sent. Usable with any reason. Keep the text in reply too when the owner needs to read it.",
+      "Copy-to-clipboard buttons for exact text the owner will paste elsewhere (a drafted message, code, reference, address).",
     ),
 };
 const controlsSchema = z.object(answerControls).strict();
