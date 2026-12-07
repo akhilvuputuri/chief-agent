@@ -49,6 +49,9 @@ const unusable = (error: unknown) =>
   (error as { error_code?: number })?.error_code === 400 &&
   /topic|thread/i.test(describe(error));
 
+/** For topics outside the fixed set (a coding job's own topic, src/coding/job-topics.ts). */
+export { missing as topicMissing, unusable as topicUnusable };
+
 type TopicApi = Pick<Api, "getMe" | "createForumTopic"> &
   Partial<Pick<Api, "editForumTopic">>;
 

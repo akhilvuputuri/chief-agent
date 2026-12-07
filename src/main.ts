@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ToolBridge, commandNotifier, commandWaker } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
+import { CodingJobTopics } from "./coding/job-topics.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
 import { AgentGitHubTokens } from "./coding/agent-github.js";
@@ -1149,6 +1150,20 @@ if (googleConnect) {
 }
 // Scheduled output goes to its own topic when threaded mode is on; otherwise to General.
 const topics = bot.topics;
+// A topic per coding job once the owner taps Start; Coding keeps a line per job.
+const jobTopics = coding
+  ? new CodingJobTopics(db, topics, bot.api, {
+      create: c.TELEGRAM_JOB_TOPICS === "on",
+      allowed: (user) => c.TELEGRAM_ALLOWED_USER_IDS.split(",").includes(user),
+      username: () => {
+        try {
+          return bot.botInfo.username;
+        } catch {
+          return undefined;
+        }
+      },
+    })
+  : undefined;
 // Create Chief's topics up front so the owner can write in them before anything is posted.
 for (const user of c.TELEGRAM_ALLOWED_USER_IDS.split(","))
   // Topic ids are recorded as the owner's events, so the owner row must exist first.
@@ -1522,7 +1537,7 @@ const routineTimer = setInterval(() => {
           approval,
           {
             text: (part, keyboard) =>
-              topics.deliver(user, target, async (extra) => {
+              (jobTopics ?? topics).deliver(user, target, async (extra) => {
                 const sent = await bot.api.sendMessage(user, part.text, {
                   ...extra,
                   entities: part.entities,
@@ -1551,10 +1566,16 @@ const routineTimer = setInterval(() => {
             }),
           ),
         quietHours: codingQuietHours,
+        ...(jobTopics ? { route: (job) => jobTopics.route(job) } : {}),
       },
     )
     .catch((error) =>
       opsLog("coding.delivery_failed", "error", errorFields(error)),
+    );
+  void jobTopics
+    ?.sweep()
+    .catch((error) =>
+      opsLog("telegram.job_topic_sweep_failed", "warn", errorFields(error)),
     );
   void responsibilityWorker
     ?.tick()

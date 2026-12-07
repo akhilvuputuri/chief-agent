@@ -13,6 +13,7 @@ import {
 } from "./model-settings.js";
 import { assertSquadCheckpoint } from "./squad-state.js";
 import { codingDestination } from "./delivery-routing.js";
+import type { Destination } from "../delivery-routing.js";
 import {
   StatusMessageGone,
   fitStatus,
@@ -3502,6 +3503,11 @@ export class CodingController {
         text: string,
       ) => Promise<unknown>;
       quietHours?: QuietHours;
+      /**
+       * The job's own topic once the owner has started it (src/coding/job-topics.ts), asked
+       * only for a message about to be sent; undefined keeps Coding.
+       */
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     } = {},
   ) {
     if (this.delivering) return;
@@ -3569,7 +3575,7 @@ export class CodingController {
           return;
         }
         if (e.event_key === "cancelled") {
-          await this.deliverCancellations(e, j, send, ctx);
+          await this.deliverCancellations(e, j, send, options, ctx);
           return;
         }
         await this.closeStatus(e.id);
@@ -3609,10 +3615,12 @@ export class CodingController {
                 ? j.result?.summary
                 : undefined
             : undefined;
+        const target =
+          (await options.route?.(j)) ?? codingDestination(e.payload);
         ctx.attempted = true;
         const sent = await send(
           j.user_id,
-          codingDestination(e.payload),
+          target,
           caption ??
             [
               `Coding job ${e.job_id}`,
@@ -3736,6 +3744,7 @@ export class CodingController {
         messageId: number,
         text: string,
       ) => Promise<unknown>;
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     },
     quiet: boolean,
     ctx: { claimed: string[]; attempted: boolean },
@@ -3785,6 +3794,7 @@ export class CodingController {
         messageId: number,
         text: string,
       ) => Promise<unknown>;
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     },
     quiet: boolean,
     ctx: { claimed: string[]; attempted: boolean },
@@ -3900,10 +3910,11 @@ export class CodingController {
       );
       return;
     }
+    const target = (await options.route?.(j)) ?? codingDestination(e.payload);
     ctx.attempted = true;
     const receipt = (await send(
       j.user_id,
-      codingDestination(e.payload),
+      target,
       text,
       undefined,
       undefined,
@@ -3937,6 +3948,7 @@ export class CodingController {
       plain?: undefined,
       jobs?: string[],
     ) => Promise<unknown>,
+    options: { route?: (job: CodingJob) => Promise<Destination | undefined> },
     ctx: { claimed: string[]; attempted: boolean },
   ) {
     const others = (
@@ -3962,10 +3974,14 @@ export class CodingController {
           .join(""),
       ]),
     );
+    // One job's cancellation goes to its topic; a summary of several stays in Coding.
+    const target =
+      (jobs.length === 1 ? await options.route?.(j) : undefined) ??
+      codingDestination(e.payload);
     ctx.attempted = true;
     await send(
       j.user_id,
-      codingDestination(e.payload),
+      target,
       jobs.length === 1
         ? `Coding job ${e.job_id}\n\n${String(e.payload.summary ?? "").slice(0, 1500)}`
         : `**${jobs.length} coding jobs cancelled**\n${jobs.map((id) => `• ${objectives.get(id) || "Coding job"} (job ${id})`).join("\n")}\n\nTheir coding boxes are cleaned up separately.`,

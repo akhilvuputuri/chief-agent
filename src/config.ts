@@ -108,6 +108,9 @@ const schema = z.object({
   // Live typing: the final answer is shown as a Telegram draft while the model writes it, with
   // a Stop button (src/telegram-draft.ts). "off" also keeps model requests as they were.
   TELEGRAM_LIVE_TYPING: z.enum(["on", "off"]).default("on"),
+  // A topic per coding job once the owner taps Start (src/coding/job-topics.ts); needs
+  // topics on. "off" opens no new job topics; jobs that already have one keep it.
+  TELEGRAM_JOB_TOPICS: z.enum(["on", "off"]).default("on"),
   RESPONSIBILITIES: z.enum(["on", "off"]).default("off"),
   // Read-only IBKR holdings (issue #146). Needs migration 026, IBKR_TOKEN_KEY and
   // MINIAPP_ORIGIN (the OAuth redirect is served on that origin).
@@ -208,6 +211,7 @@ export const RUNTIME_SETTINGS = [
   "EFFORT_PICKER",
   "TELEGRAM_TOPICS",
   "TELEGRAM_LIVE_TYPING",
+  "TELEGRAM_JOB_TOPICS",
   "VOICE_REPLIES",
   "MARKET_DATA_PROVIDER",
   "MARKET_DATA_EXTENDED",

@@ -19,6 +19,7 @@
     "EFFORT_PICKER": "jev",
     "TELEGRAM_TOPICS": "auto",
     "TELEGRAM_LIVE_TYPING": "on",
+    "TELEGRAM_JOB_TOPICS": "on",
     "VOICE_REPLIES": "false",
     "MARKET_DATA_PROVIDER": "",
     "MARKET_DATA_EXTENDED": "",

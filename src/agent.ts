@@ -5,6 +5,7 @@ import {
   turnInputReferences,
 } from "./telegram-feeds.js";
 import { signalContext } from "./telegram-signals.js";
+import { jobTopicRuntime, withoutTopicJob } from "./coding/job-topics.js";
 import { InputInbox } from "./input-inbox.js";
 import { ContextLimitError } from "./context.js";
 import {
@@ -110,6 +111,8 @@ export type Incoming = {
   topic?: string;
   /** Whether that topic may start the turn with its agent (TELEGRAM_TOPICS=auto). */
   threadId?: number;
+  /** Typed in a coding job's own topic: that job, as the host found it at intake. */
+  codingJob?: import("./coding/job-topics.js").JobTopicContext;
 };
 /** The provider prompt-cache key: one per owner, a pseudonym of the owner's id. */
 const ownerCacheKey = (user: string) =>
@@ -195,6 +198,7 @@ export class Assistant {
     id: string,
     thread: number | undefined,
     topic: string | undefined,
+    codingJob?: import("./coding/job-topics.js").JobTopicContext,
   ) {
     const row = (
       await this.db.query(
@@ -203,7 +207,12 @@ export class Assistant {
       )
     ).rows[0];
     if (!row) return;
-    const metadata = { ...row.metadata, threadId: thread, topic };
+    const metadata = {
+      ...row.metadata,
+      threadId: thread,
+      topic,
+      ...(codingJob ? { codingJob } : {}),
+    };
     // An explicit anchor is already frozen. A cold topic-cache implicit lookup uses
     // the original receivedAt cutoff rather than any post that arrived during lookup.
     metadata.anchor ??= await inputAnchor(this.db, user, metadata);
@@ -791,6 +800,7 @@ export class Assistant {
     let voiceReply = false;
     let managedDelivery = false;
     let topic: string | undefined;
+    let codingJob: Incoming["codingJob"];
 
     const capability = randomBytes(32).toString("hex");
     this.capabilities.set(capability, {
@@ -903,6 +913,7 @@ export class Assistant {
           typeof claimed.rows[0].metadata.topic === "string"
             ? claimed.rows[0].metadata.topic
             : undefined;
+        codingJob = claimed.rows[0].metadata.codingJob;
         active.threadId = threadId(claimed.rows[0].metadata.threadId);
       }
       const initialKey = `${user}:${active.threadId ?? 0}`;
@@ -1123,6 +1134,7 @@ export class Assistant {
       const loadedDomains = new Set(
         TOOL_DOMAINS.filter((d) => chosen.has(d) && availableDomains.has(d)),
       );
+      const topicJob = !background && codingJob?.jobId ? codingJob : undefined;
       const runtime = runtimeContext(
         this.availability,
         current ? await work.snapshot(user, current.id) : null,
@@ -1219,13 +1231,18 @@ export class Assistant {
             "Thread 0 means General. References and pending questions from other threads may be unrelated. A short acknowledgement does not identify an older task or authorize an action.",
           pendingReply: conversation.pendingReply,
           lastExchangeHere: background ? null : conversation.lastExchangeHere,
-          feedAnchor: background ? null : conversation.feedAnchor,
+          feedAnchor: background
+            ? null
+            : withoutTopicJob(conversation.feedAnchor, topicJob?.jobId),
           inputReferences: background
             ? null
             : await turnInputReferences(this.db, user, run),
           consumedInputIds: consumedIds,
           recentFeeds: await recentFeedIndex(this.db, user),
-          replyTarget: conversation.replyTarget,
+          replyTarget: withoutTopicJob(
+            conversation.replyTarget,
+            topicJob?.jobId,
+          ),
           interruptedJob: conversation.interruptedJob,
           delivery: routine
             ? `This is a run of scheduled routine ${routine}. Your reply is sent to the owner amid the rolling chat, so say which routine it concerns. If this run found nothing the owner needs to hear, call finish_turn with silent true and a one-line reply of what you checked: nothing is sent. When the routine has done its job, or should run at a different pace, change or cancel it with routine_update: a run may change its own routine.`
@@ -1263,6 +1280,12 @@ export class Assistant {
             name: topic,
             note: "This identifies where the owner wrote. Its subject may be unrelated to this request.",
           },
+        });
+      // A message typed in a coding job's own topic carries that job (src/coding/job-topics.ts).
+      if (topicJob)
+        runtime.context = JSON.stringify({
+          ...JSON.parse(runtime.context),
+          topic: jobTopicRuntime(topicJob),
         });
       const request: AgentRequest = {
         runId: run,

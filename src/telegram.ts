@@ -29,6 +29,7 @@ import {
   TelegramSendWithheld,
   sentThread,
 } from "./telegram-topics.js";
+import { jobForThread } from "./coding/job-topics.js";
 import { calendarCard, validateDraft } from "./calendar-draft.js";
 import { GoogleAuthError } from "./calendar.js";
 import {
@@ -1713,11 +1714,16 @@ export function telegram(
       // the FIFO fence while Main/subject identity is resolved.
       thread ??= await topics.thread(user, "main").catch(() => undefined);
       here.thread = thread;
+      const key = await topics.keyFor(user, thread).catch(() => undefined);
       await assistant.routeInput?.(
         user,
         inputId,
         thread,
-        await topics.keyFor(user, thread).catch(() => undefined),
+        key,
+        // Typed in a coding job's own topic: the input names that job (src/coding/job-topics.ts).
+        key || !assistant.tools?.coding
+          ? undefined
+          : await jobForThread(db, user, thread).catch(() => undefined),
       );
       const prepare = async () => {
         let message = ctx.message.text ?? "";
