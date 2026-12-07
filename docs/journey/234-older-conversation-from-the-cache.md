@@ -1,7 +1,7 @@
 # 234 — Why is older conversation billed again on every new owner message?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
-Status: tested on branch `claude/cross-turn-prompt-cache`; not yet reviewed, merged or released. Nothing is measured in production yet; the query below is how it will be.
+Status: tested and independently approved on branch `claude/cross-turn-prompt-cache`; not yet merged or released. Nothing is measured in production yet; the query below is how it will be.
 
 ## User-visible problem and preceding iteration
 
@@ -40,7 +40,12 @@ Status: tested on branch `claude/cross-turn-prompt-cache`; not yet reviewed, mer
 - `src/custom-agent.ts`: passes `cacheBreaks` to the model.
 - Tests: `tests/context-cache.test.ts` (new) stores a conversation in PGlite through `HistoryStore`, builds two consecutive owner messages through `HistoryStore.recent`, `conversationState`, `context()` and each adapter, and asserts that the prefix up to turn N's end-of-previous-exchange mark equals the prefix up to turn N+1's end-of-older-history mark on both routes, with markers excluded (a marker selects where an entry is written or read; it is not part of the prefix). The previous exchange holds 14 tool calls, so more than 20 blocks lie between the two marks of turn N+1. It also asserts exactly four marks and no top-level marker on both routes. Updated: `tests/anthropic.test.ts`, `tests/model-cache-hints.test.ts`, `tests/context-continuity.test.ts`.
 
-Independent review: pending.
+Independent review (Claude Opus 5.5) approved head `8ba12005` on 7 December 2026 with no blocking findings, after its own probes and a full `kite test` (2,183 tests). Findings taken, as documentation only:
+
+- **Should-fix, documented below:** a steered owner message breaks the cross-turn hit. The previous exchange starts at the last owner message in history, so a turn that absorbed a steered message puts the next turn's first mark just before that message, where turn N wrote no entry.
+- **Nit, documented below:** a large group skipped by `boundHistory` near the allowance changes the middle of the prefix.
+- **Nit:** the adapters mark every break they are given; `cacheBreaks` now documents that at most two may be passed. No cap was added.
+- **Nit:** the commit message of `8ba12005` has a garbled parenthetical; it should read "(an effort change or a moved window)".
 
 ## Verification and outcome
 
@@ -90,6 +95,8 @@ Expected if the fix works (hypothesis): after release, first calls under 5 minut
 - **The 5-minute lifetime.** A gap longer than that since the last call writes everything again. No TTL or keep-warm was added.
 - **The 40-ordinal window.** When older history is cut, its start moves every 40 ordinals, and a tool-heavy turn can move it every turn or two (journal 211's review note). A moved start misses the history entries.
 - **Changes inside `system[0]`.** Memories, learned items or stable configuration that change between messages invalidate everything after them.
+- **Steered owner messages.** The previous exchange starts at the last owner message in history. When turn N absorbed a steered message, turn N+1's first mark falls just before it, where no entry was written; the nearest reusable entry is usually more than 20 positions back, so older history and the previous exchange are written again for that one message. No worse than before this change; fixing it would change where the previous exchange starts, which is outside this change.
+- **Large groups near the allowance.** `boundHistory` skips a group that does not fit but keeps smaller older groups. A group that fitted as turn N's previous exchange can be skipped as turn N+1's older history once the allowance is nearly full, which changes the prefix from that point.
 - **Hard-limit exchanges.** A previous exchange over the hard limit is excerpted in SQL on turn N but by `compactToolGroup` on turn N+1, so that one turn misses.
 - **OpenRouter placement of a mid-conversation system message** is untested against the live provider; journal 100 measured that a trailing system message stays after the cached prefix, and this assumes the same for the index. The query above, split by provider, will show it.
 

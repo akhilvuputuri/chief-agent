@@ -68,8 +68,9 @@ export interface ModelAdapter {
     messages: ModelMessage[];
     /**
      * Indices in `messages` that end older history and the previous exchange (context.ts):
-     * cross-turn prompt-cache breakpoints for Anthropic models (journal 234). Callers that
-     * build no conversation leave it out.
+     * cross-turn prompt-cache breakpoints for Anthropic models (journal 234). At most two:
+     * the adapters mark each one, beside the opening system message and the last block, and
+     * Anthropic allows four marks. Callers that build no conversation leave it out.
      */
     cacheBreaks?: number[];
     tools: ToolDefinition[];
