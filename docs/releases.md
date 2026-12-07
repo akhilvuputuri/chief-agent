@@ -1,3 +1,13 @@
+## Older conversation from the cache (7 December 2026)
+
+- **Code.** `src/context.ts` puts the exchange index just before the owner's message and returns `cacheBreaks`, the end of older history and of the previous exchange; `translate` (`src/anthropic.ts`) and `cacheHints` (`src/model.ts`) mark them. Both routes use four explicit marks: the opening system message, the two breaks and the last block before the state message. The owner-message mark and OpenRouter's top-level mark are gone.
+- **Why.** The index changes every turn and sat ahead of older history, so each new owner message wrote older history and the previous exchange to the cache again. See [journal 234](journey/234-older-conversation-from-the-cache.md).
+- **Tests.** `tests/context-cache.test.ts` builds two consecutive owner messages through `HistoryStore`, `context()` and both adapters and checks the prefix at turn N's end-of-exchange mark equals the prefix at turn N+1's end-of-older-history mark. `evals/context` visibility mode was unchanged (31/36 visible, 36/36 reachable).
+- **Review.** Independent review (Claude Opus 5.5) approved head `8ba12005` and asked for two limits to be documented (steered messages, groups skipped near the allowance); it approved the follow-up head `92d54f51`.
+- **Release.** [PR 577](https://github.com/akhilvuputuri/chief-agent/pull/577) merged as `2d582259`; `checks` run 47795468483 and `release` run 47796367970 succeeded; `release:status` reports the exact commit deployed with startup health passed. An ordinary release: no database or Compose change.
+- **Not read.** Production logs: the log reader was refused in the releasing session (invalid security token).
+- **Not measured.** Cache reads after the release; an effort change between messages still misses.
+
 ## A replay suite (5 December 2026)
 
 - **Code.** `evals/replay`: a whole Chief on synthetic ground (`world.ts`), six scenarios checked from their outcomes (`scenarios.ts`) and a paid runner with a spending ceiling (`run.ts`, `kite run eval:replay`). `tests/replay-eval.test.ts` runs the scenarios against scripted models. Nothing under `src/` changed.
