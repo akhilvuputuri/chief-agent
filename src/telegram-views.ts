@@ -15,6 +15,7 @@ import { event } from "./db.js";
 import { answerSchema, type Delivery } from "./answer.js";
 import { formatTelegram } from "./telegram-format.js";
 import { inThread } from "./telegram-topics.js";
+import { AnswerControlsOut } from "./telegram-controls.js";
 import {
   initialPosition,
   renderView,
@@ -56,7 +57,8 @@ const keyboard = (id: string, state: State) => {
     ],
   };
 };
-type ViewApi = Pick<Api, "sendMessage" | "editMessageText">;
+type ViewApi = Pick<Api, "sendMessage" | "editMessageText"> &
+  Partial<Pick<Api, "sendPoll">>;
 /** A chat, or a chat and the topic (thread) to send into. */
 export type Chat = string | { id: string; thread?: number };
 const target = (chat: Chat) =>
@@ -313,8 +315,21 @@ export class TelegramViews {
       kind === "answer"
         ? () => new HistoryStore(this.db).markDelivered(user, run)
         : undefined;
-    if (interactive)
-      await this.open(
+    // Answer buttons, copy buttons, a poll or a picker (telegram-controls.ts).
+    const controls = await AnswerControlsOut.prepare(
+      this.db,
+      user,
+      chat,
+      run,
+      delivery,
+      kind,
+      tidy,
+      this.now,
+    );
+    let question:
+      { message_id: number; message_thread_id?: number } | undefined;
+    if (interactive) {
+      const view = await this.open(
         user,
         to,
         { kind: "answer", answer },
@@ -323,23 +338,69 @@ export class TelegramViews {
         onSent,
         buttons,
       );
-    else
+      const opened = view
+        ? (
+            await this.db.query(
+              "SELECT data FROM events WHERE run_id=$1 AND user_id=$2 AND type='telegram.view_opened' ORDER BY id DESC LIMIT 1",
+              [run, user],
+            )
+          ).rows[0]?.data
+        : undefined;
+      if (opened)
+        question = {
+          message_id: opened.messageId,
+          message_thread_id: opened.threadId ?? undefined,
+        };
+    } else
       for (const [index, part] of parts.entries()) {
         if (guard && !(await guard())) return;
-        const sent = await this.sendMessage(
-          chat,
-          part.text,
-          {
-            ...extra,
-            entities: part.entities,
-            link_preview_options: { is_disabled: true },
-            ...(buttons?.length && index === parts.length - 1
-              ? { reply_markup: { inline_keyboard: buttons } }
-              : {}),
-          },
-          guard,
-        );
+        const markup =
+          index === parts.length - 1
+            ? withHostButtons(controls?.attach(), buttons)
+            : undefined;
+        const options = {
+          ...extra,
+          entities: part.entities,
+          link_preview_options: { is_disabled: true },
+        };
+        let sent;
+        try {
+          sent = await this.sendMessage(
+            chat,
+            part.text,
+            markup ? { ...options, reply_markup: markup } : options,
+            guard,
+          );
+        } catch (error) {
+          // A 400 is a definite refusal: nothing was sent, so the answer goes without the
+          // controls rather than not at all. Anything else may have arrived and is not resent;
+          // a refused topic is the topic router's fallback, not the keyboard's.
+          const refusal = error as {
+            error_code?: number;
+            description?: string;
+          };
+          if (
+            !markup ||
+            refusal.error_code !== 400 ||
+            /topic|thread/i.test(String(refusal.description))
+          )
+            throw error;
+          opsLog("telegram.controls_rejected", "warn", {
+            runId: run,
+            ...errorFields(error),
+          });
+          controls?.detach();
+          sent = await this.sendMessage(
+            chat,
+            part.text,
+            buttons?.length
+              ? { ...options, reply_markup: { inline_keyboard: buttons } }
+              : options,
+            guard,
+          );
+        }
         if (!sent) return;
+        question = sent;
         await onSent?.();
         await event(this.db, user, run, "telegram.message_sent", {
           messageId: sent.message_id,
@@ -347,6 +408,10 @@ export class TelegramViews {
           kind,
         });
       }
+    const controlMessages =
+      controls && question
+        ? await controls.finish(this.api, chat, extra, question, guard)
+        : 0;
     let canvasMessages = 0;
     if (this.miniOrigin && answer.canvases?.length) {
       const buttons = [];
@@ -408,10 +473,27 @@ export class TelegramViews {
       kind,
       characters: answer.reply.length,
       legacyChunks: parts.length,
-      messages: (interactive ? 1 : parts.length) + canvasMessages,
+      messages:
+        (interactive ? 1 : parts.length) + canvasMessages + controlMessages,
       canvasMessages,
+      controlMessages,
       noticeMessages,
       interactive,
     });
   }
+}
+
+/**
+ * The answer's own controls plus host-made buttons such as a briefing's Listen. Host buttons
+ * go under inline controls; a reply keyboard (picker) cannot carry them, so they are dropped.
+ */
+function withHostButtons(
+  markup: ReturnType<AnswerControlsOut["attach"]>,
+  buttons?: InlineKeyboardButton[][],
+) {
+  if (!buttons?.length) return markup;
+  if (!markup) return { inline_keyboard: buttons };
+  if ("inline_keyboard" in markup)
+    return { inline_keyboard: [...markup.inline_keyboard, ...buttons] };
+  return markup;
 }

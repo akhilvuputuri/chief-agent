@@ -1816,7 +1816,13 @@ if (!stopping)
   runner = startPolling(bot, {
     notifyOwner: (text) => notifyOwner(text),
     // stopped_message_generation: the owner pressed Stop on a live draft (telegram-draft.ts).
-    allowedUpdates: ["message", "callback_query", "stopped_message_generation"],
+    // poll_answer: the owner's vote on a poll an answer sent (telegram-controls.ts).
+    allowedUpdates: [
+      "message",
+      "callback_query",
+      "stopped_message_generation",
+      "poll_answer",
+    ],
     concurrency: 8,
   });
 const started = Date.now();

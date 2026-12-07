@@ -31,6 +31,7 @@ export async function sendCodingDelivery(
               {
                 text: "Start",
                 callback_data: `cod:yes:${approval.id}`,
+                style: "success" as const,
               },
             ],
           ],
@@ -39,8 +40,16 @@ export async function sendCodingDelivery(
         ? {
             inline_keyboard: [
               [
-                { text: "Merge", callback_data: `cdm:yes:${approval.id}` },
-                { text: "Keep open", callback_data: `cdm:no:${approval.id}` },
+                {
+                  text: "Merge",
+                  callback_data: `cdm:yes:${approval.id}`,
+                  style: "success" as const,
+                },
+                {
+                  text: "Keep open",
+                  callback_data: `cdm:no:${approval.id}`,
+                  style: "danger" as const,
+                },
               ],
             ],
           }

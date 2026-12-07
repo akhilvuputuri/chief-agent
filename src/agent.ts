@@ -22,6 +22,7 @@ import {
 import { HistoryStore } from "./history.js";
 import type { Message } from "./model.js";
 import type { Delivery } from "./answer.js";
+import { deliveredControls } from "./answer-controls.js";
 import { researchReads } from "./research-schema.js";
 import { spending, Spending } from "./spending.js";
 import { recordContext } from "./record-context.js";
@@ -1582,6 +1583,13 @@ export class Assistant {
       }
       if (!background && managedDelivery && output.reply)
         this.outgoing.set(user, { run, cancelled: controller.signal.aborted });
+      const controls = deliveredControls(
+        output,
+        approvals.length > 0 ||
+          (!!(output.choices || output.poll || output.request) &&
+            (await codingCardFrom(this.db, user, run))),
+        run,
+      );
       return {
         reply: output.reply,
         canvases: output.canvases,
@@ -1589,6 +1597,7 @@ export class Assistant {
         numbers: output.numbers,
         sections: output.sections,
         sources: output.sources,
+        ...controls,
         runId: run,
         reason: approvals.length
           ? "awaiting_approval"
@@ -1981,4 +1990,25 @@ function notBridged(operation: string) {
   )
     return `${operation} belongs to the turn that is running (its plan, its browser session, the files that follow its reply) and cannot be called from a command; call it yourself`;
   return undefined;
+}
+/**
+ * A coding job this turn started has its Start card sent by the coding controller, not by the
+ * turn's delivery, so it is not in the run's approvals. It still decides the turn, so answer
+ * buttons are not offered alongside it.
+ */
+async function codingCardFrom(db: Database, user: string, run: string) {
+  try {
+    return (
+      (
+        await db.query(
+          `SELECT 1 FROM coding_jobs WHERE user_id=$1 AND origin_run IN ${runFamily()} LIMIT 1`,
+          [user, run],
+        )
+      ).rows.length > 0
+    );
+  } catch (error) {
+    // Without the answer we cannot rule a Start card out, so the buttons are dropped.
+    opsLog("answer.controls_check_failed", "warn", errorFields(error));
+    return true;
+  }
 }

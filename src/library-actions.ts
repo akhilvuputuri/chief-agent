@@ -47,8 +47,8 @@ export function libraryButtons(operation: string, id: string) {
   const [yes, no] = labels[operation] ?? ["Approve", "Decline"];
   return [
     [
-      { text: yes, callback_data: `lib:yes:${id}` },
-      { text: no, callback_data: `lib:no:${id}` },
+      { text: yes, callback_data: `lib:yes:${id}`, style: "success" as const },
+      { text: no, callback_data: `lib:no:${id}`, style: "danger" as const },
     ],
   ];
 }

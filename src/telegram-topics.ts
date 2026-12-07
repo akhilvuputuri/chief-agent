@@ -361,6 +361,7 @@ const threadSendMethods = new Set([
   "sendVideoNote",
   "sendMediaGroup",
   "sendChatAction",
+  "sendPoll",
 ]);
 
 /** Cover unthreaded notices, approvals and attachment sends, including legacy outboxes.

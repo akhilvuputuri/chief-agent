@@ -1,4 +1,9 @@
 import { canvasRef } from "./canvas-schema.js";
+import {
+  answerControls,
+  controlRules,
+  type AnswerControls,
+} from "./answer-controls.js";
 import { z } from "zod";
 
 // Optional presentation data, never an instruction to fetch, mutate or approve records.
@@ -52,8 +57,9 @@ export const answerFields = {
 export const answerSchema = z
   .object({ reply: z.string().min(1).max(50000), ...answerFields })
   .strict();
-export const finishSchema = answerSchema.extend({
+const finishShape = answerSchema.extend({
   reason: z.enum(["answer", "awaiting_user", "awaiting_approval"]),
+  ...answerControls,
   silent: z
     .boolean()
     .optional()
@@ -61,6 +67,8 @@ export const finishSchema = answerSchema.extend({
       "Only in a run of a scheduled routine, or a run a command asked for with chief wake: true when this run found nothing the owner needs to hear. Nothing is sent; reply is then one line saying what was checked. Ignored anywhere else.",
     ),
 });
+/** finish_turn, with the rules that span fields (answer-controls.ts). */
+export const finishSchema = finishShape.superRefine(controlRules);
 export type Answer = z.infer<typeof answerSchema>;
 export type RecordRef = z.infer<typeof recordRef>;
 export type Delivery = Answer & {
@@ -79,4 +87,9 @@ export type Delivery = Answer & {
   /** Host-only delivery fence; never accepted from a model answer. */
   inputRevision?: number;
   voiceReply?: boolean;
+  /** Owner-input controls the host kept from finish_turn (answer-controls.ts). */
+  choices?: AnswerControls["choices"];
+  poll?: AnswerControls["poll"];
+  request?: AnswerControls["request"];
+  copy?: AnswerControls["copy"];
 };

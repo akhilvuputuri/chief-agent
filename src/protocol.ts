@@ -936,6 +936,11 @@ export interface AgentResponse extends Answer {
   stopReason?: import("./execution.js").StopReason;
   /** finish_turn's silent, as the model gave it; the host decides whether it applies. */
   silent?: boolean;
+  /** finish_turn's answer controls, as the model gave them; the host decides which apply. */
+  choices?: import("./answer-controls.js").AnswerControls["choices"];
+  poll?: import("./answer-controls.js").AnswerControls["poll"];
+  request?: import("./answer-controls.js").AnswerControls["request"];
+  copy?: import("./answer-controls.js").AnswerControls["copy"];
 }
 export const agentResponse = z.object({
   interrupted: z.boolean().optional(),
