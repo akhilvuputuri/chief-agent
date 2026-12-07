@@ -2,7 +2,13 @@ import type { Database } from "./db.js";
 import type { Answer, RecordRef } from "./answer.js";
 import { WorkTools } from "./work.js";
 import { Spending } from "./spending.js";
-import { formatTelegram } from "./telegram-format.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  formatTelegram,
+  hostText,
+  withHostTimes,
+  type HostTime,
+} from "./telegram-format.js";
 
 export type Collection = "roles" | "items" | "schedules" | "drafts";
 export type View =
@@ -32,12 +38,24 @@ interface Content {
   actions?: Action[][];
 }
 const pageSize = 6;
-const stamp = (value: unknown) =>
-  value
-    ? new Date(String(value)).toLocaleString("en-SG", {
-        timeZone: "Asia/Singapore",
-      }) + " SGT"
-    : "—";
+// Times a render writes itself, collected so they can carry date_time entities (renderView).
+const hostTimes = new AsyncLocalStorage<HostTime[]>();
+const stampTime = (date: Date): HostTime => ({
+  text:
+    date.toLocaleString("en-SG", {
+      timeZone: "Asia/Singapore",
+    }) + " SGT",
+  unix: Math.floor(date.getTime() / 1000),
+  format: "wDt",
+});
+const stamp = (value: unknown) => {
+  if (!value) return "—";
+  const date = new Date(String(value));
+  if (!Number.isFinite(date.getTime())) return "Invalid Date SGT";
+  const time = stampTime(date);
+  hostTimes.getStore()?.push(time);
+  return time.text;
+};
 const label = (value: unknown) =>
   String(value ?? "")
     .replace(/[\r\n]/g, " ")
@@ -364,13 +382,19 @@ export async function renderView(
   view: View,
   p: Position,
 ) {
-  const result = await content(db, user, view, p);
+  const times: HostTime[] = [];
+  const result = await hostTimes.run(times, () => content(db, user, view, p));
   const parts = formatTelegram(
     result.text,
     view.kind === "answer" ? 1800 : 3000,
   );
   const part = Math.min(p.part, Math.max(0, parts.length - 1));
-  const formatted = parts[part] ?? { text: "No content.", entities: [] };
+  const page = parts[part] ?? { text: "No content.", entities: [] };
+  // Only text the host wrote gets date_time entities, never a model's answer or sections.
+  const formatted =
+    view.kind !== "answer" || p.tab === "records"
+      ? withHostTimes(page, times)
+      : page;
   const actions = result.actions ?? [];
   if (parts.length > 1)
     actions.push([
@@ -382,11 +406,19 @@ export async function renderView(
   if (view.kind === "briefing" && p.tab !== "main")
     actions.push([go(p, "Collapse to overview", { ...initialPosition() })]);
   actions.push([go(p, "Refresh", {})]);
+  const footer = hostText([
+    `\n\n${parts.length > 1 ? `Text ${part + 1}/${parts.length} · ` : ""}${view.kind === "answer" ? "Answer snapshot · viewed" : "Updated"} `,
+    stampTime(new Date()),
+  ]);
   return {
-    text:
-      formatted.text +
-      `\n\n${parts.length > 1 ? `Text ${part + 1}/${parts.length} · ` : ""}${view.kind === "answer" ? "Answer snapshot · viewed" : "Updated"} ${stamp(new Date().toISOString())}`,
-    entities: formatted.entities,
+    text: formatted.text + footer.text,
+    entities: [
+      ...formatted.entities,
+      ...footer.entities.map((e) => ({
+        ...e,
+        offset: e.offset + formatted.text.length,
+      })),
+    ],
     actions: actions.filter((row) => row.length),
   };
 }

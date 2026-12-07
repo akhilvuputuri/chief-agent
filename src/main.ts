@@ -130,6 +130,9 @@ import {
   sendPortfolioApprovals,
   sendResponsibilityApprovals,
 } from "./telegram.js";
+import { syncCommands } from "./telegram-commands.js";
+import { statusLineInterval } from "./telegram-status-line.js";
+import { sendCodePrompt } from "./telegram-library-code.js";
 // Startup refusals carry a fixed code so the sanitized crash line identifies them.
 const startupError = (code: string, message: string) =>
   Object.assign(new Error(message), { code });
@@ -430,8 +433,25 @@ if (libraryIdentity) {
       editMessageText: (chat, messageId, text, extra) =>
         bot.api.editMessageText(chat, messageId, text, extra),
     },
-    (user, approvalId, outcome) =>
-      libraryActions!.linkFinished(user, approvalId, outcome),
+    async (user, approvalId, outcome) => {
+      await libraryActions!.linkFinished(user, approvalId, outcome);
+      // The display direction ran out: ask for Libby's code with a reply prompt, in the
+      // link card's thread. The edited ceremony message cannot carry one.
+      if (outcome.status === "expired") {
+        const thread = (
+          await db.query(
+            "SELECT payload->>'telegramThreadId' AS thread FROM approvals WHERE id=$1 AND user_id=$2",
+            [approvalId, user],
+          )
+        ).rows[0]?.thread;
+        await sendCodePrompt(
+          bot.api,
+          db,
+          user,
+          thread ? Number(thread) : undefined,
+        );
+      }
+    },
   );
   libraryActions = new LibraryActions(
     db,
@@ -1213,7 +1233,15 @@ const worker = new DailyWorker<Delivery>(
   parser,
   async (user, text) => {
     if (!allowed.has(user)) throw new Error("Unauthorized delivery");
-    await views.deliver(user, user, text, "schedule");
+    // A briefing gets a Listen button when text-to-speech is configured.
+    const listen =
+      typeof text === "string"
+        ? undefined
+        : await bot.briefingAudio.button(user, text).catch((error) => {
+            opsLog("briefing.audio_record_failed", "warn", errorFields(error));
+            return undefined;
+          });
+    await views.deliver(user, user, text, "schedule", undefined, listen);
   },
   (j) => buildBriefing(j, { db, calendar, gmail }),
   (user) => mirror.sync(user),
@@ -1718,6 +1746,16 @@ const scheduleTimer = setInterval(() => {
     );
 }, 15000);
 scheduleTimer.unref();
+// The pinned status line in Main: checked every minute, edited only when its text changed.
+const statusLineTimer = setInterval(() => {
+  for (const user of allowed)
+    void bot.statusLine
+      .refresh(user)
+      .catch((error) =>
+        opsLog("telegram.status_line_failed", "warn", errorFields(error)),
+      );
+}, statusLineInterval);
+statusLineTimer.unref();
 await app.listen({ host: "0.0.0.0", port: c.PORT });
 // Failures are logged by the index and retried on the next gmail_recall.
 void mailIndex?.start();
@@ -1728,6 +1766,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
     opsLog("gateway.stopping", "info");
     void (async () => {
       clearInterval(scheduleTimer);
+      clearInterval(statusLineTimer);
       if (alertTimer) clearInterval(alertTimer);
       clearInterval(gatheringTimer);
       clearInterval(workTimer);
@@ -1764,6 +1803,8 @@ for (const signal of ["SIGINT", "SIGTERM"])
     })();
   });
 await bot.init();
+// The command menu, shown only in the owner's chat; written only when it changed.
+void syncCommands(bot.api, [...allowed]);
 // Never start polling after a stop began: the next getUpdates would confirm
 // updates to Telegram that a closed pool can no longer record.
 if (!stopping)

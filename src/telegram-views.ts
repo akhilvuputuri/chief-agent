@@ -9,6 +9,7 @@ import { HistoryStore } from "./history.js";
 import { Canvases } from "./canvases.js";
 import { randomUUID } from "node:crypto";
 import type { Api } from "grammy";
+import type { InlineKeyboardButton } from "grammy/types";
 import type { Database } from "./db.js";
 import { event } from "./db.js";
 import { answerSchema, type Delivery } from "./answer.js";
@@ -34,6 +35,8 @@ interface State {
   expires: number;
   firstTap?: number;
   lastEdit?: number;
+  /** Host-made buttons kept under the view's own, such as a briefing's Listen. */
+  extra?: InlineKeyboardButton[][];
 }
 const ttl = 7 * 86400000;
 export const viewCallback = /^v:([0-9a-f]{32}):(\d{1,6}):(\d{1,3})$/;
@@ -42,12 +45,15 @@ const uuid = (hex: string) =>
 const keyboard = (id: string, state: State) => {
   let index = 0;
   return {
-    inline_keyboard: state.actions.map((row) =>
-      row.map((a) => ({
-        text: a.label,
-        callback_data: `v:${id.replaceAll("-", "")}:${state.revision}:${index++}`,
-      })),
-    ),
+    inline_keyboard: [
+      ...state.actions.map((row) =>
+        row.map((a): InlineKeyboardButton => ({
+          text: a.label,
+          callback_data: `v:${id.replaceAll("-", "")}:${state.revision}:${index++}`,
+        })),
+      ),
+      ...(state.extra ?? []),
+    ],
   };
 };
 type ViewApi = Pick<Api, "sendMessage" | "editMessageText">;
@@ -74,6 +80,7 @@ export class TelegramViews {
     run: string = randomUUID(),
     guard?: () => Promise<boolean>,
     onSent?: () => Promise<void>,
+    buttons?: InlineKeyboardButton[][],
   ) {
     const id = randomUUID();
     const { id: chat, extra } = target(to);
@@ -98,6 +105,7 @@ export class TelegramViews {
       revision: 0,
       created: this.now(),
       expires: this.now() + ttl,
+      ...(buttons?.length ? { extra: buttons } : {}),
     };
     await event(
       this.db,
@@ -221,9 +229,10 @@ export class TelegramViews {
     input: string | Delivery,
     kind: "answer" | "progress" | "schedule" = "answer",
     guard?: () => Promise<boolean>,
+    buttons?: InlineKeyboardButton[][],
   ) {
     try {
-      return await this.deliverOnce(user, chat, input, kind, guard);
+      return await this.deliverOnce(user, chat, input, kind, guard, buttons);
     } catch (error) {
       // An error anywhere in delivery handling, which can follow a partial
       // send; phase telegram_api means the Bot API itself rejected a call.
@@ -263,6 +272,7 @@ export class TelegramViews {
     input: string | Delivery,
     kind: "answer" | "progress" | "schedule",
     guard?: () => Promise<boolean>,
+    buttons?: InlineKeyboardButton[][],
   ) {
     const delivery = typeof input === "string" ? { reply: input } : input;
     const { id: chat, extra } = target(to);
@@ -304,9 +314,17 @@ export class TelegramViews {
         ? () => new HistoryStore(this.db).markDelivered(user, run)
         : undefined;
     if (interactive)
-      await this.open(user, to, { kind: "answer", answer }, run, guard, onSent);
+      await this.open(
+        user,
+        to,
+        { kind: "answer", answer },
+        run,
+        guard,
+        onSent,
+        buttons,
+      );
     else
-      for (const part of parts) {
+      for (const [index, part] of parts.entries()) {
         if (guard && !(await guard())) return;
         const sent = await this.sendMessage(
           chat,
@@ -315,6 +333,9 @@ export class TelegramViews {
             ...extra,
             entities: part.entities,
             link_preview_options: { is_disabled: true },
+            ...(buttons?.length && index === parts.length - 1
+              ? { reply_markup: { inline_keyboard: buttons } }
+              : {}),
           },
           guard,
         );

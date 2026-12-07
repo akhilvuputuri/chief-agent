@@ -27,7 +27,7 @@ import {
   TelegramSendWithheld,
   sentThread,
 } from "./telegram-topics.js";
-import { calendarPreview, validateDraft } from "./calendar-draft.js";
+import { calendarCard, validateDraft } from "./calendar-draft.js";
 import { GoogleAuthError } from "./calendar.js";
 import {
   LibraryActions,
@@ -61,6 +61,13 @@ import {
   validFilePath,
 } from "./attachments.js";
 import type { ImageAttachment } from "./protocol.js";
+import { StatusLine } from "./telegram-status-line.js";
+import { BriefingAudio, listenCallback } from "./briefing-audio.js";
+import {
+  codePrompt,
+  codeReply,
+  rememberCodePrompt,
+} from "./telegram-library-code.js";
 export function telegram(
   c: Config,
   assistant: Assistant,
@@ -76,7 +83,12 @@ export function telegram(
   const preparation = new PreparationQueue(2);
   const ids = new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(","));
   const linkChoiceWork = new Set<Promise<unknown>>();
+  const listenWork = new Set<Promise<unknown>>();
   routeUnthreadedToMain(bot.api, topics, ids);
+  const statusLine = new StatusLine(db, bot.api, topics, {
+    coding: !!assistant.tools?.coding,
+  });
+  const briefingAudio = new BriefingAudio(db, voice, bot.api);
   if (assistant.tools?.responsibilities) {
     const responsibilities = assistant.tools.responsibilities;
     const feedback = new ResponsibilityDelivery(
@@ -578,6 +590,47 @@ export function telegram(
         opsLog("news.save_reply_failed", "warn", errorFields(error)),
       );
   });
+  // 🎧 Listen under a daily briefing: speaks the stored briefing text (no model call) and
+  // sends it as an audio file in the briefing's thread. Claimed once per update, never
+  // queued behind the model.
+  bot.callbackQuery(listenCallback, async (ctx) => {
+    if (!allowedChat(ctx.from.id, ctx.chat?.type ?? "", ids)) return;
+    const user = String(ctx.from.id);
+    await ensureUser(db, user);
+    const claimed = await db.query(
+      "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+      [ctx.update.update_id, user],
+    );
+    if (!claimed.rows.length) return;
+    await ctx
+      .answerCallbackQuery({ text: "Preparing the audio…" })
+      .catch(() => {});
+    const thread = threadOf(ctx.callbackQuery.message);
+    // Speech can take most of a minute, so it finishes outside the handler.
+    const work = briefingAudio
+      .listen(user, ctx.match[1]!, thread)
+      .then(async (notice) => {
+        await db.query(
+          "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+          [ctx.update.update_id],
+        );
+        if (notice)
+          await bot.api
+            .sendMessage(user, notice, inThread(thread))
+            .catch(() => {});
+      })
+      .catch(async (error) => {
+        opsLog("briefing.listen_failed", "warn", errorFields(error));
+        await db
+          .query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          )
+          .catch(() => {});
+      });
+    listenWork.add(work);
+    void work.finally(() => listenWork.delete(work));
+  });
   // Buttons on bulletins sent before votes were replaced by Save.
   bot.callbackQuery(/^nw:(up|dn):[0-9a-f-]{36}$/, async (ctx) => {
     if (!allowedChat(ctx.from.id, ctx.chat?.type ?? "", ids)) return;
@@ -738,7 +791,53 @@ export function telegram(
       }
       return;
     }
-    const command = typed;
+    // An 8-digit reply to Chief's code prompt is the same as /library code NNNNNNNN,
+    // so it is deleted below exactly like the typed command.
+    const libraryCode =
+      typed && ctx.message.reply_to_message
+        ? await codeReply(
+            db,
+            user,
+            typed,
+            ctx.message.reply_to_message.message_id,
+          )
+        : undefined;
+    const command = libraryCode ? `/library code ${libraryCode}` : typed;
+    const statusSwitch = /^\/statusline(?: (on|off))?$/i.exec(command ?? "");
+    if (statusSwitch) {
+      await ensureUser(db, user);
+      const claimed = await db.query(
+        "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+        [ctx.update.update_id, user],
+      );
+      if (!claimed.rows.length) return;
+      await controls.run(user, async () => {
+        try {
+          const on = statusSwitch[1]
+            ? statusSwitch[1].toLowerCase() === "on"
+            : !(await statusLine.enabled(user));
+          await ctx.reply(await statusLine.setEnabled(user, on));
+          await db.query(
+            "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          );
+        } catch (error) {
+          opsLog(
+            "telegram.status_line_switch_failed",
+            "warn",
+            errorFields(error),
+          );
+          await db.query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          );
+          await ctx.reply(
+            "Could not change the status line. Send /statusline on or /statusline off to try again.",
+          );
+        }
+      });
+      return;
+    }
     const library =
       /^\/library(?: (link|revoke|pending|code)(?: (\d{8}))?)?$/i.exec(
         command ?? "",
@@ -768,7 +867,12 @@ export function telegram(
             library[2],
             String(ctx.chat.id),
           );
-          await ctx.reply(result.text);
+          if (result.askCode) {
+            const prompt = await ctx.reply(result.text, {
+              reply_markup: codePrompt,
+            });
+            await rememberCodePrompt(db, user, prompt.message_id);
+          } else await ctx.reply(result.text);
           if (result.cards)
             await sendLibraryApprovals(bot, db, user, undefined, thread);
         }
@@ -1540,6 +1644,10 @@ export function telegram(
   );
   return Object.assign(bot, {
     topics,
+    statusLine,
+    briefingAudio,
+    /** Settles once in-flight Listen taps have finished (tests). */
+    listenIdle: () => Promise.all([...listenWork]),
     /** Settles once in-flight link-choice taps have finished (tests). */
     linkChoicesIdle: () => Promise.all([...linkChoiceWork]),
   });
@@ -1993,14 +2101,16 @@ async function sendCalendarApprovalsOnce(
       [row.id, user, run && family.has(row.run_id) ? (thread ?? null) : null],
     );
     if (!claimed.rows.length) continue;
+    const card = calendarCard(validateDraft(row.payload.draft));
     const message = await claimedApprovalMessage(
       bot,
       db,
       user,
       row.id,
-      calendarPreview(validateDraft(row.payload.draft)),
+      card.text,
       {
         ...inThread(run && family.has(row.run_id) ? thread : undefined),
+        entities: card.entities,
         reply_markup: {
           inline_keyboard: [
             [

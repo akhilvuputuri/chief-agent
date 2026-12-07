@@ -96,11 +96,20 @@ export class Voice implements SpeechToText, TextToSpeech {
       throw new Error("Invalid transcript");
     return data.text as string;
   }
-  async speak(text: string): Promise<SpeechAudio> {
+  /**
+   * "voice" is a reply for sendVoice: OpenAI is asked for OGG/Opus, ElevenLabs gives MP3,
+   * and sendVoice takes either as a voice note (Bot API 7.3 documented MP3 and M4A).
+   * "audio" is a file for sendAudio, which takes only MP3 or M4A, so both give MP3.
+   */
+  async speak(
+    text: string,
+    kind: "voice" | "audio" = "voice",
+  ): Promise<SpeechAudio> {
     if (!this.synthesisReady)
       throw new Error("Voice provider is not configured");
     if (!text.trim()) throw new Error("Empty speech");
     const eleven = this.c.TTS_PROVIDER === "elevenlabs";
+    const mp3 = eleven || kind === "audio";
     const endpoint = eleven
       ? `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(this.c.ELEVENLABS_VOICE_ID)}?output_format=mp3_44100_128`
       : "https://api.openai.com/v1/audio/speech";
@@ -121,7 +130,7 @@ export class Voice implements SpeechToText, TextToSpeech {
               model: this.c.TTS_MODEL,
               voice: this.c.TTS_VOICE,
               input,
-              response_format: "opus",
+              response_format: mp3 ? "mp3" : "opus",
             },
       ),
       signal: AbortSignal.timeout(60000),
@@ -130,8 +139,8 @@ export class Voice implements SpeechToText, TextToSpeech {
     if (!bytes.length) throw new Error("Empty speech response");
     return {
       bytes,
-      filename: eleven ? "reply.mp3" : "reply.ogg",
-      mimeType: eleven ? "audio/mpeg" : "audio/ogg",
+      filename: mp3 ? "reply.mp3" : "reply.ogg",
+      mimeType: mp3 ? "audio/mpeg" : "audio/ogg",
     };
   }
 }

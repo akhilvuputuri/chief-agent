@@ -3,6 +3,108 @@ export interface FormattedMessage {
   text: string;
   entities: MessageEntity[];
 }
+
+/** A Telegram `date_time` entity format (Bot API 9.5): "r", or w? then d|D? then t|T?. */
+export type DateTimeFormat =
+  MessageEntity.DateTimeMessageEntity["date_time_format"];
+/**
+ * A time Chief's host code writes itself (never model prose). `text` is the readable
+ * Singapore-time fallback for clients that do not render the entity; clients that do
+ * render `date_time` show the same instant in the reader's own time zone and locale.
+ */
+export interface HostTime {
+  text: string;
+  unix: number;
+  format: DateTimeFormat;
+}
+const sgtParts: Record<string, Intl.DateTimeFormatOptions> = {
+  w: { weekday: "short" },
+  d: { day: "numeric", month: "short" },
+  D: { day: "numeric", month: "short", year: "numeric" },
+  t: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  T: {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  },
+};
+/** A host time in Singapore time, e.g. "Tue, 8 Dec 2026, 09:05 SGT" for "wDt". */
+export function sgtTime(
+  at: Date | string | number,
+  format: DateTimeFormat = "wDt",
+): HostTime {
+  const date = new Date(at);
+  const ms = date.getTime();
+  if (!Number.isFinite(ms)) throw new Error("Invalid host time");
+  const options = Object.assign(
+    { timeZone: "Asia/Singapore" },
+    ...[...(format === "r" ? "wDt" : format)].map((c) => sgtParts[c]),
+  ) as Intl.DateTimeFormatOptions;
+  // ICU may put a narrow no-break space before am/pm or between parts; keep plain spaces.
+  const text =
+    date.toLocaleString("en-SG", options).replace(/[  ]/g, " ") +
+    (/[tT]/.test(format) || format === "r" || format === "" ? " SGT" : "");
+  return { text, unix: Math.floor(ms / 1000), format };
+}
+/**
+ * Joins host-written text and host times into one message with `date_time` entities.
+ * The plain text stays readable on clients that ignore the entity.
+ */
+export function hostText(parts: (string | HostTime)[]): FormattedMessage {
+  let text = "";
+  const entities: MessageEntity[] = [];
+  for (const part of parts) {
+    if (typeof part === "string") {
+      text += part;
+      continue;
+    }
+    entities.push(dateTimeEntity(text.length, part));
+    text += part.text;
+  }
+  return { text, entities };
+}
+const dateTimeEntity = (offset: number, time: HostTime): MessageEntity => ({
+  type: "date_time",
+  offset,
+  length: time.text.length,
+  unix_time: time.unix,
+  date_time_format: time.format,
+});
+/**
+ * Adds `date_time` entities where the exact text of a host time occurs in an already
+ * formatted message. An occurrence that overlaps an existing entity other than bold or
+ * italic is left alone: Telegram does not nest date_time inside code, pre or links.
+ */
+export function withHostTimes(
+  message: FormattedMessage,
+  times: readonly HostTime[],
+): FormattedMessage {
+  const entities = [...message.entities];
+  for (const time of times) {
+    if (!time.text) continue;
+    for (
+      let at = message.text.indexOf(time.text);
+      at >= 0;
+      at = message.text.indexOf(time.text, at + time.text.length)
+    ) {
+      const end = at + time.text.length;
+      const clash = entities.some(
+        (e) =>
+          e.offset < end &&
+          e.offset + e.length > at &&
+          !(
+            (e.type === "bold" || e.type === "italic") &&
+            e.offset <= at &&
+            e.offset + e.length >= end
+          ),
+      );
+      if (!clash) entities.push(dateTimeEntity(at, time));
+    }
+  }
+  entities.sort((a, b) => a.offset - b.offset || b.length - a.length);
+  return { text: message.text, entities };
+}
 /** Render a deliberately small Markdown subset as text + explicit Telegram entities.
  * Raw HTML stays literal. Offsets use UTF-16, as required by Telegram. */
 export function formatTelegram(

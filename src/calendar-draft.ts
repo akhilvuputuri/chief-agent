@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { ToolValidationError } from "./tool-errors.js";
+import {
+  hostText,
+  type FormattedMessage,
+  type HostTime,
+} from "./telegram-format.js";
 // A YYYY-MM-DD date (all-day) or an ISO date-time with a UTC offset (timed);
 // validateDraft checks which one each event needs.
 const moment = z
@@ -67,7 +72,16 @@ export function dayBefore(day: string) {
   return previous.toISOString().slice(0, 10);
 }
 export function calendarPreview(draft: CalendarDraft) {
-  const when = draft.allDay
+  return calendarCard(draft).text;
+}
+/**
+ * The approval card. A timed event's start and end carry `date_time` entities, so a client
+ * that renders them shows the owner's own time zone; the plain text keeps Singapore time.
+ * All-day dates get none: they are calendar days, not instants, and shifting one into
+ * another time zone could show the wrong day.
+ */
+export function calendarCard(draft: CalendarDraft): FormattedMessage {
+  const when: (string | HostTime)[] = draft.allDay
     ? (() => {
         const day = (s: string) =>
           new Date(`${s}T00:00:00Z`).toLocaleDateString("en-SG", {
@@ -76,16 +90,25 @@ export function calendarPreview(draft: CalendarDraft) {
           });
         const days =
           (Date.parse(draft.end) - Date.parse(draft.start)) / 86400000 + 1;
-        return `All day, ${days} day${days === 1 ? "" : "s"}\nFirst day: ${day(draft.start)}\nLast day: ${day(draft.end)}`;
+        return [
+          `All day, ${days} day${days === 1 ? "" : "s"}\nFirst day: ${day(draft.start)}\nLast day: ${day(draft.end)}`,
+        ];
       })()
     : (() => {
-        const date = (s: string) =>
-          new Date(s).toLocaleString("en-SG", {
+        const date = (s: string): HostTime => ({
+          text: new Date(s).toLocaleString("en-SG", {
             timeZone: "Asia/Singapore",
             dateStyle: "full",
             timeStyle: "short",
-          });
-        return `Start: ${date(draft.start)}\nEnd: ${date(draft.end)}`;
+          }),
+          unix: Math.floor(Date.parse(s) / 1000),
+          format: "wDt",
+        });
+        return ["Start: ", date(draft.start), "\nEnd: ", date(draft.end)];
       })();
-  return `Create calendar event?\n\n${draft.title}\n${when}\nTimezone: Asia/Singapore\nCalendar: primary\n${draft.location ? `Location: ${draft.location}\n` : ""}${draft.description ? `Details: ${draft.description}\n` : ""}\nNo guests or invitations. Approve these exact details within 15 minutes.`;
+  return hostText([
+    `Create calendar event?\n\n${draft.title}\n`,
+    ...when,
+    `\nTimezone: Asia/Singapore\nCalendar: primary\n${draft.location ? `Location: ${draft.location}\n` : ""}${draft.description ? `Details: ${draft.description}\n` : ""}\nNo guests or invitations. Approve these exact details within 15 minutes.`,
+  ]);
 }

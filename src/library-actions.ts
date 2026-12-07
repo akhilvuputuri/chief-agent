@@ -202,7 +202,7 @@ export class LibraryActions {
     kind: "shelf" | "link" | "revoke" | "pending" | "code",
     arg: string | undefined,
     chat: string,
-  ): Promise<{ text: string; cards?: boolean }> {
+  ): Promise<{ text: string; cards?: boolean; askCode?: boolean }> {
     this.assertOwner(user);
     const identity = this.deps.identity;
     if (
@@ -347,7 +347,10 @@ export class LibraryActions {
     }
     // code: the fallback direction within a short window after an approved attempt that never fulfilled.
     if (!arg || !/^\d{8}$/.test(arg))
-      return { text: "Send the 8-digit code as /library code 12345678." };
+      return {
+        text: "Reply to this message with the 8-digit code Libby shows, or send /library code 12345678.",
+        askCode: true,
+      };
     const row = await identity.row(user);
     if (row?.state === "linked") return { text: "Already linked." };
     const approved = (

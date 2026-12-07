@@ -48,6 +48,47 @@ test("voice uses multipart OGG ingestion and Opus synthesis; propagates failures
     globalThis.fetch = original;
   }
 });
+test("voice replies stay OGG/Opus for sendVoice while audio files are MP3 for sendAudio", async () => {
+  // sendVoice takes .OGG (Opus), .MP3 or .M4A as a voice note; sendAudio takes only
+  // .MP3 or .M4A (Bot API reference). OpenAI is asked for Opus for a voice reply and for
+  // MP3 for an audio file; ElevenLabs is MP3 either way.
+  const original = globalThis.fetch;
+  const bodies: any[] = [];
+  const urls: string[] = [];
+  globalThis.fetch = async (url, options) => {
+    urls.push(String(url));
+    bodies.push(JSON.parse(String(options?.body)));
+    return new Response(new Uint8Array([1, 2, 3]));
+  };
+  try {
+    const openai = new Voice(config);
+    const voice = await openai.speak("Hi");
+    assert.equal(bodies[0].response_format, "opus");
+    assert.deepEqual(
+      [voice.filename, voice.mimeType],
+      ["reply.ogg", "audio/ogg"],
+    );
+    const audio = await openai.speak("Hi", "audio");
+    assert.equal(bodies[1].response_format, "mp3");
+    assert.deepEqual(
+      [audio.filename, audio.mimeType],
+      ["reply.mp3", "audio/mpeg"],
+    );
+    const eleven = new Voice({
+      ...config,
+      TTS_PROVIDER: "elevenlabs",
+      ELEVENLABS_API_KEY: "eleven-test",
+      ELEVENLABS_VOICE_ID: "voice123",
+    });
+    for (const kind of ["voice", "audio"] as const) {
+      const spoken = await eleven.speak("Hi", kind);
+      assert.equal(spoken.mimeType, "audio/mpeg");
+      assert.match(urls.at(-1)!, /output_format=mp3_44100_128$/);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 test("search and page extraction use only hosted provider and mark results untrusted", async () => {
   const original = globalThis.fetch;
   let request = "";
