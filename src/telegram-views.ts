@@ -59,12 +59,39 @@ const keyboard = (id: string, state: State) => {
 };
 type ViewApi = Pick<Api, "sendMessage" | "editMessageText"> &
   Partial<Pick<Api, "sendPoll">>;
-/** A chat, or a chat and the topic (thread) to send into. */
-export type Chat = string | { id: string; thread?: number };
-const target = (chat: Chat) =>
+/**
+ * A chat, or a chat and the topic (thread) to send into, optionally as a reply to one of its
+ * messages (a /btw answer replies to the question, src/telegram-aside.ts).
+ */
+export type Chat = string | { id: string; thread?: number; replyTo?: number };
+const target = (
+  chat: Chat,
+): {
+  id: string;
+  extra: {
+    message_thread_id?: number;
+    reply_parameters?: {
+      message_id: number;
+      allow_sending_without_reply: boolean;
+    };
+  };
+} =>
   typeof chat === "string"
     ? { id: chat, extra: {} }
-    : { id: chat.id, extra: inThread(chat.thread) };
+    : {
+        id: chat.id,
+        extra: {
+          ...inThread(chat.thread),
+          ...(chat.replyTo
+            ? {
+                reply_parameters: {
+                  message_id: chat.replyTo,
+                  allow_sending_without_reply: true,
+                },
+              }
+            : {}),
+        },
+      };
 
 /** Read-only UI controller. The mutable event is view state, not an approval or tool receipt.
  * SQL leases serialize edits across handlers; callback actions come only from the saved keyboard. */

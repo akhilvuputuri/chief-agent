@@ -13,6 +13,8 @@ import { errorFields, opsLog } from "./ops-log.js";
 import { choiceCard } from "./links.js";
 import { WorkTools, renderWork, renderWorkList } from "./work.js";
 import { TelegramViews, viewCallback } from "./telegram-views.js";
+import { asideQuestion } from "./aside.js";
+import { answerAside } from "./telegram-aside.js";
 import type { Collection, View } from "./telegram-view-render.js";
 import { formatTelegram } from "./telegram-format.js";
 import { telegramChunks, type Portfolio } from "./portfolio.js";
@@ -1181,6 +1183,31 @@ export function telegram(
       });
       return;
     }
+    // A /btw side question is answered at once beside any running turn, never as input to
+    // it (src/aside.ts). Only typed text reaches here as a command.
+    const aside = asideQuestion(typed);
+    if (aside !== undefined) {
+      await ensureUser(db, user);
+      const claimed = await db.query(
+        "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+        [ctx.update.update_id, user],
+      );
+      if (!claimed.rows.length) return;
+      await answerAside({
+        db,
+        api: bot.api,
+        assistant,
+        views,
+        user,
+        chat: String(ctx.chat.id),
+        // Its own topic: a reply cannot cross topics.
+        thread: threadOf(ctx.message),
+        messageId: ctx.message.message_id,
+        updateId: ctx.update.update_id,
+        question: aside,
+      });
+      return;
+    }
     // Controls never wait behind reasoning, transcription, or speech delivery.
     const control =
       /^\/(status|continue|cancel|workcancel)(?: ([0-9a-f-]{36}))?$/i.exec(
@@ -1545,7 +1572,7 @@ export function telegram(
             );
           } else if (command === "/start") {
             await ctx.reply(
-              `Tell me what you want to work on. I can research, manage tasks and notes, set reminders, compare roles, and remember preferences you ask me to keep. Browse /roles, /items, /schedules, /drafts or /briefing without a model call. Use /status for tracked steps, evidence and costs. Use /continue for paused tracked work or /workcancel to cancel it. Web search is ${c.TAVILY_API_KEY || c.OPENROUTER_API_KEY ? "available" : "not configured yet"}. Voice notes are ${voice.transcriptionReady ? "available" : "not configured yet"}. /voice explains audio replies. You can also send photos and PDF documents for me to read. Deleting a role requires your approval. I cannot send applications or emails.`,
+              `Tell me what you want to work on. I can research, manage tasks and notes, set reminders, compare roles, and remember preferences you ask me to keep. Browse /roles, /items, /schedules, /drafts or /briefing without a model call. Use /status for tracked steps, evidence and costs. Use /continue for paused tracked work or /workcancel to cancel it. Ask a quick side question with /btw at any time; it does not interrupt what I am working on. Web search is ${c.TAVILY_API_KEY || c.OPENROUTER_API_KEY ? "available" : "not configured yet"}. Voice notes are ${voice.transcriptionReady ? "available" : "not configured yet"}. /voice explains audio replies. You can also send photos and PDF documents for me to read. Deleting a role requires your approval. I cannot send applications or emails.`,
             );
           } else if (command === "/reset") {
             await assistant.resetConversation(user);

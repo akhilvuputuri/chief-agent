@@ -202,6 +202,10 @@ export class CustomAgent implements Agent {
     private specialists: { media?: ModelAdapter } = {},
     private modelFor?: (id: string) => ModelAdapter,
   ) {}
+  /** The coordinator's model, for a /btw aside asked before any turn since the start. */
+  get coordinatorModel() {
+    return this.model;
+  }
   async run(req: AgentRequest): Promise<AgentResponse> {
     if (req.childModel && !req.specialist)
       throw new Error("Only agent runs can select a model");
@@ -495,6 +499,15 @@ export class CustomAgent implements Agent {
             // Context/journal writes are await points, so recheck before starting a model.
             if (req.signal.aborted) throw new Stop("cancelled");
             if (req.shouldYield?.()) continue turn;
+            if (!req.specialist)
+              req.onModelCall?.({
+                model,
+                messages: input.messages,
+                cacheBreaks: input.cacheBreaks,
+                tools: offered,
+                effort,
+                runtimeContext: req.runtime?.context ?? "",
+              });
             // Live typing: each call is its own draft part, so a retry starts a fresh text.
             const onToolInput =
               req.draft && !req.specialist

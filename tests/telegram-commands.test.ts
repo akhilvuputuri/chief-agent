@@ -12,6 +12,7 @@ import {
   syncCommands,
   unlistedCommands,
 } from "../src/telegram-commands.js";
+import { asideCommand } from "../src/aside.js";
 
 /** Every slash command the message handler in src/telegram.ts names, read from its source. */
 async function handledCommands() {
@@ -25,6 +26,8 @@ async function handledCommands() {
     for (const name of m[1]!.split("|")) names.add(name);
   // String literals such as "/roles" and command === "/app".
   for (const m of source.matchAll(/"\/([a-z]+)"/g)) names.add(m[1]!);
+  // /btw is parsed by asideQuestion (src/aside.ts), which owns its pattern.
+  if (source.includes("asideQuestion(typed)")) names.add(asideCommand.command);
   return names;
 }
 

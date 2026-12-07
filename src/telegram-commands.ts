@@ -1,5 +1,6 @@
 import type { Api } from "grammy";
 import type { BotCommand } from "grammy/types";
+import { asideCommand } from "./aside.js";
 import { errorFields, opsLog } from "./ops-log.js";
 
 /**
@@ -11,6 +12,7 @@ export const ownerCommands: readonly BotCommand[] = [
   { command: "status", description: "Unfinished tracked tasks" },
   { command: "continue", description: "More budget for paused work" },
   { command: "cancel", description: "Cancel tracked work" },
+  asideCommand,
   { command: "briefing", description: "Today's tasks and notes" },
   { command: "items", description: "Saved tasks and notes" },
   { command: "schedules", description: "Reminders and briefings" },

@@ -918,6 +918,11 @@ export interface AgentRequest {
   /** Current host state a domain agent needs (for example pending Calendar approvals), by agent ID. */
   agentState?: (agentId: string) => Promise<unknown>;
   refreshContext?: () => Promise<void>;
+  /**
+   * Told each coordinator model call just before it is sent (never a child's), so a /btw aside
+   * can send the same prefix and read the prompt cache it writes (src/aside.ts).
+   */
+  onModelCall?: (call: import("./aside.js").ModelCall) => void;
   execution?: import("./execution.js").Execution;
   execute?: (input: unknown) => Promise<unknown>;
   signal?: AbortSignal;

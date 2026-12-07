@@ -20,7 +20,19 @@ import {
   saveConversationState,
 } from "./conversation-state.js";
 import { HistoryStore } from "./history.js";
-import type { Message } from "./model.js";
+import {
+  CHIEF_MAX_OUTPUT_TOKENS,
+  type Message,
+  type ModelAdapter,
+} from "./model.js";
+import {
+  ASIDE_NEEDS_WORK,
+  asideMessage,
+  asideReply,
+  forkedRequest,
+  nextTurnRequest,
+  type ForkPoint,
+} from "./aside.js";
 import type { Delivery } from "./answer.js";
 import { deliveredControls } from "./answer-controls.js";
 import { researchReads } from "./research-schema.js";
@@ -78,6 +90,8 @@ import {
 const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
   run(request: AgentRequest): Promise<AgentResponse>;
+  /** The coordinator's model, for a /btw aside asked before any turn (CustomAgent). */
+  readonly coordinatorModel?: ModelAdapter;
 }
 export type Incoming = {
   id?: string;
@@ -96,6 +110,9 @@ export type Incoming = {
   /** Whether that topic may start the turn with its agent (TELEGRAM_TOPICS=auto). */
   threadId?: number;
 };
+/** The provider prompt-cache key: one per owner, a pseudonym of the owner's id. */
+const ownerCacheKey = (user: string) =>
+  `chief-${createHash("sha256").update(user).digest("hex").slice(0, 16)}`;
 /** Open loops are context, not a requirement: a failed read must not fail the turn. */
 async function openLoopsContext(
   db: Database,
@@ -129,6 +146,13 @@ export class Assistant {
   private outgoing = new Map<string, { run: string; cancelled: boolean }>();
   /** Telegram live typing (src/telegram-draft.ts), set by the Telegram client when on. */
   liveDrafts?: import("./telegram-draft.js").LiveDrafts;
+  /** Each owner's latest foreground model call, which a /btw aside forks (src/aside.ts). */
+  private forks = new Map<string, ForkPoint>();
+  /** Asides being answered or delivered, by run. /cancel stops them too. */
+  private asides = new Map<
+    string,
+    { user: string; controller: AbortController }
+  >();
   interruptForInput(user: string, thread?: number) {
     const active = this.foreground.get(user);
     if (active && sameThread(active.threadId, thread)) {
@@ -309,6 +333,168 @@ export class Assistant {
       new HistoryStore(this.db).appendDelivery(user, run, reply),
     );
   }
+  /**
+   * Answers a /btw side question with one model call (src/aside.ts). It records no
+   * conversation input, takes no queue and sets no yield, so the running turn, its run id,
+   * its steering and its delivery fence are untouched. The call sends the coordinator's own
+   * prefix: the running turn's latest call when one is running, otherwise the stored
+   * conversation as the next turn will send it. No tool is dispatched.
+   */
+  async aside(
+    user: string,
+    question: string,
+    origin: { messageId?: number; threadId?: number } = {},
+  ): Promise<{ reply: string; runId: string }> {
+    await ensureUser(this.db, user);
+    const run = randomUUID();
+    const controller = new AbortController();
+    this.asides.set(run, { user, controller });
+    const execution = new Execution(
+      this.db,
+      user,
+      run,
+      controller.signal,
+      this.budget,
+    );
+    try {
+      await execution.start();
+      const active = this.foreground.get(user);
+      // Persisted before any wait; the answer is added with "aside.answered".
+      await event(this.db, user, run, "aside.received", {
+        question,
+        messageId: origin.messageId ?? null,
+        threadId: origin.threadId ?? null,
+        duringRun: active?.run ?? null,
+      });
+      const fork = this.forks.get(user);
+      const running = !!fork && fork.run === active?.run;
+      // No coordinator call since the process started: the same instructions and memories
+      // with no configuration or tools. Correct, but with nothing to read from cache.
+      const base = fork ?? {
+        model: this.agent.coordinatorModel,
+        tools: [],
+        effort: "medium" as const,
+        runtimeContext: "",
+        ...(await (async () => {
+          const selection = await new MemoryStore(this.db).select(user);
+          return { memories: selection.explicit, learned: selection.learned };
+        })()),
+      };
+      const { model, tools, effort } = base;
+      if (!model) throw new Error("No coordinator model for an aside");
+      let input: ReturnType<typeof forkedRequest>;
+      if (fork && running) input = forkedRequest(fork, question);
+      else {
+        const stored = await new HistoryStore(this.db).recent(user);
+        input = nextTurnRequest(
+          base,
+          stored.messages as Message[],
+          stored.omitted,
+          question,
+        );
+      }
+      await execution.trace("aside.started", {
+        mode: running ? "running_turn" : fork ? "next_turn" : "cold",
+        forkRun: fork?.run ?? null,
+      });
+      await execution.trace("model.started", {
+        model: model.model ?? null,
+        attempt: 0,
+        effort,
+      });
+      const started = Date.now();
+      const generation = await spending.run(
+        new Spending(this.db, user, run),
+        () =>
+          model.generate({
+            messages: input.messages,
+            cacheBreaks: input.cacheBreaks,
+            tools,
+            reasoning: effort,
+            maxOutputTokens: CHIEF_MAX_OUTPUT_TOKENS,
+            sessionId: run,
+            cacheKey: fork?.cacheKey ?? ownerCacheKey(user),
+            ...(running ? { replayScope: { user, run: fork!.run } } : {}),
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(this.budget.ms),
+            ]),
+          }),
+      );
+      await execution.trace("model.completed", {
+        model: generation.model ?? model.model,
+        requestedModel: model.model ?? null,
+        provider: generation.provider,
+        usage: generation.usage ?? null,
+        finishReason: generation.finishReason ?? null,
+        latencyMs: Date.now() - started,
+        effort,
+      });
+      const { reply, ignored } = asideReply(generation.message);
+      const answer = reply ?? ASIDE_NEEDS_WORK;
+      await event(this.db, user, run, "aside.answered", {
+        question,
+        answer,
+        ...(ignored.length ? { ignoredCalls: ignored } : {}),
+        // Only a real answer joins the conversation; the fallback says nothing new.
+        remember: reply !== undefined,
+      });
+      await execution.finish("answer");
+      return { reply: answer, runId: run };
+    } catch (error) {
+      this.asides.delete(run);
+      await execution
+        .finish(controller.signal.aborted ? "cancelled" : "failed")
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+  /** Whether an aside's answer may still be sent: /cancel withholds it. */
+  async isCurrentAside(user: string, run: string) {
+    const aside = this.asides.get(run);
+    return !!aside && aside.user === user && !aside.controller.signal.aborted;
+  }
+  /**
+   * The aside's answer was sent (or not). A sent answer joins the conversation after the turn
+   * that is running now, never inside it: the record waits its turn in the owner's queue, and
+   * the next turn records any left over before it reads history.
+   */
+  async finishAside(user: string, run: string, sent: boolean) {
+    this.asides.delete(run);
+    if (!sent) return;
+    await event(this.db, user, run, "aside.delivered");
+    void this.queue
+      .run(user, () => this.flushAsides(user))
+      .catch((error) =>
+        opsLog("aside.record_failed", "warn", {
+          runId: run,
+          ...errorFields(error),
+        }),
+      );
+  }
+  private async flushAsides(user: string) {
+    const rows = (
+      await this.db.query(
+        `SELECT d.run_id,a.data FROM events d
+         JOIN events a ON a.user_id=d.user_id AND a.run_id=d.run_id AND a.type='aside.answered'
+         WHERE d.user_id=$1 AND d.type='aside.delivered' AND (a.data->>'remember')::boolean
+           AND NOT EXISTS(SELECT 1 FROM events r WHERE r.user_id=d.user_id AND r.run_id=d.run_id AND r.type='aside.recorded')
+         ORDER BY d.id`,
+        [user],
+      )
+    ).rows;
+    const histories = new HistoryStore(this.db);
+    for (const row of rows) {
+      await this.commits.run(user, () =>
+        histories.appendAside(
+          user,
+          row.run_id,
+          asideMessage(String(row.data.question), String(row.data.answer)),
+        ),
+      );
+      await event(this.db, user, row.run_id, "aside.recorded");
+    }
+  }
   readonly capabilities = new Map<
     string,
     { user: string; run: string; expires: number }
@@ -385,6 +571,8 @@ export class Assistant {
     if (!id) {
       const active = this.foreground.get(user);
       if (active) this.controllers.get(active.run)?.abort();
+      for (const aside of this.asides.values())
+        if (aside.user === user) aside.controller.abort();
       const outgoing = this.outgoing.get(user);
       if (outgoing) outgoing.cancelled = true;
       const pending = await this.db.query(
@@ -647,6 +835,15 @@ export class Assistant {
       );
       await event(this.db, user, run, "turn.started");
       const histories = new HistoryStore(this.db);
+      // Asides answered and delivered since the last turn join the conversation first, so
+      // this turn sees them (normally already done right after the turn they were asked during).
+      if (!background)
+        await this.flushAsides(user).catch((error) =>
+          opsLog("aside.record_failed", "warn", {
+            runId: run,
+            ...errorFields(error),
+          }),
+        );
       const previousRun = background
         ? (
             await this.db.query(
@@ -1067,7 +1264,7 @@ export class Assistant {
       const request: AgentRequest = {
         runId: run,
         // One key per owner: a per-run key made every message's first call a cache miss.
-        cacheKey: `chief-${createHash("sha256").update(user).digest("hex").slice(0, 16)}`,
+        cacheKey: ownerCacheKey(user),
         capability,
         message,
         ...(images?.length ? { images } : {}),
@@ -1076,6 +1273,19 @@ export class Assistant {
         turnStart: history.length,
         managedDelivery,
         conversationSummary: conversation.summary,
+        // A /btw aside sends this turn's latest call as its prefix (src/aside.ts).
+        onModelCall: background
+          ? undefined
+          : (call) =>
+              this.forks.set(user, {
+                ...call,
+                user,
+                run,
+                cacheKey: request.cacheKey,
+                memories: request.memories,
+                learned: request.learned,
+                systemInstructions: request.systemInstructions,
+              }),
         shouldYield: background ? undefined : () => active.yield,
         steer: background
           ? undefined

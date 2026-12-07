@@ -79,6 +79,13 @@ export interface ModelAdapter {
     sessionId?: string;
     /** Sent as OpenRouter session_id instead of sessionId; prompt caches are partitioned by it. */
     cacheKey?: string;
+    /**
+     * The owner run whose recorded thinking states this call replays, in place of the call's
+     * own spending scope. A /btw aside (src/aside.ts) sends a running turn's messages under its
+     * own run; their thinking blocks need that turn's states to be rebuilt exactly as sent.
+     * Thinking blocks the call returns are then not recorded. Direct Anthropic route only.
+     */
+    replayScope?: { user: string; run: string };
     /** Coding opt-in: accept only confirmed complete provider responses. */
     requireComplete?: boolean;
     /**

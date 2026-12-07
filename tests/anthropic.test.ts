@@ -1317,6 +1317,61 @@ test("each replayed thinking block gets the exact state message it followed, reb
   thinkingStates.clear();
 });
 
+test("an aside replays a running turn's thinking with that turn's states, so its prefix matches the turn's (src/aside.ts)", async () => {
+  thinkingStates.clear();
+  const { model, requests } = adapter((call) =>
+    call <= 3
+      ? thinkingTurn(`sig-aside-${call}`, `toolu_a${call}`)
+      : sse(
+          stream([
+            { type: "thinking", thinking: "", signature: `sig-btw-${call}` },
+            ...reply,
+          ]),
+        ),
+  );
+  const turn: ModelMessage[] = [];
+  await scoped("owner-1", "run-1", async () => {
+    for (let call = 1; call <= 2; call++) {
+      const result = await run(model, chiefCall(turn, `State ${call}`));
+      turn.push(result.message, {
+        role: "tool",
+        tool_call_id: result.message.tool_calls![0]!.id,
+        content: `result ${call}`,
+      });
+    }
+    await run(model, chiefCall(turn, "State 3"));
+  });
+  const recorded = thinkingStates.entries;
+  // The aside sends call 3's messages without its state, then the question and its note.
+  const aside = [
+    ...chiefCall(turn, "State 3").slice(0, -1),
+    { role: "user" as const, content: "Quick question" },
+    { role: "system" as const, content: "Aside note" },
+  ];
+  const blocks = (body: any) =>
+    JSON.parse(
+      JSON.stringify(body.messages.flatMap((m: Block) => m.content)),
+      (k, v) => (k === "cache_control" ? undefined : v),
+    );
+  const coordinator = blocks(requests[2]!.body).slice(0, -1);
+  await scoped("owner-1", "aside-run", () =>
+    run(model, aside, { replayScope: { user: "owner-1", run: "run-1" } }),
+  );
+  assert.deepEqual(
+    blocks(requests[3]!.body).slice(0, coordinator.length),
+    coordinator,
+  );
+  // Its own thinking is not recorded against the turn.
+  assert.equal(thinkingStates.entries, recorded);
+  // Under its own scope the turn's states are missing and the prefix diverges.
+  await scoped("owner-1", "aside-run", () => run(model, aside));
+  assert.notDeepEqual(
+    blocks(requests[4]!.body).slice(0, coordinator.length),
+    coordinator,
+  );
+  thinkingStates.clear();
+});
+
 test("thinking states are scoped to the owner and run that recorded them", async () => {
   thinkingStates.clear();
   const { model, requests } = adapter((call) =>

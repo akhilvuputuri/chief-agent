@@ -741,7 +741,9 @@ export class AnthropicDirect implements ModelAdapter {
         output_config: { effort: input.reasoning },
         betas: [BETA],
       }) as unknown as BetaMessageStreamParams;
-    const scope = callScope();
+    const scope = input.replayScope
+      ? JSON.stringify(["run", input.replayScope.user, input.replayScope.run])
+      : callScope();
     const first = translate(input.messages, {
       scope,
       breaks: input.cacheBreaks,
@@ -905,8 +907,8 @@ export class AnthropicDirect implements ModelAdapter {
         usage,
       });
     // Remember the state each new thinking block followed (see ThinkingStates), for this
-    // call's scope only.
-    if (trailing && scope)
+    // call's scope only. A call that replays another run's states (an aside) adds none to it.
+    if (trailing && scope && !input.replayScope)
       for (const b of content)
         if (NATIVE.has(b.type))
           thinkingStates.remember(scope, b as unknown as Block, trailing);
