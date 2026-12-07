@@ -1,7 +1,7 @@
 # 235 — What can Telegram do for Chief that it was not using?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
-Status: tested on branch `claude/sharp-davinci-vtavw9` (commits `6f2221a` to `25783c6`, base `2d58225`); not yet independently reviewed, merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check. Full check: run (see Verification). Independent review: three reviewers approved `a2111f6`; the fixes for their findings (the commit after `1d3ba4e`) are pending re-review.
+Status: tested on branch `claude/sharp-davinci-vtavw9` (base `2d58225`); not yet independently reviewed, merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check. Full check: run (see Verification). Independent review: three reviewers approved `a2111f6`; a re-review of the fixes (`0bd7373`) requested one change, made in the next commit, which is pending re-review.
 
 ## User-visible problem and preceding iteration
 
@@ -136,6 +136,9 @@ Judgement calls a reviewer should check:
 - **Button colours follow the brief literally.** Some destructive confirms are green (Disconnect IBKR, library Disconnect and Cancel hold) and their keep-as-is buttons red. The responsibility and coding Start and Merge cards now also lose their live buttons after a decision.
 - **Picker removal.** The picker keyboard is removed on the first plain answer after any owner input that arrived after it, which can be a background answer.
 - **A tap whose update Telegram does not redeliver after a crash is lost.** This happens between the choice claim and `recordInput`; further taps answer "Already chosen.", and the owner can type the answer.
+
+  > **Update, 7 December 2026:** superseded by the first review round below. The input is now claimed and recorded before the tap is answered, and a later tap may choose when the earlier tap never became input.
+
 - **A job topic opens at the first message after Start, not at `coding_start`.** The Start card stays in Coding, which remains the index of jobs. A re-Start card after a scope change goes to the job's topic.
 - **The status line stays silent after one send with an unknown outcome** until the owner sends `/statusline on`.
 - **Batching adds latency.** A single forward waits 1 s, and a typed message of 3,000 or more characters waits 1.5 s. Ordinary short messages, photos, voice notes and commands are not delayed.
@@ -168,6 +171,12 @@ Judgement calls a reviewer should check:
   - A comment in `src/telegram-library-code.ts` said 15 minutes where the code says 20; corrected.
 - **Accepted, not changed (cosmetic):** a react-only acknowledgement shows briefly as a live draft; a draft request already in flight can land just after the answer; the status line stays frozen after a 5xx until `/statusline on`; reactions do not carry `disable_notification`.
 - **Tested, fixes:** `kite build` and `kite run format:check` pass; the focused run over 15 files (the 14 Telegram, aside and context-cache files plus `tests/db-hardening.test.ts`) passed 122 of 122, and `tests/telegram-commands.test.ts`, `tests/links.test.ts` and `tests/telegram-polling.test.ts` 51 of 51. `kite run check` was left to the integrating session.
+- **Re-review of `0bd7373` (7 December 2026, Claude Opus 5.5):** REQUEST CHANGES for one regression. Moving `/btw` outside the handler also moved it outside the handler's reply notification scope, so its answers went out silent day and night, against the tier table above. The next commit wraps the background answer in `notifying("reply", …)`, as the Listen tap already was. It also fixes the re-review's lower findings:
+  - A recorded tap whose turn then failed has a failed claim too, so the takeover rule treated it as a lost tap and a double tap could re-run the failed turn. A takeover now also requires that the earlier update was never recorded (`telegram.input_received`, which is written only after a full record).
+  - The `copy` description again says a button shows only its label, so text the owner must read stays in the reply.
+  - This entry's line on lost taps contradicted the fix; it has a dated note.
+- **Tested, re-review fixes:** a new test checks that a `/btw` answer finishing after its handler sends in the reply scope, and fails without the fix; a new step in the choice test shows a recorded tap whose turn failed refuses a later tap, and fails without the fix. `tests/telegram-aside.test.ts` 7 of 7, `tests/telegram-controls.test.ts` 11 of 11.
+- **Full check, tested at `0bd7373`:** 2,231 tests, 2,218 passed, 12 failed, 1 skipped. All 12 failures are the `home-files` and `home-skills` tests that fail identically on unchanged base `2d58225` here. (The total differs from the first run only in the retry group, where files that failed in the shared process are run one at a time; every regular group held as many tests or more.)
 - **Re-review of the fixed head: pending.**
 - **Environment note:** `kite ci` could not verify the session's TLS proxy (kite uses its bundled webpki roots), so `node_modules` was installed with `npm ci --no-audit --no-fund` from the unchanged lockfile. That is outside this repository's rule of kite-only installs; the hosted checks of the PR install with kite.
 - **Not run:** anything against a live bot or a real phone; paid evals; the replay suite.

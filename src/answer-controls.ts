@@ -45,7 +45,7 @@ export const answerControls = {
     .max(3)
     .optional()
     .describe(
-      "Copy-to-clipboard buttons for exact text the owner will paste elsewhere (a drafted message, code, reference, address).",
+      "Copy-to-clipboard buttons for exact text the owner will paste elsewhere (a drafted message, code, reference, address). A button shows only its label: keep text the owner must read in reply too.",
     ),
 };
 const controlsSchema = z.object(answerControls).strict();

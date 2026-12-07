@@ -555,7 +555,16 @@ async function lostTap(db: Database, user: string, update: number) {
       update,
     ])
   ).rows[0];
-  return row?.status === "failed";
+  if (row?.status !== "failed") return false;
+  // A failed claim means "never became input" only if the tap was never recorded: a
+  // recorded tap whose turn then failed must not be taken over (a double tap would re-run
+  // a failed turn that may have done part of its work). telegram.input_received is written
+  // only after a full record; a failed record fails its input and writes none.
+  const recorded = await db.query(
+    "SELECT 1 FROM events WHERE user_id=$1 AND type='telegram.input_received' AND (data->>'updateId')::bigint=$2 LIMIT 1",
+    [user, update],
+  );
+  return !recorded.rows.length;
 }
 
 /** The owner's words for a tapped choice; the reply anchor names the question. */

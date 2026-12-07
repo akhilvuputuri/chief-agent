@@ -6,6 +6,7 @@ import type { Assistant } from "../src/agent.js";
 import type { Delivery } from "../src/answer.js";
 import type { Database } from "../src/db.js";
 import { readConfig } from "../src/config.js";
+import { currentNotifyKind } from "../src/telegram-notify.js";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -177,6 +178,26 @@ test("/btw holds no update slot: the handler returns before the answer, and shut
   assert.equal(f.messages().at(-1)!.payload.text, "Slow answer");
   assert.deepEqual(f.statuses, ["completed"]);
   assert.equal(f.bot.backgroundRunning(), 0);
+});
+
+test("a /btw answer rings like a reply although it finishes after the handler returns", async () => {
+  const f = await fixture();
+  const release = deferred();
+  let kind: string | undefined;
+  f.state.aside = async (question) => {
+    await release.promise;
+    // The handler's own reply scope has closed by now; the answer is sent in this scope.
+    kind = currentNotifyKind();
+    return { reply: `Answer to ${question}`, runId: randomUUID() };
+  };
+  await f.bot.handleUpdate(update(1, { text: "/btw quick one" }));
+  await new Promise((done) => setTimeout(done, 10));
+  // Outside any handler, a send is an unlabelled notice (silent).
+  assert.equal(currentNotifyKind(), "notice");
+  release.resolve();
+  await f.bot.asidesIdle();
+  assert.equal(kind, "reply");
+  assert.equal(f.messages().at(-1)!.payload.text, "Answer to quick one");
 });
 
 test("a /btw from anyone but the owner is ignored without a reply", async () => {

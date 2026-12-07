@@ -660,6 +660,21 @@ test("a tap is claimed and recorded before it is answered, and a choice whose ta
       .text,
     "Already chosen.",
   );
+  // A tap that was recorded and whose turn then failed (its claim is failed too) is not a
+  // lost tap: a later tap is refused, so a double tap never re-runs a failed turn.
+  await f.db.query(
+    "UPDATE inbound_updates SET status='failed' WHERE update_id=6",
+  );
+  await f.db.query(
+    "UPDATE inbound_updates SET status='failed' WHERE update_id=5",
+  );
+  await f.bot.handleUpdate(f.tap(7, 501, data[1]) as any);
+  assert.equal(f.requests.length, 4);
+  assert.equal(
+    f.calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.payload
+      .text,
+    "Already chosen.",
+  );
 });
 
 test("a later tap that takes over an unclaimed choice settles the earlier update, so only one becomes input", async (t) => {

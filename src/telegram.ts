@@ -1395,20 +1395,23 @@ export function telegram(
       if (!claimed.rows.length) return;
       // The model call can take up to the turn budget, so it finishes outside the handler
       // instead of holding one of the runner's update slots. The update is claimed above;
-      // answerAside settles it.
-      const work = answerAside({
-        db,
-        api: bot.api,
-        assistant,
-        views,
-        user,
-        chat: String(ctx.chat.id),
-        // Its own topic: a reply cannot cross topics.
-        thread: threadOf(ctx.message),
-        messageId: ctx.message.message_id,
-        updateId: ctx.update.update_id,
-        question: aside,
-      }).catch(async (error) => {
+      // answerAside settles it. The answer replies to the owner's message, so it rings like
+      // a reply after the handler's own reply scope has closed (as Listen does).
+      const work = notifying("reply", () =>
+        answerAside({
+          db,
+          api: bot.api,
+          assistant,
+          views,
+          user,
+          chat: String(ctx.chat.id),
+          // Its own topic: a reply cannot cross topics.
+          thread: threadOf(ctx.message),
+          messageId: ctx.message.message_id,
+          updateId: ctx.update.update_id,
+          question: aside,
+        }),
+      ).catch(async (error) => {
         opsLog("aside.failed", "warn", errorFields(error));
         await db
           .query(
