@@ -467,3 +467,7 @@ export function withTelegramSendGuard<T>(
 ) {
   return guard ? sendGuard.run(guard, send) : send();
 }
+/** The delivery guard of the send being made now, if its caller set one. */
+export function currentSendGuard() {
+  return sendGuard.getStore();
+}

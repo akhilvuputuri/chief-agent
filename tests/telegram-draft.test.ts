@@ -586,9 +586,9 @@ async function clientFixture(liveTyping: "on" | "off") {
 test("the draft is replaced by the normal answer send, and nothing is drafted after it", async () => {
   const f = await clientFixture("on");
   await f.message(1, "Tell me");
-  const methods = f.sent
-    .map((s) => s.method)
-    .filter((m) => m !== "sendChatAction");
+  // Presence calls (typing, the turn's reactions on the owner's message) are not sends.
+  const presence = new Set(["sendChatAction", "setMessageReaction"]);
+  const methods = f.sent.map((s) => s.method).filter((m) => !presence.has(m));
   const answer = methods.indexOf("sendMessage");
   assert.ok(answer > 0, methods.join());
   assert.ok(methods.slice(0, answer).every((m) => m === "sendMessageDraft"));
@@ -601,7 +601,7 @@ test("the draft is replaced by the normal answer send, and nothing is drafted af
   assert.equal(off.assistant.liveDrafts, undefined);
   await off.message(1, "Tell me");
   assert.deepEqual(
-    off.sent.map((s) => s.method).filter((m) => m !== "sendChatAction"),
+    off.sent.map((s) => s.method).filter((m) => !presence.has(m)),
     ["sendMessage"],
   );
 });

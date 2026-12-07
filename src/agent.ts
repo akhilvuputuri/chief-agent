@@ -1855,6 +1855,25 @@ export class Assistant {
         (output.stopReason ?? "answer") === "answer"
           ? { silent: true }
           : {}),
+        // An FYI acknowledged with a reaction: only a foreground reply to the owner's own
+        // Telegram message that ended with a plain answer, no approval and nothing to show
+        // (answer controls included: a poll, choices, a request or copy buttons).
+        ...(!background &&
+        managedDelivery &&
+        output.reactOnly &&
+        !approvals.length &&
+        !output.choices &&
+        !output.poll &&
+        !output.request &&
+        !output.copy?.length &&
+        (output.stopReason ?? "answer") === "answer" &&
+        !output.canvases?.length &&
+        !output.records?.length &&
+        !output.numbers?.length &&
+        !output.sections?.length &&
+        !output.sources?.length
+          ? { reaction: output.reactOnly }
+          : {}),
         ...(!background
           ? {
               inputRevision: active.revision,

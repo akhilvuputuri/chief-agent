@@ -46,6 +46,14 @@ const schema = z.object({
     .string()
     .regex(quietHoursPattern, "Use HH:MM-HH:MM, for example 23:00-08:00")
     .default("23:00-08:00"),
+  // Owner's quiet hours for Telegram notifications, Asia/Singapore time (src/telegram-notify.ts).
+  // Inside the window everything Chief sends on its own arrives silently, except a reminder;
+  // a reply to a message the owner just sent still rings. Empty turns it off. Separate from
+  // CODING_QUIET_HOURS, which holds coding progress back instead.
+  QUIET_HOURS: z
+    .string()
+    .regex(quietHoursPattern, "Use HH:MM-HH:MM, for example 23:00-07:00")
+    .default("23:00-07:00"),
   MINIAPP_ORIGIN: z
     .union([
       z.literal(""),
@@ -227,6 +235,7 @@ export const RUNTIME_SETTINGS = [
   "IBKR_ORDER_DRAFTS",
   "IBKR_DRAFT_MAX_USD",
   "CODING_QUIET_HOURS",
+  "QUIET_HOURS",
   // PORT is deployment wiring (Compose ports, health checks), not behaviour; it stays in the environment.
 ] as const satisfies readonly (keyof z.infer<typeof schema>)[];
 type RuntimeSetting = (typeof RUNTIME_SETTINGS)[number];

@@ -40,6 +40,23 @@ interface State {
   extra?: InlineKeyboardButton[][];
 }
 const ttl = 7 * 86400000;
+/** Progress edits to one run's status message are at least this far apart. */
+export const PROGRESS_EDIT_MS = 10_000;
+/** A run's status message is forgotten after this long, even if its run never answered. */
+const progressTtl = 60 * 60_000;
+/** One run's silent progress message: sent once, then edited with the latest line. */
+interface Progress {
+  chat: string;
+  extra: { message_thread_id?: number };
+  message?: number;
+  lastEdit: number;
+  pending?: { text: string; entities?: unknown[] };
+  guard?: () => Promise<boolean>;
+  timer?: NodeJS.Timeout;
+  chain: Promise<void>;
+  closed: boolean;
+  created: number;
+}
 export const viewCallback = /^v:([0-9a-f]{32}):(\d{1,6}):(\d{1,3})$/;
 const uuid = (hex: string) =>
   `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
@@ -96,6 +113,9 @@ const target = (
 /** Read-only UI controller. The mutable event is view state, not an approval or tool receipt.
  * SQL leases serialize edits across handlers; callback actions come only from the saved keyboard. */
 export class TelegramViews {
+  /** Whether a live draft is on screen for this owner (set by the Telegram client). */
+  liveDraftShowing?: (user: string) => boolean;
+  private progressMessages = new Map<string, Progress>();
   constructor(
     private db: Database,
     private api: ViewApi,
@@ -295,6 +315,136 @@ export class TelegramViews {
       throw error;
     }
   }
+  /**
+   * Forgets a run's progress message: a waiting edit is dropped, and the message itself is
+   * kept, because receipts and owner replies refer to its id. Called when the run's answer
+   * is delivered and when its turn ends.
+   */
+  endProgress(user: string, run: string) {
+    this.closeProgress(`${user}:${run}`);
+  }
+  private closeProgress(key: string) {
+    const state = this.progressMessages.get(key);
+    if (!state) return;
+    state.closed = true;
+    clearTimeout(state.timer);
+    state.timer = undefined;
+    this.progressMessages.delete(key);
+  }
+  /**
+   * Progress for one run is one silent message (7 December 2026). The first line is sent
+   * with disable_notification; later lines edit that message, at most once every
+   * PROGRESS_EDIT_MS, and lines that arrive in between are coalesced to the latest. Only the
+   * first send is awaited; edits run on a timer and never hold the turn.
+   */
+  private async progressOnce(
+    user: string,
+    to: Chat,
+    text: string,
+    run: string,
+    guard?: () => Promise<boolean>,
+  ) {
+    // A status line is one message; a longer line keeps its first chunk.
+    const part = formatTelegram(tidyOwnerText(text))[0];
+    if (!part?.text.trim()) return;
+    for (const [key, old] of this.progressMessages)
+      if (old.created < this.now() - progressTtl) this.closeProgress(key);
+    const key = `${user}:${run}`;
+    let state = this.progressMessages.get(key);
+    if (!state) {
+      const { id, extra } = target(to);
+      state = {
+        chat: id,
+        extra,
+        lastEdit: 0,
+        chain: Promise.resolve(),
+        closed: false,
+        created: this.now(),
+      };
+      this.progressMessages.set(key, state);
+    }
+    const s = state;
+    const step = s.chain.then(async () => {
+      if (s.closed) return;
+      if (s.message === undefined) {
+        // Sending would clear the live draft of the answer being written (telegram-draft.ts);
+        // the draft already shows the turn is alive, so this line is skipped.
+        if (this.liveDraftShowing?.(user)) return;
+        if (guard && !(await guard())) return;
+        const sent = await this.sendMessage(
+          s.chat,
+          part.text,
+          {
+            ...s.extra,
+            entities: part.entities,
+            link_preview_options: { is_disabled: true },
+            disable_notification: true,
+          },
+          guard,
+        );
+        if (!sent) return;
+        // Without a message id there is nothing to edit; the next line sends again.
+        if (typeof sent.message_id === "number") {
+          s.message = sent.message_id;
+          s.lastEdit = this.now();
+        }
+        await event(this.db, user, run, "telegram.message_sent", {
+          messageId: sent.message_id,
+          threadId: sentThread(sent, s.extra.message_thread_id) ?? null,
+          kind: "progress",
+        });
+        return;
+      }
+      s.pending = part;
+      s.guard = guard;
+      const wait = s.lastEdit + PROGRESS_EDIT_MS - this.now();
+      if (wait <= 0) await this.flushProgress(s);
+      else if (!s.timer) {
+        s.timer = setTimeout(() => {
+          s.timer = undefined;
+          s.chain = s.chain.then(() => this.flushProgress(s));
+        }, wait);
+        s.timer.unref?.();
+      }
+    });
+    s.chain = step.catch(() => {});
+    await step;
+  }
+  /** Applies the latest waiting progress line to the status message. Never throws. */
+  private async flushProgress(s: Progress) {
+    clearTimeout(s.timer);
+    s.timer = undefined;
+    const part = s.pending;
+    s.pending = undefined;
+    if (s.closed || !part || s.message === undefined) return;
+    try {
+      if (s.guard && !(await s.guard())) return;
+      await this.api.editMessageText(
+        s.chat,
+        s.message,
+        part.text,
+        {
+          entities: part.entities,
+          link_preview_options: { is_disabled: true },
+        } as Parameters<Api["editMessageText"]>[3],
+        AbortSignal.timeout(10000) as unknown as Parameters<
+          Api["editMessageText"]
+        >[4],
+      );
+      s.lastEdit = this.now();
+    } catch (error) {
+      s.lastEdit = this.now();
+      const e = error as { error_code?: number; description?: string };
+      if (/not modified/i.test(String(e.description ?? ""))) return;
+      opsLog("telegram.progress_edit_failed", "warn", {
+        httpStatus: typeof e.error_code === "number" ? e.error_code : undefined,
+        ...errorFields(error),
+      });
+      // Telegram refused the edit (the message is gone or can no longer be edited): the
+      // next line starts a new status message. Any other failure keeps this one.
+      if (e.error_code === 400) s.message = undefined;
+    }
+  }
   private async deliverOnce(
     user: string,
     to: Chat,
@@ -303,6 +453,11 @@ export class TelegramViews {
     guard?: () => Promise<boolean>,
     buttons?: InlineKeyboardButton[][],
   ) {
+    if (kind === "progress" && typeof input !== "string" && input.runId)
+      return this.progressOnce(user, to, input.reply, input.runId, guard);
+    // The answer supersedes the run's progress: a waiting status edit is dropped.
+    if (kind === "answer" && typeof input !== "string" && input.runId)
+      this.endProgress(user, input.runId);
     const delivery = typeof input === "string" ? { reply: input } : input;
     const { id: chat, extra } = target(to);
     // Model-written answers and progress lose internal names and long IDs; schedules keep their text.
@@ -389,6 +544,8 @@ export class TelegramViews {
           ...extra,
           entities: part.entities,
           link_preview_options: { is_disabled: true },
+          // Progress without a run to coalesce into is still silent.
+          ...(kind === "progress" ? { disable_notification: true } : {}),
         };
         let sent;
         try {

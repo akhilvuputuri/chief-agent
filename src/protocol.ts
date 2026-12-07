@@ -946,6 +946,8 @@ export interface AgentResponse extends Answer {
   poll?: import("./answer-controls.js").AnswerControls["poll"];
   request?: import("./answer-controls.js").AnswerControls["request"];
   copy?: import("./answer-controls.js").AnswerControls["copy"];
+  /** finish_turn's reactOnly, as the model gave it; the host decides whether it applies. */
+  reactOnly?: (typeof import("./answer.js").ACKNOWLEDGEMENT_REACTIONS)[number];
 }
 export const agentResponse = z.object({
   interrupted: z.boolean().optional(),

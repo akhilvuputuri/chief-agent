@@ -30,6 +30,15 @@ import {
   sentThread,
 } from "./telegram-topics.js";
 import { jobForThread } from "./coding/job-topics.js";
+import { notificationTiers, notifying } from "./telegram-notify.js";
+import { retryFloodControl } from "./telegram-retry.js";
+import {
+  keepTyping,
+  TurnReactions,
+  turnReaction,
+} from "./telegram-presence.js";
+import { parseQuietHours } from "./coding/notices.js";
+import { HistoryStore } from "./history.js";
 import { calendarCard, validateDraft } from "./calendar-draft.js";
 import { GoogleAuthError } from "./calendar.js";
 import {
@@ -136,20 +145,32 @@ export function telegram(
   const linkChoiceWork = new Set<Promise<unknown>>();
   const listenWork = new Set<Promise<unknown>>();
   routeUnthreadedToMain(bot.api, topics, ids);
+  // Wraps the router: notification tiers decide disable_notification, and a flood-control
+  // 429 is retried through the router again (src/telegram-notify.ts, src/telegram-retry.ts).
+  notificationTiers(bot.api, ids, parseQuietHours(c.QUIET_HOURS));
+  retryFloodControl(bot.api);
+  const reactions = new TurnReactions(bot.api);
+  // Whatever a handler sends answers something the owner just did, so it rings.
+  bot.use((_ctx, next) => notifying("reply", next));
   const statusLine = new StatusLine(db, bot.api, topics, {
     coding: !!assistant.tools?.coding,
   });
   const briefingAudio = new BriefingAudio(db, voice, bot.api);
   // Live typing and its Stop button (src/telegram-draft.ts); off leaves no handler and no drafts.
-  if (c.TELEGRAM_LIVE_TYPING === "on")
-    installLiveTyping({
-      bot,
-      db,
-      assistant,
-      topics,
-      owners: ids,
-      spokenReplies: c.VOICE_REPLIES === "true",
-    });
+  const liveDrafts =
+    c.TELEGRAM_LIVE_TYPING === "on"
+      ? installLiveTyping({
+          bot,
+          db,
+          assistant,
+          topics,
+          owners: ids,
+          spokenReplies: c.VOICE_REPLIES === "true",
+        })
+      : undefined;
+  // A new message would clear a live draft: while one shows, a progress line that would
+  // start a new status message is skipped (edits to an existing one are fine).
+  if (liveDrafts) views.liveDraftShowing = (user) => liveDrafts.showing(user);
   // A decided card keeps one greyed, untappable record of the decision instead of its
   // buttons. The record is cosmetic: if Telegram refuses it, the buttons are removed as
   // before, with the same errors as before.
@@ -712,10 +733,10 @@ export function telegram(
       .answerCallbackQuery({ text: "Preparing the audio…" })
       .catch(() => {});
     const thread = threadOf(ctx.callbackQuery.message);
-    // Speech can take most of a minute, so it finishes outside the handler.
-    const work = briefingAudio
-      .listen(user, ctx.match[1]!, thread)
-      .then(async (notice) => {
+    // Speech can take most of a minute, so it finishes outside the handler. The audio
+    // answers the owner's tap, so it rings like a reply after the handler has returned.
+    const work = notifying("reply", () =>
+      briefingAudio.listen(user, ctx.match[1]!, thread).then(async (notice) => {
         await db.query(
           "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
           [ctx.update.update_id],
@@ -724,16 +745,16 @@ export function telegram(
           await bot.api
             .sendMessage(user, notice, inThread(thread))
             .catch(() => {});
-      })
-      .catch(async (error) => {
-        opsLog("briefing.listen_failed", "warn", errorFields(error));
-        await db
-          .query(
-            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
-            [ctx.update.update_id],
-          )
-          .catch(() => {});
-      });
+      }),
+    ).catch(async (error) => {
+      opsLog("briefing.listen_failed", "warn", errorFields(error));
+      await db
+        .query(
+          "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+          [ctx.update.update_id],
+        )
+        .catch(() => {});
+    });
     listenWork.add(work);
     void work.finally(() => listenWork.delete(work));
   });
@@ -749,11 +770,19 @@ export function telegram(
     other?: Parameters<Bot["api"]["sendMessage"]>[2],
   ) => Promise<unknown>;
   /** What a turn's error handling needs: the delivery fence and the run being delivered. */
-  type Delivering = { guard?: () => Promise<boolean>; run?: string };
+  type Delivering = {
+    guard?: () => Promise<boolean>;
+    run?: string;
+    /** The owner's message was marked 👀: a turn that throws marks it 🤷. */
+    started?: boolean;
+    /** The run whose silent progress message the handler closes when it ends. */
+    progressRun?: string;
+  };
   /**
    * Answers a prepared owner input and delivers the reply, its approval cards and media.
    * Shared by typed messages and by tapped or voted input (answer controls), so every
-   * input gets the same ordering, delivery fences and cards.
+   * input gets the same ordering, delivery fences and cards. `message` is the owner's own
+   * Telegram message for a typed input: it carries the turn's presence reactions.
    */
   const respondAndDeliver = async (
     user: string,
@@ -762,36 +791,55 @@ export function telegram(
     thread: number | undefined,
     say: Say,
     track: Delivering,
+    message?: number,
   ) => {
-    // Explicit thread: grammY's helper copies message_thread_id even for General
-    // messages, and a typing indicator must never fail the turn.
-    await bot.api
-      .sendChatAction(user, "typing", inThread(thread))
-      .catch(() => {});
-    const reply = await assistant.respondDetailed(
+    // Presence (src/telegram-presence.ts): 👀 on the owner's message, and a typing
+    // indicator renewed until the turn ends, resting while a live draft shows the answer
+    // being written. Explicit thread: grammY's helper copies message_thread_id even for
+    // General messages. Neither can fail or delay the turn.
+    if (message !== undefined) {
+      track.started = true;
+      void reactions.working(user, message, thread);
+    }
+    const stopTyping = keepTyping(
+      bot.api,
       user,
-      prepared.message,
-      async (text, runId) => {
-        const guard = () =>
-          runId ? assistant.isCurrentRun(user, runId) : Promise.resolve(false);
-        if (await guard())
-          await views.deliver(
-            user,
-            {
-              id: user,
-              thread:
-                runId && assistant.deliveryThread
-                  ? await assistant.deliveryThread(user, runId)
-                  : thread,
-            },
-            { reply: text, runId },
-            "progress",
-            guard,
-          );
-      },
-      prepared.images,
-      { id: inputId },
+      inThread(thread),
+      undefined,
+      () => liveDrafts?.showing(user) ?? false,
     );
+    let reply: Awaited<ReturnType<typeof assistant.respondDetailed>>;
+    try {
+      reply = await assistant.respondDetailed(
+        user,
+        prepared.message,
+        async (text, runId) => {
+          const guard = () =>
+            runId
+              ? assistant.isCurrentRun(user, runId)
+              : Promise.resolve(false);
+          if (await guard())
+            await views.deliver(
+              user,
+              {
+                id: user,
+                thread:
+                  runId && assistant.deliveryThread
+                    ? await assistant.deliveryThread(user, runId)
+                    : thread,
+              },
+              { reply: text, runId },
+              "progress",
+              guard,
+            );
+        },
+        prepared.images,
+        { id: inputId },
+      );
+    } finally {
+      stopTyping();
+    }
+    if (reply.runId) track.progressRun = reply.runId;
     const deliveryGuard = () => assistant.isCurrentDelivery(user, reply);
     track.guard = deliveryGuard;
     if (reply.reply || reply.notices?.length) track.run = reply.runId;
@@ -873,8 +921,34 @@ export function telegram(
             },
           });
       }
+      // The messages this run answered: the owner's inputs it consumed, and this one.
+      const answered = reply.runId
+        ? await consumedMessages(db, user, reply.runId)
+        : [];
+      if (message !== undefined && !answered.includes(message))
+        answered.push(message);
+      // An FYI the model acknowledged with a reaction (finish_turn reactOnly): the
+      // reaction replaces the message, and the stored reply counts as delivered. If
+      // Telegram refuses the reaction, or there is no owner message to react to, the reply
+      // is sent as text instead.
+      let reacted = false;
+      if (reply.reaction && reply.runId && reply.reply && answered.length) {
+        reacted = await reactions.finished(
+          user,
+          answered,
+          replyThread,
+          reply.reaction,
+        );
+        if (reacted) {
+          await new HistoryStore(db).markDelivered(user, reply.runId);
+          await event(db, user, reply.runId, "telegram.reacted", {
+            emoji: reply.reaction,
+            messages: answered.length,
+          });
+        }
+      }
       let actualThread = replyThread;
-      if (reply.reply)
+      if (reply.reply && !reacted)
         await topics.deliver(
           user,
           replyThread
@@ -903,7 +977,15 @@ export function telegram(
               );
           },
         );
-      if (reply.reply && reply.runId)
+      // How the turn ended, on the messages it answered; never awaited by the turn.
+      if (!reacted && answered.length)
+        void reactions.finished(
+          user,
+          answered,
+          replyThread,
+          turnReaction(reply.reason),
+        );
+      if (reply.reply && reply.runId && !reacted)
         await sendSlowPointer(
           bot,
           db,
@@ -914,6 +996,7 @@ export function telegram(
         );
       if (
         reply.reply &&
+        !reacted &&
         reply.voiceReply &&
         c.VOICE_REPLIES === "true" &&
         (await deliveryGuard())
@@ -2145,6 +2228,7 @@ export function telegram(
           thread,
           (text, other) => ctx.reply(text, other),
           track,
+          ctx.message.message_id,
         );
       // Still processing unless this batch part already failed on its own.
       await db.query(
@@ -2153,6 +2237,8 @@ export function telegram(
       );
     } catch (error) {
       slot?.abandon();
+      if (track.started)
+        void reactions.failed(ctx.chat.id, ctx.message.message_id);
       await assistant.failInput(user, inputId);
       if (prepared && prepared.inputId !== inputId)
         await assistant.failInput(user, prepared.inputId);
@@ -2163,6 +2249,7 @@ export function telegram(
       if (!track.guard || (await track.guard()))
         await ctx.reply(failureNotice(error));
     } finally {
+      if (track.progressRun) views.endProgress(user, track.progressRun);
       if (track.run) await assistant.finishDelivery?.(user, track.run);
     }
   });
@@ -2179,6 +2266,8 @@ export function telegram(
     linkChoicesIdle: () => Promise.all([...linkChoiceWork]),
     /** Settles once no inbound batch is open or being joined (tests). */
     batchesIdle: () => batches.idle(),
+    /** Settles once every reaction asked for so far has been sent or failed (tests). */
+    reactionsIdle: () => reactions.idle(),
   });
 }
 
@@ -2187,6 +2276,23 @@ function failureNotice(error: unknown) {
   return (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH"
     ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
     : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Recordings must be under ${describeBytes(limits.recordingBytes)}, images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`;
+}
+
+/** Telegram message ids of the owner inputs a run consumed; empty if they cannot be read. */
+async function consumedMessages(db: Database, user: string, run: string) {
+  try {
+    return (
+      await db.query(
+        "SELECT metadata->>'messageId' AS id FROM conversation_inputs WHERE user_id=$1 AND run_id=$2 AND metadata ? 'messageId' ORDER BY ordinal",
+        [user, run],
+      )
+    ).rows
+      .map((row) => Number(row.id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+  } catch (error) {
+    opsLog("telegram.reaction_targets_failed", "warn", errorFields(error));
+    return [];
+  }
 }
 
 const approvalSends = new SerialQueue();
@@ -2491,6 +2597,18 @@ async function sendApprovalMessage(
   options: Parameters<Bot["api"]["sendMessage"]>[2],
   guard?: () => Promise<boolean>,
 ) {
+  // An approval card rings (in the owner's own turn it rings as a reply, even at night).
+  return notifying("approval", () =>
+    sendApprovalMessageOnce(bot, user, text, options, guard),
+  );
+}
+async function sendApprovalMessageOnce(
+  bot: Bot,
+  user: string,
+  text: string,
+  options: Parameters<Bot["api"]["sendMessage"]>[2],
+  guard?: () => Promise<boolean>,
+) {
   try {
     return await withTelegramSendGuard(guard, () =>
       bot.api.sendMessage(user, text, options),
@@ -2603,9 +2721,11 @@ export async function sendSlowPointer(
   );
   if (!claim.rows.length) return;
   try {
+    // Silent: the reply itself already rang in its topic.
     const sent = await bot.api.sendMessage(
       user,
       "Your reply is ready in the topic where you asked.",
+      { disable_notification: true },
     );
     await event(db, user, run, "telegram.slow_pointer_sent", {
       messageId: sent.message_id,

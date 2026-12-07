@@ -57,6 +57,22 @@ export const answerFields = {
 export const answerSchema = z
   .object({ reply: z.string().min(1).max(50000), ...answerFields })
   .strict();
+/**
+ * Emoji finish_turn may use to acknowledge an FYI instead of replying: a subset of the
+ * reactions Telegram lets a bot set (ReactionTypeEmoji, Bot API 7.0), without the ones the
+ * host uses for turn state (👀 🤔 🤷) and without variation selectors a model could vary.
+ */
+export const ACKNOWLEDGEMENT_REACTIONS = [
+  "👍",
+  "👌",
+  "🙏",
+  "🫡",
+  "🤝",
+  "🎉",
+  "🔥",
+  "😁",
+  "💯",
+] as const;
 const finishShape = answerSchema.extend({
   reason: z.enum(["answer", "awaiting_user", "awaiting_approval"]),
   ...answerControls,
@@ -65,6 +81,12 @@ const finishShape = answerSchema.extend({
     .optional()
     .describe(
       "Only in a run of a scheduled routine, or a run a command asked for with chief wake: true when this run found nothing the owner needs to hear. Nothing is sent; reply is then one line saying what was checked. Ignored anywhere else.",
+    ),
+  reactOnly: z
+    .enum(ACKNOWLEDGEMENT_REACTIONS)
+    .optional()
+    .describe(
+      "Only for a pure acknowledgement: the owner's message is an FYI that needs no answer (for example 'done', 'thanks', 'paid it', 'I'm home'). Chief then reacts to that message with this one emoji and sends no message; reply is still required, one short line of what you acknowledged, kept in the conversation but not sent. Never use it when the owner asked anything, when you did or found something they should read, or when a question or approval waits. Applies only to a reply to the owner's own message with reason answer; ignored anywhere else.",
     ),
 });
 /** finish_turn, with the rules that span fields (answer-controls.ts). */
@@ -84,6 +106,12 @@ export type Delivery = Answer & {
    * host from finish_turn's silent, only for a routine's run that ended with an answer.
    */
   silent?: boolean;
+  /**
+   * Host-only: acknowledge the owner's message with this reaction instead of sending the
+   * reply. Set by the host from finish_turn's reactOnly, only for a foreground reply to an
+   * owner's Telegram message that ended with an answer and nothing else to show.
+   */
+  reaction?: (typeof ACKNOWLEDGEMENT_REACTIONS)[number];
   /** Host-only delivery fence; never accepted from a model answer. */
   inputRevision?: number;
   voiceReply?: boolean;

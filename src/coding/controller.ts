@@ -69,6 +69,7 @@ import { storable } from "../storable.js";
 import { ownerProgress } from "./progress-text.js";
 import { seal, open } from "../secret-box.js";
 import { errorFields, opsLog } from "../ops-log.js";
+import { notifying } from "../telegram-notify.js";
 import { ModelError } from "../model.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropicUsage, type AnthropicPrices } from "../anthropic.js";
@@ -3571,7 +3572,10 @@ export class CodingController {
           return;
         }
         if (status) {
-          await this.deliverStatus(e, j, send, options, quiet, ctx);
+          // A status message, sent or edited, is progress: it never rings.
+          await notifying("status", () =>
+            this.deliverStatus(e, j, send, options, quiet, ctx),
+          );
           return;
         }
         if (e.event_key === "cancelled") {
@@ -3912,14 +3916,9 @@ export class CodingController {
     }
     const target = (await options.route?.(j)) ?? codingDestination(e.payload);
     ctx.attempted = true;
-    const receipt = (await send(
-      j.user_id,
-      target,
-      text,
-      undefined,
-      undefined,
-      [e.job_id],
-    )) as { message_id?: number } | undefined;
+    const receipt = (await send(j.user_id, target, text, undefined, undefined, [
+      e.job_id,
+    ])) as { message_id?: number } | undefined;
     const id = receipt?.message_id;
     const saved = await this.saveStatus(
       e.job_id,

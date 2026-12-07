@@ -1,5 +1,10 @@
 import { MediaOutbox } from "./media-outbox.js";
 import { sendRunMedia } from "./telegram-media.js";
+import {
+  notifying,
+  notifyingByDefault,
+  workNotifyKind,
+} from "./telegram-notify.js";
 import { editCodingStatus, sendCodingDelivery } from "./coding/delivery.js";
 import { parseQuietHours } from "./coding/notices.js";
 import { selectCodingBackend } from "./coding/backend.js";
@@ -510,35 +515,38 @@ const newsBulletin = new NewsBulletin(
   newsFetcher,
   (user) => allowed.has(user),
   async (user, payload) => {
-    await topics.deliver(
-      user,
-      payload.destination ?? { kind: "topic", topic: "news" },
-      async (thread, notice) => {
-        const sent = await bot.api.sendMessage(
-          user,
-          [notice, payload.text].filter(Boolean).join("\n\n"),
-          {
-            ...thread,
-            link_preview_options: { is_disabled: true },
-            ...(payload.items?.length
-              ? {
-                  reply_markup: {
-                    inline_keyboard: saveKeyboard(payload.items),
-                  },
-                }
-              : {}),
-          },
-        );
-        await recordFeedSent(
-          db,
-          user,
-          payload.editionId,
-          "news",
-          sent,
-          thread.message_thread_id,
-        );
-        return sent;
-      },
+    // A feed post is silent (src/telegram-notify.ts).
+    await notifying("feed", () =>
+      topics.deliver(
+        user,
+        payload.destination ?? { kind: "topic", topic: "news" },
+        async (thread, notice) => {
+          const sent = await bot.api.sendMessage(
+            user,
+            [notice, payload.text].filter(Boolean).join("\n\n"),
+            {
+              ...thread,
+              link_preview_options: { is_disabled: true },
+              ...(payload.items?.length
+                ? {
+                    reply_markup: {
+                      inline_keyboard: saveKeyboard(payload.items),
+                    },
+                  }
+                : {}),
+            },
+          );
+          await recordFeedSent(
+            db,
+            user,
+            payload.editionId,
+            "news",
+            sent,
+            thread.message_thread_id,
+          );
+          return sent;
+        },
+      ),
     );
   },
   undefined,
@@ -800,7 +808,8 @@ if (c.IBKR_PORTFOLIO === "on") {
     auth,
     mcp,
     (user) => owners.has(user),
-    (user, text) => notifyUser(user, text),
+    // "Access has ended ... send /portfolio connect": the owner has to act, so it rings.
+    (user, text) => notifying("warning", () => notifyUser(user, text)),
     Date.now,
     drafts ? new OrderDrafts(auth, mcp, c.IBKR_DRAFT_MAX_USD) : undefined,
   );
@@ -1137,14 +1146,20 @@ if (portfolio) {
       link_preview_options: { is_disabled: true },
     });
   };
-  ibkrRoutes(app, portfolio, (user, text) => notifyUser(user, text));
+  // The OAuth callback's result answers what the owner just did in the browser: it rings.
+  ibkrRoutes(app, portfolio, (user, text) =>
+    notifying("reply", () => notifyUser(user, text)),
+  );
 }
 if (googleConnect) {
+  // A connect button or a connection result answers the owner's own request: it rings.
   googleConnect.send = async (user, text, button) => {
-    await bot.api.sendMessage(user, text, {
-      link_preview_options: { is_disabled: true },
-      ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
-    });
+    await notifying("reply", () =>
+      bot.api.sendMessage(user, text, {
+        link_preview_options: { is_disabled: true },
+        ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+      }),
+    );
   };
   googleRoutes(app, googleConnect);
 }
@@ -1207,39 +1222,42 @@ const responsibilityDelivery = responsibilities
               }`,
           )
           .join("\n\n");
-        return topics.deliver(user, { kind: "general" }, async (extra) =>
-          bot.api.sendMessage(user, reply, {
-            ...extra,
-            link_preview_options: { is_disabled: true },
-            reply_markup: {
-              inline_keyboard: members.flatMap((f: any) => [
-                ...(c.MINIAPP_ORIGIN
-                  ? [
-                      [
-                        {
-                          text: "Details · " + f.spec.title.slice(0, 40),
-                          web_app: {
-                            url:
-                              c.MINIAPP_ORIGIN +
-                              "/miniapp/?view=responsibilities&responsibility=" +
-                              f.responsibility_id,
+        // A finding is a background update: silent.
+        return notifying("background", () =>
+          topics.deliver(user, { kind: "general" }, async (extra) =>
+            bot.api.sendMessage(user, reply, {
+              ...extra,
+              link_preview_options: { is_disabled: true },
+              reply_markup: {
+                inline_keyboard: members.flatMap((f: any) => [
+                  ...(c.MINIAPP_ORIGIN
+                    ? [
+                        [
+                          {
+                            text: "Details · " + f.spec.title.slice(0, 40),
+                            web_app: {
+                              url:
+                                c.MINIAPP_ORIGIN +
+                                "/miniapp/?view=responsibilities&responsibility=" +
+                                f.responsibility_id,
+                            },
                           },
-                        },
-                      ],
-                    ]
-                  : []),
-                [
-                  { text: "Useful", callback_data: `rsp:useful:${f.id}` },
-                  { text: "Later", callback_data: `rsp:later:${f.id}` },
-                  { text: "Resolved", callback_data: `rsp:resolved:${f.id}` },
-                  {
-                    text: "Less like this",
-                    callback_data: `rsp:less:${f.id}`,
-                  },
-                ],
-              ]),
-            },
-          }),
+                        ],
+                      ]
+                    : []),
+                  [
+                    { text: "Useful", callback_data: `rsp:useful:${f.id}` },
+                    { text: "Later", callback_data: `rsp:later:${f.id}` },
+                    { text: "Resolved", callback_data: `rsp:resolved:${f.id}` },
+                    {
+                      text: "Less like this",
+                      callback_data: `rsp:less:${f.id}`,
+                    },
+                  ],
+                ]),
+              },
+            }),
+          ),
         );
       },
       undefined,
@@ -1260,7 +1278,10 @@ const worker = new DailyWorker<Delivery>(
             opsLog("briefing.audio_record_failed", "warn", errorFields(error));
             return undefined;
           });
-    await views.deliver(user, user, text, "schedule", undefined, listen);
+    // A reminder is text and rings even in quiet hours; the briefing is a Delivery.
+    await notifying(typeof text === "string" ? "reminder" : "briefing", () =>
+      views.deliver(user, user, text, "schedule", undefined, listen),
+    );
   },
   (j) => buildBriefing(j, { db, calendar, gmail }),
   (user) => mirror.sync(user),
@@ -1268,10 +1289,8 @@ const worker = new DailyWorker<Delivery>(
 async function sendWorkMessage(user: string, text: string | Delivery) {
   if (!allowed.has(user)) throw new Error("Unauthorized delivery");
   const delivery: Delivery = typeof text === "string" ? { reply: text } : text;
-  await topics.deliver(
-    user,
-    workDestination(delivery),
-    async (extra, notice) => {
+  await notifying(workNotifyKind(text), () =>
+    topics.deliver(user, workDestination(delivery), async (extra, notice) => {
       await views.deliver(
         user,
         { id: user, thread: extra.message_thread_id },
@@ -1358,7 +1377,7 @@ async function sendWorkMessage(user: string, text: string | Delivery) {
         extra.message_thread_id,
         delivery.runId,
       );
-    },
+    }),
   );
   if (delivery.runId)
     await assistant.recordDelivery(user, delivery.runId, delivery.reply);
@@ -1424,69 +1443,74 @@ const stockDelivery = new StockDelivery(db, async (user, payload) => {
       ],
     },
   };
-  await topics.deliver(
-    user,
-    payload.destination ?? { kind: "topic", topic: "markets" },
-    async (thread, notice) => {
-      const sent = await bot.api.sendMessage(
-        user,
-        [notice, payload.reply].filter(Boolean).join("\n\n"),
-        { ...thread, ...extra },
-      );
-      await recordFeedSent(
-        db,
-        user,
-        payload.alertId,
-        "markets",
-        sent,
-        thread.message_thread_id,
-      );
-      return sent;
-    },
+  // Markets posts are a feed: silent.
+  await notifying("feed", () =>
+    topics.deliver(
+      user,
+      payload.destination ?? { kind: "topic", topic: "markets" },
+      async (thread, notice) => {
+        const sent = await bot.api.sendMessage(
+          user,
+          [notice, payload.reply].filter(Boolean).join("\n\n"),
+          { ...thread, ...extra },
+        );
+        await recordFeedSent(
+          db,
+          user,
+          payload.alertId,
+          "markets",
+          sent,
+          thread.message_thread_id,
+        );
+        return sent;
+      },
+    ),
   );
 });
 await stockDelivery.recover();
 // Rule alerts: same Markets delivery, with a pause button for the rule itself.
 const ruleDelivery = new RuleDelivery(db, async (user, payload) => {
   if (!allowed.has(user)) throw new Error("Unauthorized delivery");
-  await topics.deliver(
-    user,
-    payload.destination ?? { kind: "topic", topic: "markets" },
-    async (thread, notice) => {
-      const sent = await bot.api.sendMessage(
-        user,
-        [notice, payload.reply].filter(Boolean).join("\n\n"),
-        {
-          ...thread,
-          link_preview_options: { is_disabled: true },
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: "Pause this rule",
-                  callback_data: `wr:pause:${payload.ruleId}`,
-                },
+  await notifying("feed", () =>
+    topics.deliver(
+      user,
+      payload.destination ?? { kind: "topic", topic: "markets" },
+      async (thread, notice) => {
+        const sent = await bot.api.sendMessage(
+          user,
+          [notice, payload.reply].filter(Boolean).join("\n\n"),
+          {
+            ...thread,
+            link_preview_options: { is_disabled: true },
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Pause this rule",
+                    callback_data: `wr:pause:${payload.ruleId}`,
+                  },
+                ],
+                [
+                  {
+                    text: "Pause all stock alerts",
+                    callback_data: `stk:all:${payload.alertId}`,
+                  },
+                ],
               ],
-              [
-                {
-                  text: "Pause all stock alerts",
-                  callback_data: `stk:all:${payload.alertId}`,
-                },
-              ],
-            ],
+            },
           },
-        },
-      );
-      await recordFeedSent(
-        db,
-        user,
-        payload.alertId,
-        "markets",
-        sent,
-        thread.message_thread_id,
-      );
-      return sent;
-    },
+        );
+        await recordFeedSent(
+          db,
+          user,
+          payload.alertId,
+          "markets",
+          sent,
+          thread.message_thread_id,
+        );
+        return sent;
+      },
+    ),
   );
 });
 await ruleDelivery.recover();
@@ -1503,9 +1527,12 @@ const boxTimer = boxes
       void boxes
         .deliverNotices(async (user, text) => {
           try {
-            await bot.api.sendMessage(user, text, {
-              link_preview_options: { is_disabled: true },
-            });
+            // A box notice is a security or operator alert ("needs attention"): it rings.
+            await notifying("warning", () =>
+              bot.api.sendMessage(user, text, {
+                link_preview_options: { is_disabled: true },
+              }),
+            );
           } catch (error) {
             // Telegram definitely refused (rate limit): safe to try again later.
             if ((error as { error_code?: number })?.error_code === 429)
@@ -1531,30 +1558,37 @@ const routineTimer = setInterval(() => {
     );
   void coding
     ?.deliver(
+      // Coding messages report on work the owner asked for and ring, and its cards ring as
+      // approvals; a status message stays silent (the controller sends it as "status").
+      // Messages in a job's own topic (src/coding/job-topics.ts) take the same kinds.
       async (user, target, text, approval, plain, jobs) =>
-        sendCodingDelivery(
-          text,
-          approval,
-          {
-            text: (part, keyboard) =>
-              (jobTopics ?? topics).deliver(user, target, async (extra) => {
-                const sent = await bot.api.sendMessage(user, part.text, {
-                  ...extra,
-                  entities: part.entities,
-                  link_preview_options: { is_disabled: true },
-                  ...(keyboard ? { reply_markup: keyboard } : {}),
-                });
-                await recordCodingSent(
-                  db,
-                  user,
-                  sent,
-                  extra.message_thread_id,
-                  jobs,
-                );
-                return sent;
-              }),
-          },
-          plain,
+        (approval ? notifying : notifyingByDefault)(
+          approval ? "approval" : "report",
+          () =>
+            sendCodingDelivery(
+              text,
+              approval,
+              {
+                text: (part, keyboard) =>
+                  (jobTopics ?? topics).deliver(user, target, async (extra) => {
+                    const sent = await bot.api.sendMessage(user, part.text, {
+                      ...extra,
+                      entities: part.entities,
+                      link_preview_options: { is_disabled: true },
+                      ...(keyboard ? { reply_markup: keyboard } : {}),
+                    });
+                    await recordCodingSent(
+                      db,
+                      user,
+                      sent,
+                      extra.message_thread_id,
+                      jobs,
+                    );
+                    return sent;
+                  }),
+              },
+              plain,
+            ),
         ),
       {
         // Progress edits one status message in place (journal 115).
@@ -1844,7 +1878,8 @@ if (!stopping)
   // Retries at a steady pace for the life of the process, restarts an ended loop and
   // reports outages to the owner, the log and /healthz (journal 196).
   runner = startPolling(bot, {
-    notifyOwner: (text) => notifyOwner(text),
+    // An outage, and the recovery line that asks to resend older messages, need the owner.
+    notifyOwner: (text) => notifying("warning", () => notifyOwner(text)),
     // Every type here is owner-checked by its handler (src/security.ts).
     // stopped_message_generation: the owner pressed Stop on a live draft (telegram-draft.ts).
     // poll_answer: the owner's vote on a poll an answer sent (telegram-controls.ts).
