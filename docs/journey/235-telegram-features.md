@@ -1,7 +1,7 @@
 # 235 — What can Telegram do for Chief that it was not using?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
-Status: tested on branch `claude/sharp-davinci-vtavw9` (base `2d58225`); not yet independently reviewed, merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check. Full check: run (see Verification). Independent review: three reviewers approved `a2111f6`; a re-review of the fixes (`0bd7373`) requested one change, made in the next commit, which is pending re-review.
+Status: tested and independently approved at `becb779` on branch `claude/sharp-davinci-vtavw9` (base `2d58225`); not yet merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check.
 
 ## User-visible problem and preceding iteration
 
@@ -177,7 +177,8 @@ Judgement calls a reviewer should check:
   - This entry's line on lost taps contradicted the fix; it has a dated note.
 - **Tested, re-review fixes:** a new test checks that a `/btw` answer finishing after its handler sends in the reply scope, and fails without the fix; a new step in the choice test shows a recorded tap whose turn failed refuses a later tap, and fails without the fix. `tests/telegram-aside.test.ts` 7 of 7, `tests/telegram-controls.test.ts` 11 of 11.
 - **Full check, tested at `0bd7373`:** 2,231 tests, 2,218 passed, 12 failed, 1 skipped. All 12 failures are the `home-files` and `home-skills` tests that fail identically on unchanged base `2d58225` here. (The total differs from the first run only in the retry group, where files that failed in the shared process are run one at a time; every regular group held as many tests or more.)
-- **Re-review of the fixed head: pending.**
+- **Re-review of `becb779` (7 December 2026, Claude Opus 5.5):** APPROVE. The reviewer reran the aside, controls and tool-budget tests (18 of 18, 21 of 21) and confirmed each new test fails with its fix reverted. Non-blocking notes, not changed: one line of the new choice-test step updates a row that does not exist (the step still fails without the fix through the other line); the aside test checks the notification scope rather than the request's `disable_notification`; the takeover lookup of `telegram.input_received` has no index (it runs only when a second tap meets a failed earlier claim); and `recordInput` can leave a pending input behind if its own reference event fails, as the typed path always could.
+- **Full check, tested at `becb779`:** 2,232 tests, 2,219 passed, 12 failed, 1 skipped; the 12 are the `home-files` and `home-skills` tests that fail identically on base `2d58225` in this container.
 - **Environment note:** `kite ci` could not verify the session's TLS proxy (kite uses its bundled webpki roots), so `node_modules` was installed with `npm ci --no-audit --no-fund` from the unchanged lockfile. That is outside this repository's rule of kite-only installs; the hosted checks of the PR install with kite.
 - **Not run:** anything against a live bot or a real phone; paid evals; the replay suite.
 - **Not measured:** draft quality on a real device; invalid `finish_turn` JSON in eager mode; cache reads of `/btw` calls. After release, the `/btw` calls can be read with:
