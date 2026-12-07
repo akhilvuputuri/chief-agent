@@ -1,3 +1,9 @@
+# Older conversation from the cache — tested, not yet released, 7 December 2026
+
+Branch `claude/cross-turn-prompt-cache` ([journal 234](journey/234-older-conversation-from-the-cache.md)). The exchange index changes every turn and sat ahead of older history, so each new owner message wrote the whole conversation to the cache again. The index now sits just before the owner's message, and the end of older history and of the previous exchange are marked, so the next message reads them back. Both routes use four explicit marks. No database, Compose or image-layout change. An effort change between messages still misses; pinning effort is the owner's decision.
+
+Next: independent review and release, then the journal's `model.completed` query after a week of messages.
+
 # A replay suite — merged, 5 December 2026
 
 On main in `0d67a927` (PR 575, [journal 233](journey/233-a-replay-suite.md)). `kite run eval:replay -- --live` runs six synthetic scenarios against a complete Chief for about $0.65; two full runs passed 6 of 6.

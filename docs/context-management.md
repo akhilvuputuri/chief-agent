@@ -113,6 +113,8 @@ These are compaction stages 2 and 3 of the plan in the compaction research. They
 - A header tells the model to read a full message with `conversation_read` and a stored result with `observation_read`, and to use `conversation_search` for older exchanges.
 - It is built by code with no model call. The saved-answer-details pointer is not treated as the reply.
 
+> **Update, 7 December 2026 ([journal 234](journey/234-older-conversation-from-the-cache.md)):** the index no longer follows the opening system message. It sits just before the owner's current message, after older history and the previous exchange, because its text changes every turn and had kept everything after it out of the cross-turn cache. Its content is unchanged. The end of older history and the end of the previous exchange carry cache marks, so the next owner message reads both from cache (unless effort changed, more than 5 minutes passed, or the history window moved).
+
 **Measured effect** ([journal 41](journey/41-exchange-index.md); one answer run each on the synthetic eval):
 
 - correct answers rose from 81% to 97%;

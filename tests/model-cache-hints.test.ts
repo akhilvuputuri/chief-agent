@@ -29,9 +29,11 @@ async function sent(model: string) {
   return body;
 }
 
-test("Anthropic requests mark the prefix, the opening system message and the last message before the state line", async () => {
+test("Anthropic requests mark the opening system message and the last message before the state line", async () => {
   const body = await sent("anthropic/claude-opus-5.5");
-  assert.deepEqual(body.cache_control, { type: "ephemeral" });
+  // No top-level marker (journal 234): it takes one of the four breakpoints and lands on the
+  // per-call state message.
+  assert.equal(body.cache_control, undefined);
   assert.deepEqual(body.messages, [
     // The stable opening system message gets its own entry.
     {
@@ -86,11 +88,11 @@ test("the Anthropic marker skips content-less tool calls and extends existing te
     ],
   });
   assert.deepEqual(hinted.messages.slice(2), loop.slice(2));
-  // A request with nothing to mark still carries the top-level marker.
-  const empty = cacheHints("anthropic/claude-opus-5.5", [
-    { role: "assistant", content: null },
-  ]);
-  assert.deepEqual(empty.cache_control, { type: "ephemeral" });
+  // A request with nothing to mark is sent unchanged, with no top-level marker.
+  const nothing: ModelMessage[] = [{ role: "assistant", content: null }];
+  assert.deepEqual(cacheHints("anthropic/claude-opus-5.5", nothing), {
+    messages: nothing,
+  });
 });
 
 test("Gemini requests mark only the opening system message for explicit caching", async () => {
@@ -148,7 +150,7 @@ test("in an Anthropic tool loop the owner's message keeps its own entry as later
       ? [i]
       : [],
   );
-  // System, owner and latest result: three explicit entries plus the top-level one.
+  // System, owner and latest result: three explicit entries (no breaks were given).
   assert.deepEqual(marked, [0, 2, 4]);
   assert.equal(hinted[1], loop[1]);
   assert.equal(hinted[5], loop[5]);
@@ -166,7 +168,6 @@ test("runtime parts record sizes per key, never values", async () => {
 
 test("requests without a state line, or with an image-ending owner message, stay within four breakpoints", () => {
   const count = (messages: ModelMessage[]) =>
-    1 +
     cacheHints("anthropic/claude-opus-5.5", messages).messages.filter(
       (m) =>
         Array.isArray(m.content) &&
@@ -190,7 +191,7 @@ test("requests without a state line, or with an image-ending owner message, stay
       },
       { role: "tool", tool_call_id: "t", content: "file" },
     ]),
-    4,
+    3,
   );
   // An owner message ending in an image cannot be marked; an earlier one is used instead.
   const withImage: ModelMessage[] = [

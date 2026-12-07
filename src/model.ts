@@ -66,6 +66,12 @@ export interface ModelAdapter {
   readonly model?: string;
   generate(input: {
     messages: ModelMessage[];
+    /**
+     * Indices in `messages` that end older history and the previous exchange (context.ts):
+     * cross-turn prompt-cache breakpoints for Anthropic models (journal 234). Callers that
+     * build no conversation leave it out.
+     */
+    cacheBreaks?: number[];
     tools: ToolDefinition[];
     reasoning: ReasoningEffort;
     signal: AbortSignal;
@@ -109,16 +115,32 @@ function marked(message: ModelMessage): ModelMessage | undefined {
 /**
  * Provider prompt-cache hints (journal 100), measured on OpenRouter on 19 October 2026 with
  * synthetic Chief-shaped requests:
- * - Anthropic models cache nothing unmarked. A top-level marker alone re-read only the opening
- *   prefix, because its automatic breakpoint lands on the per-call state message at the end.
- *   An extra marker on the last message before that state message also caches the growing
- *   in-turn history.
+ * - Anthropic models cache nothing unmarked. Explicit markers alone are read back (an opening
+ *   system marker re-read 12,667 tokens with no top-level marker); a marker on the last message
+ *   before the per-call state message also caches the growing in-turn history.
  * - Gemini Flash keeps an explicit cache on the opening system message although the request
  *   tail changes; Argon's implicit cache never hit with a changing tail.
  * Other providers cache automatically, so their requests are unchanged. Wire-only: callers'
  * messages, journals and hashes keep the original content.
+ *
+ * Anthropic allows four breakpoints, and a top-level automatic marker takes one of them. Since
+ * journal 234 the four are explicit, the same as the direct route (anthropic.ts translate):
+ * - the opening system message (instructions, memories, stable configuration), which still
+ *   reads back when the conversation after it misses (an effort change, a moved window);
+ * - the end of older history and the end of the previous exchange (`breaks`): the second is
+ *   the first one of the next turn, so a new owner message reads the conversation from cache;
+ * - the last markable message before the per-call state message, which carries the cache
+ *   from one step of a turn to the next.
+ * The top-level marker is gone: its breakpoint lands on the state message, a write every call.
+ * Without breaks (a caller that builds no conversation) the owner's current message keeps the
+ * entry it had (journal 104); with breaks the end of the previous exchange, just before the
+ * exchange index and the owner's message, serves as that in-turn fallback.
  */
-export function cacheHints(model: string, messages: ModelMessage[]) {
+export function cacheHints(
+  model: string,
+  messages: ModelMessage[],
+  breaks: number[] = [],
+) {
   const at = (index: number) => {
     const message = index >= 0 ? messages[index] : undefined;
     const replacement = message && marked(message);
@@ -131,29 +153,34 @@ export function cacheHints(model: string, messages: ModelMessage[]) {
       messages.at(-1)?.role === "system" && messages.length > 1
         ? messages.length - 2
         : messages.length - 1;
-    let index = end;
-    while (index >= 0 && !marked(messages[index]!)) index--;
+    // The nearest markable message at or before an index (tool calls without text are not).
+    const markable = (from: number) => {
+      let index = from;
+      while (index >= 0 && !marked(messages[index]!)) index--;
+      return index;
+    };
+    const marks = new Set<number>();
+    if (messages[0]?.role === "system" && marked(messages[0])) marks.add(0);
+    const valid = breaks.filter(
+      (b) => Number.isSafeInteger(b) && b >= 0 && b <= end,
+    );
+    for (const b of valid) marks.add(markable(b));
+    marks.add(markable(end));
     // The owner's current message never changes during a turn. In production (20 October)
     // later calls missed entirely after a mid-turn tool load; the hypothesis (journal 104)
     // is that removing the previous step's reasoning broke the only entry each call wrote.
-    // A fixed mark here keeps tools, instructions, history and the message readable.
-    const owner = messages.findLastIndex(
-      (m, i) => m.role === "user" && i <= end && i !== index && !!marked(m),
-    );
-    let hinted = at(index) ?? messages;
-    if (owner >= 0)
-      hinted = hinted.map((m, i) => (i === owner ? marked(m)! : m));
-    // The opening system message (instructions and memories) also gets an entry, reusable
-    // across turns with the same tools and whenever later messages change. That is four
-    // breakpoints with the top-level one, Anthropic's maximum.
-    if (
-      messages[0]?.role === "system" &&
-      index !== 0 &&
-      owner !== 0 &&
-      marked(messages[0])
-    )
-      hinted = hinted.map((m, i) => (i === 0 ? marked(m)! : m));
-    return { cache_control: { type: "ephemeral" as const }, messages: hinted };
+    if (!valid.length)
+      marks.add(
+        messages.findLastIndex(
+          (m, i) => m.role === "user" && i <= end && !!marked(m),
+        ),
+      );
+    marks.delete(-1);
+    return {
+      messages: marks.size
+        ? messages.map((m, i) => (marks.has(i) ? marked(m)! : m))
+        : messages,
+    };
   }
   if (model.startsWith("google/") && messages[0]?.role === "system")
     return { messages: at(0) ?? messages };
@@ -215,7 +242,7 @@ export class OpenRouter implements ModelAdapter {
             ...((input.cacheKey ?? input.sessionId)
               ? { session_id: input.cacheKey ?? input.sessionId }
               : {}),
-            ...cacheHints(this.model, input.messages),
+            ...cacheHints(this.model, input.messages, input.cacheBreaks),
             tools: input.tools.map((f) => ({ type: "function", function: f })),
             reasoning: { enabled: true, effort: input.reasoning },
             // No price sort: OpenRouter's default routing avoids providers with recent

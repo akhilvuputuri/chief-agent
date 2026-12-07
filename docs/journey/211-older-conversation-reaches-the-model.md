@@ -65,6 +65,8 @@ The corrected head was reviewed again; see the release closure.
 - **Not measured:** input tokens, cached tokens and cost per turn after release; whether replies use the extra history. The plan says to read these after a week.
 - **Hypothesis:** a full window adds up to about 55,000 input tokens to a call. Most of it should be read from cache within a burst of messages, and written again after a pause longer than the cache lifetime. The first production turns will show the real figures in `model.completed` (`prompt_tokens`, `cached_tokens`, `cache_write_tokens`).
 
+  > **Update, 7 December 2026 ([journal 234](234-older-conversation-from-the-cache.md)):** this was already false when written. The exchange index, which changes on every owner message, sat ahead of older history in the request, so a new message could read only the tools and the opening system message from cache; older history and the previous exchange were written again every time. Journal 234 moves the index after the history and marks the end of older history and of the previous exchange.
+
 ### Release closure — 2026-12-02
 
 [PR 538](https://github.com/akhilvuputuri/chief-agent/pull/538) merged as `0925c1e6`. An independent review (Claude Opus 5.5) approved head `f8f5c058` with one should-fix, then approved the corrected head `660e4781` with no new findings. All 12 PR checks passed on that head. On main, `checks` run 46910639802 and `release` run 46911409994 succeeded.

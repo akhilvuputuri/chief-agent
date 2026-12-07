@@ -496,6 +496,7 @@ export class CustomAgent implements Agent {
             if (req.shouldYield?.()) continue turn;
             generation = await model.generate({
               messages: input.messages,
+              cacheBreaks: input.cacheBreaks,
               tools: offered,
               reasoning: effort,
               maxOutputTokens: CHIEF_MAX_OUTPUT_TOKENS,

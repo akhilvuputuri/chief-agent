@@ -556,34 +556,45 @@ test("stored fallback blocks from earlier data are ignored, never replayed", asy
   assert.ok(!("reasoning_details" in stripped!));
 });
 
-test("Chief's two leading system messages: only the stable first one is marked, across turns", async () => {
+test("Chief's request shape: the exchange index precedes the owner's message and the breaks are marked, across turns", async () => {
   const { model, requests } = adapter(() => sse(stream(reply)));
-  // The shape src/context.ts assembles: instructions and memories, the per-turn summary,
-  // history, the owner's message, then the per-call state message.
-  const turn = (summary: string, state: string): ModelMessage[] => [
+  // The shape src/context.ts assembles since journal 234: instructions and memories, the
+  // previous exchange, the per-turn exchange index, the owner's message, then the per-call
+  // state message. cacheBreaks names the end of the previous exchange.
+  const turn = (index: string, state: string): ModelMessage[] => [
     { role: "system", content: "Instructions\nExplicit memories: []" },
-    { role: "system", content: summary },
     { role: "user", content: "Earlier question" },
     { role: "assistant", content: "Earlier answer" },
+    { role: "system", content: index },
     { role: "user", content: "Current question" },
     { role: "system", content: state },
   ];
-  await run(model, turn("Summary of turn 1", "State 1"));
-  await run(model, turn("Summary of turn 2", "State 2"));
+  await run(model, turn("Index of turn 1", "State 1"), { cacheBreaks: [2] });
+  await run(model, turn("Index of turn 2", "State 2"), { cacheBreaks: [2] });
   const [first, second] = requests.map((r) => r.body);
   for (const body of [first, second]) {
+    // Only the opening message is a system block; the index travels in the owner's turn.
+    assert.equal(body.system.length, 1);
     assert.deepEqual(body.system[0].cache_control, { type: "ephemeral" });
-    assert.equal(body.system[1].cache_control, undefined);
+    assert.match(
+      body.messages[2].content[0].text,
+      /^<system-reminder>\nIndex of turn/,
+    );
+    assert.equal(body.messages[2].content[0].cache_control, undefined);
+    assert.deepEqual(body.messages[1].content[0].cache_control, {
+      type: "ephemeral",
+    });
     assert.equal(body.messages.at(-1).role, "system");
     assert.equal(body.messages.at(-1).content[0].cache_control, undefined);
-    // No top-level mark; the owner's message is also the last block before the state,
-    // so two distinct marks (stable system block, owner's message).
+    // No top-level mark; three explicit marks: system, end of the previous exchange and the
+    // owner's message (the last block before the state).
     assert.equal(body.cache_control, undefined);
-    assert.equal(marked(body).length, 2);
+    assert.equal(marked(body).length, 3);
   }
-  // The marked prefix is byte-identical across turns although the summary changed.
-  assert.deepEqual(first.system[0], second.system[0]);
-  assert.notDeepEqual(first.system[1], second.system[1]);
+  // Everything up to the owner's turn is byte-identical across turns although the index changed.
+  assert.deepEqual(first.system, second.system);
+  assert.deepEqual(first.messages.slice(0, 2), second.messages.slice(0, 2));
+  assert.notDeepEqual(first.messages[2], second.messages[2]);
 });
 
 test("empty and whitespace-only tool results are sent without content", async () => {
