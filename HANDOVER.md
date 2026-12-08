@@ -65,6 +65,8 @@
 
 > **Update, 8 December 2026 (watches at a restart):** on branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](docs/journey/235-a-restart-keeps-a-watchs-check.md)): the watch question from 5 December is answered. The owner said watches should keep working, so a watch's investigation that had not started is kept queued at a restart. Tested, not yet released.
 
+> **Update, 8 December 2026 (released):** the watch change is live in `797064a2` (PR 580). The owner also asked for a way to test Chief through Telegram without testing by hand. Options were researched that day and none is built: a fake Bot API behind grammY's `apiRoot`, Telegram's test environment, bot-to-bot messages, or a second user account.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.
