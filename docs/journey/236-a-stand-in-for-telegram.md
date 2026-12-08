@@ -44,7 +44,7 @@ Everything Chief gained since 2 December waits for the owner to try it in Telegr
 
 - **Anything only Telegram does:** its limits on rate and message length, rejected formatting, how a client renders a message, a dropped connection.
 - **Voice notes.** They need a speech-to-text provider, which the world does not have.
-- **The gateway's own sending code for background work.** `sendWorkMessage` in `src/main.ts` is not importable, so the world repeats its two steps (the topic, then the message) with the same classes. The cards that function sends after a background message (calendar, library, links, portfolio) are not exercised.
+- **The gateway's own sending code for background work.** `sendWorkMessage` in `src/main.ts` is not importable, so the world repeats its two steps (the topic, then the message) with the same classes. The rest of that function is not exercised: the cards it sends after a background message (calendar, library, links, portfolio), the pictures a background run queued, and its delivery records.
 - **Cards other than a watch's.** The calendar, library and portfolio cards need services the world does not have.
 
 Alternatives considered:
@@ -66,7 +66,25 @@ Alternatives considered:
 
 **Production is not affected by the new setting.** `compose.yaml` passes the gateway a fixed list of variables and this one is not in it, so the production gateway cannot receive it without a Compose change.
 
+**The address receives the bot token.** Every Bot API call and file download carries it, so the setting is only for a stand-in on the same machine.
+
 No database, Compose or image-layout change. An ordinary release.
+
+### Review — 2026-12-08
+
+An independent review (Claude Opus 5.5) of head `57587b09` approved. It found the gateway change does nothing when the setting is unset, confirmed that `compose.yaml` cannot pass it, and compared the stand-in's answers with what grammY and Chief's code read. Three notes, all taken:
+
+- **Said: the address receives the bot token.** The sentence above and a line in `docs/configuration.md`.
+- **Said: what `ask` returns through Telegram.** Every message the bot showed after the owner's, Chief's note while it worked included, so a scenario's check reads that too. That is what the owner sees. The README says so.
+- **Said: what else the world's sending leaves out** of `sendWorkMessage`, in the list above.
+
+The full local check passed on `57587b09`.
+
+### Found by the live run — 2026-12-08
+
+In `flight-landing`, the script Chief wrote tried to switch its own routine off once the flight had landed, with `chief tool routine_update`. The host refused: only a conversation with the owner, or a routine's own background turn, may change a routine, and a routine's command is neither. The scenario still passed, because the script also kept a note that it had reported and stayed quiet afterwards. The routine was left scheduled, running its command every three minutes for nothing.
+
+Not changed here. Whether a routine's command may change its own routine is a rule about who may change what, so it is put to the owner.
 
 ## Verification and outcome
 
@@ -81,6 +99,7 @@ No database, Compose or image-layout change. An ordinary release.
 
 ## Follow-up and next iteration
 
+- **A routine's command changing its own routine**, if the owner agrees.
 - **Telegram's test servers**, when the owner provides an API id and hash. grammY's `environment` option is the switch on Chief's side; a staging gateway with its own database is the rest.
 - **Voice notes**, with a stand-in for the speech-to-text provider.
 - **The background sending path in `src/main.ts`**, by moving `sendWorkMessage` where the world can call it, or by running the gateway as a process.

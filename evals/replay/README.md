@@ -31,6 +31,7 @@ By default a scenario hands the owner's message straight to the assistant. With 
 
 - **`fake-telegram.ts` is a stand-in for Telegram's Bot API**: a small HTTP server on the same machine with the methods Chief calls. Chief's real Telegram code is started with `TELEGRAM_API_ROOT` set to it, and fetches updates from it with its real polling loop.
 - **A scripted owner** sends messages and files, reads what the bot showed (text, topic, buttons) and taps buttons.
+- **A reply is everything the bot showed** after the owner's message, Chief's note while it worked included. A scenario's check reads all of it, as the owner would.
 - **A method the stand-in lacks fails the run.** It answers with an error and lists the method; add the method to the stand-in.
 - **It knows none of Telegram's own rules:** rate and length limits, rejected formatting, how a client draws a message. Voice notes are not covered.
 
