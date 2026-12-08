@@ -17,11 +17,13 @@ import {
 } from "./scenarios.js";
 import { world } from "./world.js";
 
-// kite run eval:replay -- --live [--case=NAME] [--max-dollars=N]
+// kite run eval:replay -- --live [--telegram] [--case=NAME] [--max-dollars=N]
 // Without --live it lists the scenarios and makes no model call.
 const flag = (name: string) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const live = process.argv.includes("--live");
+// The owner's messages go through Chief's Telegram code and a stand-in Bot API.
+const throughTelegram = process.argv.includes("--telegram");
 const chosen = flag("case");
 const selected = scenarios.filter((s) => !chosen || s.name === chosen);
 if (!selected.length) throw new Error("Unknown case");
@@ -97,8 +99,10 @@ const summaries: any[] = [];
 for (const scenario of selected) {
   const started = Date.now();
   const before = charged;
-  const w = await world(metered(router.modelFor(mainModel)), (id) =>
-    metered(router.modelFor(id)),
+  const w = await world(
+    metered(router.modelFor(mainModel)),
+    (id) => metered(router.modelFor(id)),
+    throughTelegram ? { telegram: true, topics: true } : {},
   );
   let checks: Check[] = [];
   let error: string | undefined;
@@ -109,6 +113,15 @@ for (const scenario of selected) {
   }
   try {
     checks.push(...(await common(w)));
+    // A Bot API method Chief called that the stand-in lacks is a gap in the stand-in.
+    if (w.telegram)
+      checks.push({
+        name: "every Bot API method Chief called is in the stand-in",
+        pass: w.telegram.fake.unknown.length === 0,
+        ...(w.telegram.fake.unknown.length
+          ? { detail: w.telegram.fake.unknown.join(", ") }
+          : {}),
+      });
     const summary = {
       name: scenario.name,
       pass: !error && checks.every((c) => c.pass),
@@ -127,6 +140,7 @@ for (const scenario of selected) {
         {
           ...summary,
           seen: w.seen,
+          ...(w.telegram ? { shown: w.telegram.fake.shown } : {}),
           calls: (
             await w.db.query(
               "SELECT operation,state,arguments,result FROM runtime_calls ORDER BY started_at",
@@ -169,6 +183,7 @@ const report = {
   scenarioVersion,
   fingerprint,
   model: mainModel,
+  through: throughTelegram ? "telegram" : "direct",
   ceilings,
   maxDollars,
   chargedDollars: Number(charged.toFixed(4)),

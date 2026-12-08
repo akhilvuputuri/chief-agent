@@ -1,3 +1,9 @@
+# A stand-in for Telegram — tested, not yet released, 8 December 2026
+
+Branch `feat/telegram-self-test` ([journal 236](journey/236-a-stand-in-for-telegram.md)). The owner asked for a way to test Chief through Telegram without testing by hand. Chief's real Telegram code now runs against a stand-in Bot API in the replay suite: a scripted owner sends messages and files, reads the chat and taps buttons. Four tests with a scripted model are in the ordinary checks, and `kite run eval:replay -- --live --telegram` passed 6 of 6 on the production model for $0.69. One new optional setting, `TELEGRAM_API_ROOT`; no database, Compose or image-layout change.
+
+Next: independent review and release. Then Telegram's test servers, which need an API id and hash from the owner.
+
 # A restart keeps a watch's unstarted check — released, 8 December 2026
 
 Live in `797064a2` (PR 580, [journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). Nothing was queued at that restart, so it is not yet seen keeping an investigation.

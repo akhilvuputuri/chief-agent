@@ -67,6 +67,8 @@
 
 > **Update, 8 December 2026 (released):** the watch change is live in `797064a2` (PR 580). The owner also asked for a way to test Chief through Telegram without testing by hand. Options were researched that day and none is built: a fake Bot API behind grammY's `apiRoot`, Telegram's test environment, bot-to-bot messages, or a second user account.
 
+> **Update, 8 December 2026 (stand-in for Telegram):** the owner chose the first. On branch `feat/telegram-self-test` ([journal 236](docs/journey/236-a-stand-in-for-telegram.md)): `evals/replay/fake-telegram.ts` and the replay world's `telegram` option run Chief's real Telegram code against a stand-in Bot API; `tests/telegram-self-test.test.ts` covers a message, topics, a file and an approval card in the ordinary checks. Use it before asking the owner to test something in Telegram. Tested, not yet released.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

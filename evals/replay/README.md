@@ -9,6 +9,7 @@ The scenarios are synthetic. They are modelled on real failures (`docs/chief-com
 - `kite run eval:replay`: lists the scenarios. No model call.
 - `kite run eval:replay -- --live`: runs every scenario against the model the gateway uses (`config/model-policy.json`). Needs a private `OPENROUTER_API_KEY`; with `ANTHROPIC_API_KEY` set too, Claude models go direct, as in production.
 - `kite run eval:replay -- --live --case=flight-landing`: one scenario.
+- `kite run eval:replay -- --live --telegram`: the same scenarios, with the owner's messages going through Chief's Telegram code and a stand-in for Telegram (see below).
 - `--max-dollars=N`: stop admitting model calls once N dollars may have been spent. The default is 5.
 
 A live run costs money and is not part of the checks or of CI. `tests/replay-eval.test.ts` is: it runs each scenario against a scripted model that only talks, which must fail, and one against a scripted model that does the work, which must pass.
@@ -23,6 +24,17 @@ A scenario is the owner's messages, a small world for them to be about, and chec
 - **Checks** are facts about the outcome, not about the route: a file's contents, a row, a message that was or was not sent, a request the source received. A scenario does not check which tool was used.
 - **Two checks apply to every scenario:** no tool call was left uncertain, and every run ended with a reply.
 - **Measures** are reported and never passed or failed: model calls, tool calls, calls that did not succeed, helper runs, shell calls, time and cost.
+
+## Through Telegram
+
+By default a scenario hands the owner's message straight to the assistant. With `--telegram` (the world's `telegram` option) it goes the way a real message does:
+
+- **`fake-telegram.ts` is a stand-in for Telegram's Bot API**: a small HTTP server on the same machine with the methods Chief calls. Chief's real Telegram code is started with `TELEGRAM_API_ROOT` set to it, and fetches updates from it with its real polling loop.
+- **A scripted owner** sends messages and files, reads what the bot showed (text, topic, buttons) and taps buttons.
+- **A method the stand-in lacks fails the run.** It answers with an error and lists the method; add the method to the stand-in.
+- **It knows none of Telegram's own rules:** rate and length limits, rejected formatting, how a client draws a message. Voice notes are not covered.
+
+`tests/telegram-self-test.test.ts` uses the same pieces with a scripted model, in the ordinary checks: a message and a stranger, topics and a routine's message, a file, and an approval card with a tap.
 
 ## Scenarios
 
