@@ -1,3 +1,12 @@
+## A restart keeps a watch's check that had not begun (8 December 2026)
+
+- **Code.** `recoverRuntime` in `src/execution.ts` no longer excludes a watch's investigation from the background tasks it keeps at start-up. One that was launched and had not started stays queued; one under way is paused as before.
+- **Why.** A paused investigation blocks its watch from starting another until the owner continues or cancels it, so a release could stop a watch. The owner decided on 8 December that watches should keep working. See [journal 235](journey/235-a-restart-keeps-a-watchs-check.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `558980bd`, asked for one sentence in the journal to be corrected, and approved head `803e5584`.
+- **Release.** [PR 580](https://github.com/akhilvuputuri/chief-agent/pull/580) merged as `797064a2`; `checks` run 47978396095 and `release` run 47979034787 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. Nothing was queued at that restart.
+- **Not measured.** A release that keeps a watch's investigation.
+
 ## Older conversation from the cache (7 December 2026)
 
 - **Code.** `src/context.ts` puts the exchange index just before the owner's message and returns `cacheBreaks`, the end of older history and of the previous exchange; `translate` (`src/anthropic.ts`) and `cacheHints` (`src/model.ts`) mark them. Both routes use four explicit marks: the opening system message, the two breaks and the last block before the state message. The owner-message mark and OpenRouter's top-level mark are gone.
