@@ -53,3 +53,5 @@ AWS_PROFILE=chief-logs kite run logs:cloudwatch -- config --since 2h
 1. **Done in this PR:** `config/runtime.json` and the override log.
 2. **Align and shrink Compose:** align the file with production's overridden values, then remove the behaviour names from `compose.yaml`. This is a reviewed operator rollout.
 3. **Secret store:** secrets and identifiers move to AWS SSM Parameter Store under `/chief/prod/`. The host renders `.env` from it at start, using a read-only IAM user. The old `.env` stays as a fallback for one verified release.
+
+> **Update, 8 December 2026 ([journal 236](journey/236-a-stand-in-for-telegram.md)):** `TELEGRAM_API_ROOT` is a new optional environment setting, used only by the self-test. It is not a behaviour setting and is not in `compose.yaml`. The address it names receives the bot token with every call, so set it only to a stand-in on the same machine.

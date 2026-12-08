@@ -13,12 +13,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Assistant } from "../../src/agent.js";
 import type { Delivery } from "../../src/answer.js";
+import { readConfig } from "../../src/config.js";
 import { CustomAgent } from "../../src/custom-agent.js";
 import { ensureUser, type Database } from "../../src/db.js";
+import { workDestination } from "../../src/delivery-routing.js";
 import { FileSpace } from "../../src/file-space.js";
 import type { ModelAdapter } from "../../src/model.js";
+import { Responsibilities } from "../../src/responsibilities.js";
 import { RoutineDelivery, RoutineScheduler } from "../../src/routines.js";
 import { ShellTool } from "../../src/shell-tool.js";
+import { telegram } from "../../src/telegram.js";
+import { startPolling } from "../../src/telegram-polling.js";
+import { TelegramViews } from "../../src/telegram-views.js";
 import {
   ToolBridge,
   commandNotifier,
@@ -27,6 +33,7 @@ import {
 import { JobTools } from "../../src/tools.js";
 import { WorkWorker } from "../../src/work-worker.js";
 import { migratedPGlite } from "../../tests/helpers/pglite.js";
+import { fakeTelegram, type Shown } from "./fake-telegram.js";
 
 /** The synthetic owner every scenario talks as. */
 export const OWNER = "1001";
@@ -38,13 +45,27 @@ export type Seen = {
   text: string;
 };
 
+export type WorldOptions = {
+  /**
+   * The owner talks to Chief through Chief's own Telegram code and a stand-in Bot API
+   * (fake-telegram.ts), and reads what the bot showed. Without it, messages go straight to
+   * the assistant and Telegram is only a list.
+   */
+  telegram?: boolean;
+  /** With `telegram`: the chat has topics, as the owner's does. */
+  topics?: boolean;
+  /** Offer watches, whose proposals reach the owner as cards with buttons. */
+  watches?: boolean;
+};
+
 export type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * A whole Chief on synthetic ground: a migrated database, a home directory, the shell, the
  * tool bridge, the routine scheduler and the background worker, wired as src/main.ts wires
- * them. Telegram is a list (`seen`), the web is a small HTTP server on this machine
- * (`feed`), and time moves only when a scenario says so (`advance`).
+ * them. Telegram is a list (`seen`), or with `options.telegram` Chief's real Telegram code
+ * in front of a stand-in Bot API. The web is a small HTTP server on this machine (`feed`),
+ * and time moves only when a scenario says so (`advance`).
  *
  * `model` answers every model call. `modelFor` answers a helper agent's calls when given,
  * as the gateway's model router does.
@@ -52,6 +73,7 @@ export type World = Awaited<ReturnType<typeof world>>;
 export async function world(
   model: ModelAdapter,
   modelFor?: (id: string) => ModelAdapter,
+  options: WorldOptions = {},
 ) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "chief-replay-")));
   // $HOME/bin is on a command's PATH (src/shell-tool.ts); the image has `chief` in /usr/local/bin.
@@ -103,12 +125,21 @@ export async function world(
   };
 
   const shell = new ShellTool(home, true);
+  const responsibilities = options.watches
+    ? new Responsibilities(db, {})
+    : undefined;
   const tools = new JobTools(
     db,
     web,
     // gmail … media: collaborators the scenarios do not use (the order is src/main.ts's).
     ...([undefined, undefined, undefined, undefined, undefined] as const),
-    ...([undefined, undefined, undefined, undefined, undefined] as const),
+    ...([
+      undefined,
+      undefined,
+      undefined,
+      responsibilities,
+      undefined,
+    ] as const),
     ...([undefined, undefined, undefined, undefined, undefined] as const),
     ...([undefined, undefined, undefined, undefined, undefined] as const),
     undefined,
@@ -157,7 +188,13 @@ export async function world(
       modelFor && ((id) => counted(modelFor(id))),
     ),
     tools,
-    { web: true, shell: true, shellHome: true, toolBridge: true },
+    {
+      web: true,
+      shell: true,
+      shellHome: true,
+      toolBridge: true,
+      ...(responsibilities ? { responsibilities: true } : {}),
+    },
     // The gateway's defaults (src/config.ts).
     { ms: 900000, models: 40, tools: 100 },
     undefined,
@@ -167,14 +204,100 @@ export async function world(
     true,
   );
 
+  const count = async (sql: string, params: unknown[] = []) =>
+    Number((await db.query(sql, params)).rows[0]?.n ?? 0);
+
+  // Chief's Telegram code, fetching updates from the stand-in as it does from Telegram.
+  const tg = options.telegram
+    ? await (async () => {
+        const fake = await fakeTelegram({ topics: options.topics });
+        const config = readConfig({
+          DATABASE_URL: "postgres://unused:unused@localhost/unused",
+          TELEGRAM_BOT_TOKEN: "7000000001:self-test-token",
+          TELEGRAM_ALLOWED_USER_IDS: OWNER,
+          TELEGRAM_API_ROOT: fake.root,
+        });
+        const bot = telegram(config, assistant, db);
+        await bot.init();
+        // As src/main.ts does at start-up, so the owner's topics exist before anything is sent.
+        await bot.topics.ensure(OWNER);
+        const polling = startPolling(bot, {
+          notifyOwner: async () => {},
+          allowedUpdates: ["message", "callback_query"],
+          concurrency: 8,
+        });
+        return {
+          fake,
+          bot,
+          polling,
+          views: new TelegramViews(db, bot.api),
+          owner: fake.owner(Number(OWNER)),
+        };
+      })()
+    : undefined;
+
   const seen: Seen[] = [];
+  // With Telegram, `seen` is what the stand-in was asked to show, in order.
+  let read = 0;
+  const collect = (kind: Seen["kind"]) => {
+    if (!tg) return [];
+    const fresh = tg.fake.shown.slice(read).filter((s) => !s.deleted);
+    read = tg.fake.shown.length;
+    for (const s of fresh) seen.push({ kind, text: s.text });
+    return fresh;
+  };
+  /** Resolves when Chief has taken every update, finished its turns and stopped sending. */
+  const quiet = async (limitMs = 600000) => {
+    if (!tg) return;
+    const deadline = Date.now() + limitMs;
+    let last = -1;
+    let since = Date.now();
+    for (;;) {
+      const busy =
+        tg.fake.undelivered() ||
+        tg.polling.status().handlersRunning > 0 ||
+        (await count(
+          "SELECT count(*) AS n FROM conversation_inputs WHERE user_id=$1 AND state IN ('queued','running')",
+          [OWNER],
+        )) > 0;
+      const activity = tg.fake.shown.length + tg.fake.calls.length;
+      if (busy || activity !== last) {
+        last = activity;
+        since = Date.now();
+      } else if (Date.now() - since >= 300) return;
+      if (Date.now() > deadline)
+        throw new Error("Chief did not settle through Telegram");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
   const send = async (user: string, delivery: Delivery | string) => {
     const d: Delivery =
       typeof delivery === "string" ? { reply: delivery } : delivery;
-    seen.push({
-      kind: "unprompted",
-      text: [d.sourceLabel, d.reply].filter(Boolean).join("\n\n"),
-    });
+    if (tg) {
+      // As sendWorkMessage in src/main.ts: the topic the work belongs to, then the message.
+      await tg.bot.topics.deliver(
+        user,
+        workDestination(d),
+        async (extra, notice) => {
+          await tg.views.deliver(
+            user,
+            { id: user, thread: extra.message_thread_id },
+            {
+              ...d,
+              reply: [notice, d.sourceLabel, d.reply]
+                .filter(Boolean)
+                .join("\n\n"),
+            },
+            typeof delivery === "string" ? "progress" : "answer",
+          );
+        },
+      );
+      collect("unprompted");
+    } else
+      seen.push({
+        kind: "unprompted",
+        text: [d.sourceLabel, d.reply].filter(Boolean).join("\n\n"),
+      });
     if (d.runId) await assistant.recordDelivery(user, d.runId, d.reply);
   };
 
@@ -209,9 +332,6 @@ export async function world(
     send,
     (user, task, d) => delivery.capture(user, task, d),
   );
-  const count = async (sql: string, params: unknown[] = []) =>
-    Number((await db.query(sql, params)).rows[0]?.n ?? 0);
-
   /** Runs whatever is due now: routines, their commands, background turns, saved sends. */
   const settle = async () => {
     await scheduler.tick();
@@ -256,9 +376,30 @@ export async function world(
     },
     /** The owner sends a message and reads the reply. */
     async ask(text: string) {
+      if (tg) {
+        collect("unprompted");
+        tg.owner.send(text);
+        await quiet();
+        return collect("reply")
+          .map((s) => s.text)
+          .join("\n\n");
+      }
       const reply = await assistant.respond(OWNER, text);
       seen.push({ kind: "reply", text: reply });
       return reply;
+    },
+    /** Present with `options.telegram`: the stand-in, and the owner's hands in the chat. */
+    telegram: tg && {
+      fake: tg.fake,
+      owner: tg.owner,
+      quiet,
+      /** Taps a button and waits for Chief to act on it; true if the tap was answered. */
+      async tap(on: Shown, label: string) {
+        const query = tg.owner.tap(on, label);
+        await quiet();
+        collect("reply");
+        return tg.fake.wasAnswered(query);
+      },
     },
     /** Moves time forward and runs everything that became due. */
     async advance(minutes: number) {
@@ -289,6 +430,8 @@ export async function world(
       seen.slice(from).filter((s) => s.kind === "unprompted"),
     async close() {
       await scheduler.idle();
+      await tg?.polling.stop();
+      await tg?.fake.close();
       await bridge.close();
       await new Promise<void>((done) => server.close(() => done()));
       await pg.close();

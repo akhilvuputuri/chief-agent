@@ -67,7 +67,12 @@ export function telegram(
   db: Database,
   media?: MediaOutbox,
 ) {
-  const bot = new Bot(c.TELEGRAM_BOT_TOKEN);
+  // The Bot API's address is Telegram's unless TELEGRAM_API_ROOT names another (journal 236).
+  const apiRoot = c.TELEGRAM_API_ROOT?.replace(/\/+$/, "");
+  const bot = new Bot(
+    c.TELEGRAM_BOT_TOKEN,
+    apiRoot ? { client: { apiRoot } } : undefined,
+  );
   const views = new TelegramViews(db, bot.api, undefined, c.MINIAPP_ORIGIN);
   // One topics helper for the process: inbound lookups here, sends and creation in main.ts.
   const topics = new TelegramTopics(db, bot.api, c.TELEGRAM_TOPICS !== "off");
@@ -1115,7 +1120,7 @@ export function telegram(
             throw new Error("Unexpected file path");
           return boundedBytes(
             await fetch(
-              `https://api.telegram.org/file/bot${c.TELEGRAM_BOT_TOKEN}/${meta.file_path}`,
+              `${apiRoot ?? "https://api.telegram.org"}/file/bot${c.TELEGRAM_BOT_TOKEN}/${meta.file_path}`,
               { signal: AbortSignal.timeout(30000) },
             ),
             max,
