@@ -1,6 +1,6 @@
 # A restart keeps a watch's unstarted check — tested, not yet released, 8 December 2026
 
-Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then checked nothing until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
+Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then started no new investigation until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
 
 Next: independent review and release.
 

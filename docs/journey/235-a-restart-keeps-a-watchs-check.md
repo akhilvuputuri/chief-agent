@@ -10,7 +10,7 @@ A watch is something the owner asked Chief to keep an eye on. When its source sh
 [Journal 232](232-a-restart-keeps-work-that-had-not-begun.md) made a restart keep background work that had not started. It left one kind out: a watch's investigation was still paused, started or not.
 
 - **A paused investigation stops its watch.** The watch starts no new investigation while one is open, and a paused one counts as open.
-- **Only the owner could restart it.** The watch told the owner to continue or cancel the task. Until then it checked nothing.
+- **Only the owner could restart it.** The watch told the owner to continue or cancel the task. Until then it started no new investigation: its source checks went on and collected changes, but nothing was investigated or reported.
 - **Releases are frequent,** so a watch could be stopped by any of them.
 
 ## Evidence
@@ -32,6 +32,17 @@ A watch is something the owner asked Chief to keep an eye on. When its source sh
 - **`src/execution.ts`.** The exclusion of watch investigations is removed from the rule for kept tasks. Nothing else changes.
 
 No database, Compose or image-layout change. An ordinary release.
+
+### Review — 2026-12-08
+
+An independent review (Claude Opus 5.5) of head `558980bd` traced a kept investigation after the restart and approved:
+
+- **Enough and safe.** The work worker claims it, the run is authorized against the watch's status, revision and expiry as any investigation is, and the watch captures the result. No start-up step assumes every open investigation is paused. The candidates were attached and the daily caps counted when it was launched, so neither is counted twice or lost.
+- **"Not started" holds.** Before the worker claims it, launching only inserts rows; no model or tool call has happened.
+- **Fixed: one sentence overstated the old behaviour.** This journal first said a watch with a paused investigation "checked nothing". Its source checks kept running; what stopped was any new investigation. The sentence above now says so.
+- **Not tested end to end:** a kept investigation run through the real turn and then captured. The tests use a stand-in for the turn; it is the path every investigation takes.
+
+The full local check passed on `558980bd`.
 
 ## Verification and outcome
 
