@@ -6,6 +6,12 @@ Independently approved at `becb779` after two fix rounds; the full check there f
 
 Next: merge and release on the owner's go-ahead; then the journal's device checklist, starting with whether Telegram delivers reactions to the bot in a private chat.
 
+# Older conversation from the cache — released, 7 December 2026
+
+Live in `2d582259` (PR 577, reviewed head `92d54f51`, [journal 234](journey/234-older-conversation-from-the-cache.md)); the release receipt shows the exact commit deployed and startup health passed. Production logs were not read: the log reader was refused in that session (invalid security token). Cache reads are not yet measured.
+
+Next: run journal 234's `model.completed` query after a week of owner messages. Owner decision: whether to pin effort between consecutive messages, which still invalidates cached history.
+
 # Older conversation from the cache — tested, not yet released, 7 December 2026
 
 Branch `claude/cross-turn-prompt-cache` ([journal 234](journey/234-older-conversation-from-the-cache.md)). The exchange index changes every turn and sat ahead of older history, so each new owner message wrote the whole conversation to the cache again. The index now sits just before the owner's message, and the end of older history and of the previous exchange are marked, so the next message reads them back. Both routes use four explicit marks. No database, Compose or image-layout change. An effort change between messages still misses; pinning effort is the owner's decision.

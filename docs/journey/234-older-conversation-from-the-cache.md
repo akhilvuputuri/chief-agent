@@ -1,7 +1,7 @@
 # 234 — Why is older conversation billed again on every new owner message?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
-Status: tested and independently approved on branch `claude/cross-turn-prompt-cache`; not yet merged or released. Nothing is measured in production yet; the query below is how it will be.
+Status: released 7 December 2026 in `2d582259` (PR 577). Nothing is measured in production yet; the query below is how it will be.
 
 ## User-visible problem and preceding iteration
 
@@ -100,7 +100,14 @@ Expected if the fix works (hypothesis): after release, first calls under 5 minut
 - **Hard-limit exchanges.** A previous exchange over the hard limit is excerpted in SQL on turn N but by `compactToolGroup` on turn N+1, so that one turn misses.
 - **OpenRouter placement of a mid-conversation system message** is untested against the live provider; journal 100 measured that a trailing system message stays after the cached prefix, and this assumes the same for the index. The query above, split by provider, will show it.
 
+### Release closure — 2026-12-07
+
+[PR 577](https://github.com/akhilvuputuri/chief-agent/pull/577) merged as `2d582259` after the review approved head `92d54f51` and every check on that head passed, Devin Review included. `checks` run 47795468483 and `release` run 47796367970 succeeded. `kite run release:status -- 2d582259…` reports `success`, recorded 10:05:17 UTC: the exact commit was deployed and startup health passed. An ordinary release: no database or Compose change.
+
+- **Not read:** the production logs. In the session that released it, the log reader was refused (`UnrecognizedClientException`: the security token is invalid), so no gateway warning or error count after the restart is recorded here.
+- **Not measured:** cache reads after the release. Run the query above, with the release time set to 7 December 10:05 UTC, once there is a week of owner messages.
+
 ## Follow-up and next iteration
 
-- Independent review, then release; then run the query after a week of real messages.
+- Run the query after a week of real messages.
 - Owner decision: whether to pin effort for consecutive messages so history stays readable.
