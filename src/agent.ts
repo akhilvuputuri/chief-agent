@@ -4,6 +4,8 @@ import {
   recentFeedIndex,
   turnInputReferences,
 } from "./telegram-feeds.js";
+import { signalContext } from "./telegram-signals.js";
+import { jobTopicRuntime, withoutTopicJob } from "./coding/job-topics.js";
 import { InputInbox } from "./input-inbox.js";
 import { ContextLimitError } from "./context.js";
 import {
@@ -20,8 +22,21 @@ import {
   saveConversationState,
 } from "./conversation-state.js";
 import { HistoryStore } from "./history.js";
-import type { Message } from "./model.js";
+import {
+  CHIEF_MAX_OUTPUT_TOKENS,
+  type Message,
+  type ModelAdapter,
+} from "./model.js";
+import {
+  ASIDE_NEEDS_WORK,
+  asideMessage,
+  asideReply,
+  forkedRequest,
+  nextTurnRequest,
+  type ForkPoint,
+} from "./aside.js";
 import type { Delivery } from "./answer.js";
+import { deliveredControls } from "./answer-controls.js";
 import { researchReads } from "./research-schema.js";
 import { spending, Spending } from "./spending.js";
 import { recordContext } from "./record-context.js";
@@ -77,6 +92,8 @@ import {
 const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
   run(request: AgentRequest): Promise<AgentResponse>;
+  /** The coordinator's model, for a /btw aside asked before any turn (CustomAgent). */
+  readonly coordinatorModel?: ModelAdapter;
 }
 export type Incoming = {
   id?: string;
@@ -94,7 +111,12 @@ export type Incoming = {
   topic?: string;
   /** Whether that topic may start the turn with its agent (TELEGRAM_TOPICS=auto). */
   threadId?: number;
+  /** Typed in a coding job's own topic: that job, as the host found it at intake. */
+  codingJob?: import("./coding/job-topics.js").JobTopicContext;
 };
+/** The provider prompt-cache key: one per owner, a pseudonym of the owner's id. */
+const ownerCacheKey = (user: string) =>
+  `chief-${createHash("sha256").update(user).digest("hex").slice(0, 16)}`;
 /** Open loops are context, not a requirement: a failed read must not fail the turn. */
 async function openLoopsContext(
   db: Database,
@@ -126,6 +148,15 @@ export class Assistant {
   private inbox: InputInbox;
   private inputVersions = new Map<string, number>();
   private outgoing = new Map<string, { run: string; cancelled: boolean }>();
+  /** Telegram live typing (src/telegram-draft.ts), set by the Telegram client when on. */
+  liveDrafts?: import("./telegram-draft.js").LiveDrafts;
+  /** Each owner's latest foreground model call, which a /btw aside forks (src/aside.ts). */
+  private forks = new Map<string, ForkPoint>();
+  /** Asides being answered or delivered, by run. /cancel stops them too. */
+  private asides = new Map<
+    string,
+    { user: string; controller: AbortController }
+  >();
   interruptForInput(user: string, thread?: number) {
     const active = this.foreground.get(user);
     if (active && sameThread(active.threadId, thread)) {
@@ -167,6 +198,7 @@ export class Assistant {
     id: string,
     thread: number | undefined,
     topic: string | undefined,
+    codingJob?: import("./coding/job-topics.js").JobTopicContext,
   ) {
     const row = (
       await this.db.query(
@@ -175,7 +207,12 @@ export class Assistant {
       )
     ).rows[0];
     if (!row) return;
-    const metadata = { ...row.metadata, threadId: thread, topic };
+    const metadata = {
+      ...row.metadata,
+      threadId: thread,
+      topic,
+      ...(codingJob ? { codingJob } : {}),
+    };
     // An explicit anchor is already frozen. A cold topic-cache implicit lookup uses
     // the original receivedAt cutoff rather than any post that arrived during lookup.
     metadata.anchor ??= await inputAnchor(this.db, user, metadata);
@@ -199,6 +236,26 @@ export class Assistant {
   }
   async failInput(user: string, id: string) {
     await this.inbox.fail(user, id);
+  }
+  /**
+   * The in-memory half of isCurrentRun, with no query, cheap enough for every live-draft
+   * frame: this run is the owner's foreground turn, not yielding to newer input, not cancelled.
+   */
+  isForegroundLive(user: string, run: string) {
+    const active = this.foreground.get(user);
+    return (
+      active?.run === run &&
+      !active.yield &&
+      !this.controllers.get(run)?.signal.aborted
+    );
+  }
+  /** Close a queued input as joined into another input (Telegram inbound batching). */
+  async mergeInput(user: string, id: string, message: string, into: string) {
+    await this.inbox.merge(user, id, message, into);
+  }
+  /** Mark other parts of a batch (refused ones too) as answered by its carrier input. */
+  async markBatch(user: string, ids: string[], into: string) {
+    await this.inbox.markBatch(user, ids, into);
   }
   async isCurrentRun(user: string, run: string) {
     const active = this.foreground.get(user);
@@ -243,9 +300,10 @@ export class Assistant {
     if (delivery.inputRevision === undefined) return true;
     const key = `${user}:${threadId(delivery.threadId) ?? 0}`;
     const version = this.inputVersions.get(key) ?? 0;
+    // A part of a Telegram batch is answered by the input carrying it, never newer than it.
     const current = (
       await this.db.query(
-        "SELECT coalesce(max(ordinal),0) AS revision FROM conversation_inputs WHERE user_id=$1 AND COALESCE((metadata->>'threadId')::bigint,0)=$2 AND ordinal < COALESCE((SELECT min(ordinal) FROM conversation_inputs WHERE user_id=$1 AND ordinal>$3 AND COALESCE((metadata->>'threadId')::bigint,0)<>$2),9223372036854775807)",
+        "SELECT coalesce(max(ordinal),0) AS revision FROM conversation_inputs WHERE user_id=$1 AND COALESCE((metadata->>'threadId')::bigint,0)=$2 AND NOT (metadata ? 'batchOf') AND ordinal < COALESCE((SELECT min(ordinal) FROM conversation_inputs WHERE user_id=$1 AND ordinal>$3 AND COALESCE((metadata->>'threadId')::bigint,0)<>$2),9223372036854775807)",
         [user, threadId(delivery.threadId) ?? 0, delivery.inputRevision],
       )
     ).rows[0];
@@ -293,6 +351,176 @@ export class Assistant {
     await this.commits.run(user, () =>
       new HistoryStore(this.db).appendDelivery(user, run, reply),
     );
+  }
+  /**
+   * Answers a /btw side question with one model call (src/aside.ts). It records no
+   * conversation input, takes no queue and sets no yield, so the running turn, its run id,
+   * its steering and its delivery fence are untouched. The call sends the coordinator's own
+   * prefix: the running turn's latest call when one is running, otherwise the stored
+   * conversation as the next turn will send it. No tool is dispatched.
+   */
+  async aside(
+    user: string,
+    question: string,
+    origin: { messageId?: number; threadId?: number } = {},
+  ): Promise<{ reply: string; runId: string }> {
+    await ensureUser(this.db, user);
+    const run = randomUUID();
+    const controller = new AbortController();
+    this.asides.set(run, { user, controller });
+    const execution = new Execution(
+      this.db,
+      user,
+      run,
+      controller.signal,
+      this.budget,
+    );
+    try {
+      await execution.start();
+      const active = this.foreground.get(user);
+      // Persisted before any wait; the answer is added with "aside.answered".
+      await event(this.db, user, run, "aside.received", {
+        question,
+        messageId: origin.messageId ?? null,
+        threadId: origin.threadId ?? null,
+        duringRun: active?.run ?? null,
+      });
+      const fork = this.forks.get(user);
+      const running = !!fork && fork.run === active?.run;
+      // Memories as the next turn will load them. A running turn's call already carries its
+      // own, so only the other modes read them: a memory deleted since the last turn is not
+      // shown, and unchanged ones render the same bytes, so the cached prefix still matches.
+      const memories = async () => {
+        const selection = await new MemoryStore(this.db).select(user);
+        return { memories: selection.explicit, learned: selection.learned };
+      };
+      // No coordinator call since the process started: the same instructions and memories
+      // with no configuration or tools. Correct, but with nothing to read from cache.
+      const base = fork
+        ? running
+          ? fork
+          : { ...fork, ...(await memories()) }
+        : {
+            model: this.agent.coordinatorModel,
+            tools: [],
+            effort: "medium" as const,
+            runtimeContext: "",
+            ...(await memories()),
+          };
+      const { model, tools, effort } = base;
+      if (!model) throw new Error("No coordinator model for an aside");
+      let input: ReturnType<typeof forkedRequest>;
+      if (fork && running) input = forkedRequest(fork, question);
+      else {
+        const stored = await new HistoryStore(this.db).recent(user);
+        input = nextTurnRequest(
+          base,
+          stored.messages as Message[],
+          stored.omitted,
+          question,
+        );
+      }
+      await execution.trace("aside.started", {
+        mode: running ? "running_turn" : fork ? "next_turn" : "cold",
+        forkRun: fork?.run ?? null,
+      });
+      await execution.trace("model.started", {
+        model: model.model ?? null,
+        attempt: 0,
+        effort,
+      });
+      const started = Date.now();
+      const generation = await spending.run(
+        new Spending(this.db, user, run),
+        () =>
+          model.generate({
+            messages: input.messages,
+            cacheBreaks: input.cacheBreaks,
+            tools,
+            reasoning: effort,
+            maxOutputTokens: CHIEF_MAX_OUTPUT_TOKENS,
+            sessionId: run,
+            cacheKey: fork?.cacheKey ?? ownerCacheKey(user),
+            ...(running ? { replayScope: { user, run: fork!.run } } : {}),
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(this.budget.ms),
+            ]),
+          }),
+      );
+      await execution.trace("model.completed", {
+        model: generation.model ?? model.model,
+        requestedModel: model.model ?? null,
+        provider: generation.provider,
+        usage: generation.usage ?? null,
+        finishReason: generation.finishReason ?? null,
+        latencyMs: Date.now() - started,
+        effort,
+      });
+      const { reply, ignored } = asideReply(generation.message);
+      const answer = reply ?? ASIDE_NEEDS_WORK;
+      await event(this.db, user, run, "aside.answered", {
+        question,
+        answer,
+        ...(ignored.length ? { ignoredCalls: ignored } : {}),
+        // Only a real answer joins the conversation; the fallback says nothing new.
+        remember: reply !== undefined,
+      });
+      await execution.finish("answer");
+      return { reply: answer, runId: run };
+    } catch (error) {
+      this.asides.delete(run);
+      await execution
+        .finish(controller.signal.aborted ? "cancelled" : "failed")
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+  /** Whether an aside's answer may still be sent: /cancel withholds it. */
+  async isCurrentAside(user: string, run: string) {
+    const aside = this.asides.get(run);
+    return !!aside && aside.user === user && !aside.controller.signal.aborted;
+  }
+  /**
+   * The aside's answer was sent (or not). A sent answer joins the conversation after the turn
+   * that is running now, never inside it: the record waits its turn in the owner's queue, and
+   * the next turn records any left over before it reads history.
+   */
+  async finishAside(user: string, run: string, sent: boolean) {
+    this.asides.delete(run);
+    if (!sent) return;
+    await event(this.db, user, run, "aside.delivered");
+    void this.queue
+      .run(user, () => this.flushAsides(user))
+      .catch((error) =>
+        opsLog("aside.record_failed", "warn", {
+          runId: run,
+          ...errorFields(error),
+        }),
+      );
+  }
+  private async flushAsides(user: string) {
+    const rows = (
+      await this.db.query(
+        `SELECT d.run_id,a.data FROM events d
+         JOIN events a ON a.user_id=d.user_id AND a.run_id=d.run_id AND a.type='aside.answered'
+         WHERE d.user_id=$1 AND d.type='aside.delivered' AND (a.data->>'remember')::boolean
+           AND NOT EXISTS(SELECT 1 FROM events r WHERE r.user_id=d.user_id AND r.run_id=d.run_id AND r.type='aside.recorded')
+         ORDER BY d.id`,
+        [user],
+      )
+    ).rows;
+    const histories = new HistoryStore(this.db);
+    for (const row of rows) {
+      await this.commits.run(user, () =>
+        histories.appendAside(
+          user,
+          row.run_id,
+          asideMessage(String(row.data.question), String(row.data.answer)),
+        ),
+      );
+      await event(this.db, user, row.run_id, "aside.recorded");
+    }
   }
   readonly capabilities = new Map<
     string,
@@ -350,10 +578,28 @@ export class Assistant {
       [user, rows.map((r) => r.task_id)],
     );
   }
+  /**
+   * Cancels one foreground turn, as a bare /cancel cancels the active one, when it is still the
+   * owner's current turn: the owner pressed Stop on its live draft. Unlike /cancel it leaves
+   * inputs queued in other topics alone; the stopped turn parks its own topic's waiting inputs
+   * as any cancelled turn does. Returns whether it cancelled anything.
+   */
+  async cancelRun(user: string, run: string) {
+    if (!this.isForegroundLive(user, run)) return false;
+    this.controllers.get(run)?.abort();
+    const outgoing = this.outgoing.get(user);
+    if (outgoing?.run === run) {
+      outgoing.cancelled = true;
+      await event(this.db, user, run, "conversation.delivery_cancelled", {});
+    }
+    return true;
+  }
   async cancel(user: string, id?: string) {
     if (!id) {
       const active = this.foreground.get(user);
       if (active) this.controllers.get(active.run)?.abort();
+      for (const aside of this.asides.values())
+        if (aside.user === user) aside.controller.abort();
       const outgoing = this.outgoing.get(user);
       if (outgoing) outgoing.cancelled = true;
       const pending = await this.db.query(
@@ -571,6 +817,7 @@ export class Assistant {
     let voiceReply = false;
     let managedDelivery = false;
     let topic: string | undefined;
+    let codingJob: Incoming["codingJob"];
 
     const capability = randomBytes(32).toString("hex");
     this.capabilities.set(capability, {
@@ -616,6 +863,15 @@ export class Assistant {
       );
       await event(this.db, user, run, "turn.started");
       const histories = new HistoryStore(this.db);
+      // Asides answered and delivered since the last turn join the conversation first, so
+      // this turn sees them (normally already done right after the turn they were asked during).
+      if (!background)
+        await this.flushAsides(user).catch((error) =>
+          opsLog("aside.record_failed", "warn", {
+            runId: run,
+            ...errorFields(error),
+          }),
+        );
       const previousRun = background
         ? (
             await this.db.query(
@@ -674,6 +930,7 @@ export class Assistant {
           typeof claimed.rows[0].metadata.topic === "string"
             ? claimed.rows[0].metadata.topic
             : undefined;
+        codingJob = claimed.rows[0].metadata.codingJob;
         active.threadId = threadId(claimed.rows[0].metadata.threadId);
       }
       const initialKey = `${user}:${active.threadId ?? 0}`;
@@ -894,6 +1151,7 @@ export class Assistant {
       const loadedDomains = new Set(
         TOOL_DOMAINS.filter((d) => chosen.has(d) && availableDomains.has(d)),
       );
+      const topicJob = !background && codingJob?.jobId ? codingJob : undefined;
       const runtime = runtimeContext(
         this.availability,
         current ? await work.snapshot(user, current.id) : null,
@@ -990,13 +1248,18 @@ export class Assistant {
             "Thread 0 means General. References and pending questions from other threads may be unrelated. A short acknowledgement does not identify an older task or authorize an action.",
           pendingReply: conversation.pendingReply,
           lastExchangeHere: background ? null : conversation.lastExchangeHere,
-          feedAnchor: background ? null : conversation.feedAnchor,
+          feedAnchor: background
+            ? null
+            : withoutTopicJob(conversation.feedAnchor, topicJob?.jobId),
           inputReferences: background
             ? null
             : await turnInputReferences(this.db, user, run),
           consumedInputIds: consumedIds,
           recentFeeds: await recentFeedIndex(this.db, user),
-          replyTarget: conversation.replyTarget,
+          replyTarget: withoutTopicJob(
+            conversation.replyTarget,
+            topicJob?.jobId,
+          ),
           interruptedJob: conversation.interruptedJob,
           delivery: routine
             ? `This is a run of scheduled routine ${routine}. Your reply is sent to the owner amid the rolling chat, so say which routine it concerns. If this run found nothing the owner needs to hear, call finish_turn with silent true and a one-line reply of what you checked: nothing is sent. When the routine has done its job, or should run at a different pace, change or cancel it with routine_update: a run may change its own routine.`
@@ -1024,6 +1287,8 @@ export class Assistant {
           : await openLoopsContext(this.db, user, {
               coding: Boolean(this.tools.coding),
             })),
+        // The owner's reactions and fresh live location: per-call state, never cached.
+        ...(await signalContext(this.db, user, { reactions: !background })),
       });
       if (topic && !background)
         runtime.context = JSON.stringify({
@@ -1033,10 +1298,16 @@ export class Assistant {
             note: "This identifies where the owner wrote. Its subject may be unrelated to this request.",
           },
         });
+      // A message typed in a coding job's own topic carries that job (src/coding/job-topics.ts).
+      if (topicJob)
+        runtime.context = JSON.stringify({
+          ...JSON.parse(runtime.context),
+          topic: jobTopicRuntime(topicJob),
+        });
       const request: AgentRequest = {
         runId: run,
         // One key per owner: a per-run key made every message's first call a cache miss.
-        cacheKey: `chief-${createHash("sha256").update(user).digest("hex").slice(0, 16)}`,
+        cacheKey: ownerCacheKey(user),
         capability,
         message,
         ...(images?.length ? { images } : {}),
@@ -1045,6 +1316,19 @@ export class Assistant {
         turnStart: history.length,
         managedDelivery,
         conversationSummary: conversation.summary,
+        // A /btw aside sends this turn's latest call as its prefix (src/aside.ts).
+        onModelCall: background
+          ? undefined
+          : (call) =>
+              this.forks.set(user, {
+                ...call,
+                user,
+                run,
+                cacheKey: request.cacheKey,
+                memories: request.memories,
+                learned: request.learned,
+                systemInstructions: request.systemInstructions,
+              }),
         shouldYield: background ? undefined : () => active.yield,
         steer: background
           ? undefined
@@ -1159,6 +1443,19 @@ export class Assistant {
         runtime,
         loadTools,
         progress: progress ? (text) => progress(text, run) : undefined,
+        // Live typing for the owner's foreground turn only, and not when the answer will
+        // also be spoken (a voice note in, with voice replies on).
+        ...(!background && this.liveDrafts
+          ? {
+              draft: {
+                write: (part: string, text: string, truncated: boolean) => {
+                  if (!(voiceReply && this.liveDrafts?.spokenReplies))
+                    this.liveDrafts?.write(user, run, part, text, truncated);
+                },
+                halt: (part: string) => this.liveDrafts?.halt(run, part),
+              },
+            }
+          : {}),
         execution,
         signal: controller.signal,
         execute: (input) => this.call(capability, input),
@@ -1539,6 +1836,13 @@ export class Assistant {
       }
       if (!background && managedDelivery && output.reply)
         this.outgoing.set(user, { run, cancelled: controller.signal.aborted });
+      const controls = deliveredControls(
+        output,
+        approvals.length > 0 ||
+          (!!(output.choices || output.poll || output.request) &&
+            (await codingCardFrom(this.db, user, run))),
+        run,
+      );
       return {
         reply: output.reply,
         canvases: output.canvases,
@@ -1546,6 +1850,7 @@ export class Assistant {
         numbers: output.numbers,
         sections: output.sections,
         sources: output.sources,
+        ...controls,
         runId: run,
         reason: approvals.length
           ? "awaiting_approval"
@@ -1557,6 +1862,25 @@ export class Assistant {
         !approvals.length &&
         (output.stopReason ?? "answer") === "answer"
           ? { silent: true }
+          : {}),
+        // An FYI acknowledged with a reaction: only a foreground reply to the owner's own
+        // Telegram message that ended with a plain answer, no approval and nothing to show
+        // (answer controls included: a poll, choices, a request or copy buttons).
+        ...(!background &&
+        managedDelivery &&
+        output.reactOnly &&
+        !approvals.length &&
+        !output.choices &&
+        !output.poll &&
+        !output.request &&
+        !output.copy?.length &&
+        (output.stopReason ?? "answer") === "answer" &&
+        !output.canvases?.length &&
+        !output.records?.length &&
+        !output.numbers?.length &&
+        !output.sections?.length &&
+        !output.sources?.length
+          ? { reaction: output.reactOnly }
           : {}),
         ...(!background
           ? {
@@ -1605,6 +1929,8 @@ export class Assistant {
       }
       throw error;
     } finally {
+      // No draft frame may follow the answer: drafting ends before the reply is returned.
+      await this.liveDrafts?.end(run);
       this.inbox.release(consumedIds);
       // The coordinator's browser session lasts one run.
       void this.tools.browser?.release(user, run);
@@ -1936,4 +2262,25 @@ function notBridged(operation: string) {
   )
     return `${operation} belongs to the turn that is running (its plan, its browser session, the files that follow its reply) and cannot be called from a command; call it yourself`;
   return undefined;
+}
+/**
+ * A coding job this turn started has its Start card sent by the coding controller, not by the
+ * turn's delivery, so it is not in the run's approvals. It still decides the turn, so answer
+ * buttons are not offered alongside it.
+ */
+async function codingCardFrom(db: Database, user: string, run: string) {
+  try {
+    return (
+      (
+        await db.query(
+          `SELECT 1 FROM coding_jobs WHERE user_id=$1 AND origin_run IN ${runFamily()} LIMIT 1`,
+          [user, run],
+        )
+      ).rows.length > 0
+    );
+  } catch (error) {
+    // Without the answer we cannot rule a Start card out, so the buttons are dropped.
+    opsLog("answer.controls_check_failed", "warn", errorFields(error));
+    return true;
+  }
 }

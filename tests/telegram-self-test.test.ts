@@ -45,6 +45,10 @@ test("self-test: a message through Telegram is answered, and a stranger is ignor
     assert.match(reply, /Hello from Chief\./);
     const tg = w.telegram!;
     assert.equal(tg.owner.sees().at(-1)!.chat, Number(OWNER));
+    // The owner's message was marked as seen while Chief worked, then as answered.
+    const marks = tg.fake.reactions.map((r) => r.emoji);
+    assert.equal(marks[0], "👀");
+    assert.equal(marks.at(-1), "👌");
     // Someone who is not allowed gets no reply and costs no model call.
     const asked = model.asked;
     const stranger = tg.fake.owner(2002);

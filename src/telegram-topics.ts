@@ -49,6 +49,9 @@ const unusable = (error: unknown) =>
   (error as { error_code?: number })?.error_code === 400 &&
   /topic|thread/i.test(describe(error));
 
+/** For topics outside the fixed set (a coding job's own topic, src/coding/job-topics.ts). */
+export { missing as topicMissing, unusable as topicUnusable };
+
 type TopicApi = Pick<Api, "getMe" | "createForumTopic"> &
   Partial<Pick<Api, "editForumTopic">>;
 
@@ -361,6 +364,7 @@ const threadSendMethods = new Set([
   "sendVideoNote",
   "sendMediaGroup",
   "sendChatAction",
+  "sendPoll",
 ]);
 
 /** Cover unthreaded notices, approvals and attachment sends, including legacy outboxes.
@@ -462,4 +466,8 @@ export function withTelegramSendGuard<T>(
   send: () => Promise<T>,
 ) {
   return guard ? sendGuard.run(guard, send) : send();
+}
+/** The delivery guard of the send being made now, if its caller set one. */
+export function currentSendGuard() {
+  return sendGuard.getStore();
 }

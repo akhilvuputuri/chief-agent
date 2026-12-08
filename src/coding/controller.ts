@@ -13,6 +13,7 @@ import {
 } from "./model-settings.js";
 import { assertSquadCheckpoint } from "./squad-state.js";
 import { codingDestination } from "./delivery-routing.js";
+import type { Destination } from "../delivery-routing.js";
 import {
   StatusMessageGone,
   fitStatus,
@@ -68,6 +69,7 @@ import { storable } from "../storable.js";
 import { ownerProgress } from "./progress-text.js";
 import { seal, open } from "../secret-box.js";
 import { errorFields, opsLog } from "../ops-log.js";
+import { notifying } from "../telegram-notify.js";
 import { ModelError } from "../model.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropicUsage, type AnthropicPrices } from "../anthropic.js";
@@ -3491,6 +3493,8 @@ export class CodingController {
       approval?: import("./delivery.js").CodingApproval,
       /** Text shown as written, never parsed as markup. */
       plain?: string,
+      /** The jobs the message is about, so a reply or reaction can be traced back to them. */
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       /** Edits a status message in place; without it, each progress run is a new message. */
@@ -3500,6 +3504,11 @@ export class CodingController {
         text: string,
       ) => Promise<unknown>;
       quietHours?: QuietHours;
+      /**
+       * The job's own topic once the owner has started it (src/coding/job-topics.ts), asked
+       * only for a message about to be sent; undefined keeps Coding.
+       */
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     } = {},
   ) {
     if (this.delivering) return;
@@ -3563,11 +3572,14 @@ export class CodingController {
           return;
         }
         if (status) {
-          await this.deliverStatus(e, j, send, options, quiet, ctx);
+          // A status message, sent or edited, is progress: it never rings.
+          await notifying("status", () =>
+            this.deliverStatus(e, j, send, options, quiet, ctx),
+          );
           return;
         }
         if (e.event_key === "cancelled") {
-          await this.deliverCancellations(e, j, send, ctx);
+          await this.deliverCancellations(e, j, send, options, ctx);
           return;
         }
         await this.closeStatus(e.id);
@@ -3607,10 +3619,12 @@ export class CodingController {
                 ? j.result?.summary
                 : undefined
             : undefined;
+        const target =
+          (await options.route?.(j)) ?? codingDestination(e.payload);
         ctx.attempted = true;
         const sent = await send(
           j.user_id,
-          codingDestination(e.payload),
+          target,
           caption ??
             [
               `Coding job ${e.job_id}`,
@@ -3641,6 +3655,7 @@ export class CodingController {
                 ? { kind: "ask", id: e.id, options: e.payload.options }
                 : undefined,
           plain,
+          [e.job_id],
         );
         if (req || merge || ask) {
           const receipt = sent as { message_id?: number } | undefined;
@@ -3723,6 +3738,9 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       edit?: (
@@ -3730,6 +3748,7 @@ export class CodingController {
         messageId: number,
         text: string,
       ) => Promise<unknown>;
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     },
     quiet: boolean,
     ctx: { claimed: string[]; attempted: boolean },
@@ -3769,6 +3788,9 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
     options: {
       edit?: (
@@ -3776,6 +3798,7 @@ export class CodingController {
         messageId: number,
         text: string,
       ) => Promise<unknown>;
+      route?: (job: CodingJob) => Promise<Destination | undefined>;
     },
     quiet: boolean,
     ctx: { claimed: string[]; attempted: boolean },
@@ -3891,12 +3914,11 @@ export class CodingController {
       );
       return;
     }
+    const target = (await options.route?.(j)) ?? codingDestination(e.payload);
     ctx.attempted = true;
-    const receipt = (await send(
-      j.user_id,
-      codingDestination(e.payload),
-      text,
-    )) as { message_id?: number } | undefined;
+    const receipt = (await send(j.user_id, target, text, undefined, undefined, [
+      e.job_id,
+    ])) as { message_id?: number } | undefined;
     const id = receipt?.message_id;
     const saved = await this.saveStatus(
       e.job_id,
@@ -3921,7 +3943,11 @@ export class CodingController {
       user: string,
       target: import("../delivery-routing.js").Destination,
       text: string,
+      approval?: undefined,
+      plain?: undefined,
+      jobs?: string[],
     ) => Promise<unknown>,
+    options: { route?: (job: CodingJob) => Promise<Destination | undefined> },
     ctx: { claimed: string[]; attempted: boolean },
   ) {
     const others = (
@@ -3947,13 +3973,20 @@ export class CodingController {
           .join(""),
       ]),
     );
+    // One job's cancellation goes to its topic; a summary of several stays in Coding.
+    const target =
+      (jobs.length === 1 ? await options.route?.(j) : undefined) ??
+      codingDestination(e.payload);
     ctx.attempted = true;
     await send(
       j.user_id,
-      codingDestination(e.payload),
+      target,
       jobs.length === 1
         ? `Coding job ${e.job_id}\n\n${String(e.payload.summary ?? "").slice(0, 1500)}`
         : `**${jobs.length} coding jobs cancelled**\n${jobs.map((id) => `• ${objectives.get(id) || "Coding job"} (job ${id})`).join("\n")}\n\nTheir coding boxes are cleaned up separately.`,
+      undefined,
+      undefined,
+      jobs,
     );
     await this.markSent(ctx.claimed);
   }

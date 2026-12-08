@@ -583,3 +583,57 @@ test("an interactive answer's sections, numbers and source labels are tidied; UR
     await f.pg.close();
   }
 });
+test("reminder records carry date_time entities on their host-written times; a model answer never does", async () => {
+  const f = await fixture();
+  try {
+    const id = randomUUID();
+    const next = "2026-12-08T01:00:00Z";
+    await f.db.query(
+      "INSERT INTO daily_schedules(id,user_id,kind,content,schedule,parsed,next_run) VALUES($1,'123','reminder','Pay the rent','tomorrow 9am','{}'::jsonb,$2)",
+      [id, next],
+    );
+    const detail = await renderView(
+      f.db,
+      "123",
+      { kind: "records", collection: "schedules" },
+      { ...initialPosition(), detail: { kind: "schedule", id } },
+    );
+    const times = detail.entities.filter((e) => e.type === "date_time");
+    const nextRun = times.find(
+      (e) => (e as { unix_time: number }).unix_time === Date.parse(next) / 1000,
+    )!;
+    assert.equal(
+      detail.text.slice(nextRun.offset - "Next run: ".length, nextRun.offset),
+      "Next run: ",
+    );
+    assert.match(
+      detail.text.slice(nextRun.offset, nextRun.offset + nextRun.length),
+      /^08\/12\/2026, 9:00:00\sam SGT$/,
+    );
+    // The "Updated" footer is a host time too.
+    assert.equal(
+      times.at(-1)!.offset + times.at(-1)!.length,
+      detail.text.length,
+    );
+    // A model's answer that contains the same words gets no entity of its own.
+    const answer = await renderView(
+      f.db,
+      "123",
+      {
+        kind: "answer",
+        answer: {
+          reply: `Your rent reminder: ${detail.text.slice(nextRun.offset, nextRun.offset + nextRun.length)}`,
+          records: [{ kind: "schedule", id, label: "Rent" }],
+        },
+      },
+      initialPosition(),
+    );
+    assert.equal(
+      answer.entities.filter((e) => e.type === "date_time").length,
+      1,
+      "only the footer",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});

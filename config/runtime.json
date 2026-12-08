@@ -18,6 +18,8 @@
     "SHADOW_DECISIONS": "jev",
     "EFFORT_PICKER": "jev",
     "TELEGRAM_TOPICS": "auto",
+    "TELEGRAM_LIVE_TYPING": "on",
+    "TELEGRAM_JOB_TOPICS": "on",
     "VOICE_REPLIES": "false",
     "MARKET_DATA_PROVIDER": "",
     "MARKET_DATA_EXTENDED": "",
@@ -32,6 +34,7 @@
     "GROQ_STT_MODEL": "whisper-large-v3-turbo",
     "IBKR_ORDER_DRAFTS": "on",
     "IBKR_DRAFT_MAX_USD": 100,
-    "CODING_QUIET_HOURS": "23:00-08:00"
+    "CODING_QUIET_HOURS": "23:00-08:00",
+    "QUIET_HOURS": "23:00-07:00"
   }
 }

@@ -918,10 +918,20 @@ export interface AgentRequest {
   /** Current host state a domain agent needs (for example pending Calendar approvals), by agent ID. */
   agentState?: (agentId: string) => Promise<unknown>;
   refreshContext?: () => Promise<void>;
+  /**
+   * Told each coordinator model call just before it is sent (never a child's), so a /btw aside
+   * can send the same prefix and read the prompt cache it writes (src/aside.ts).
+   */
+  onModelCall?: (call: import("./aside.js").ModelCall) => void;
   execution?: import("./execution.js").Execution;
   execute?: (input: unknown) => Promise<unknown>;
   signal?: AbortSignal;
   progress?: (text: string) => Promise<void>;
+  /**
+   * Telegram live typing: receives the finish_turn reply while the model writes it. Only an
+   * owner's foreground turn gets one; children, routines and background runs never do.
+   */
+  draft?: import("./live-reply.js").LiveReplySink;
 }
 export interface AgentResponse extends Answer {
   reply: string;
@@ -931,6 +941,13 @@ export interface AgentResponse extends Answer {
   stopReason?: import("./execution.js").StopReason;
   /** finish_turn's silent, as the model gave it; the host decides whether it applies. */
   silent?: boolean;
+  /** finish_turn's answer controls, as the model gave them; the host decides which apply. */
+  choices?: import("./answer-controls.js").AnswerControls["choices"];
+  poll?: import("./answer-controls.js").AnswerControls["poll"];
+  request?: import("./answer-controls.js").AnswerControls["request"];
+  copy?: import("./answer-controls.js").AnswerControls["copy"];
+  /** finish_turn's reactOnly, as the model gave it; the host decides whether it applies. */
+  reactOnly?: (typeof import("./answer.js").ACKNOWLEDGEMENT_REACTIONS)[number];
 }
 export const agentResponse = z.object({
   interrupted: z.boolean().optional(),

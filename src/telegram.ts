@@ -13,6 +13,8 @@ import { errorFields, opsLog } from "./ops-log.js";
 import { choiceCard } from "./links.js";
 import { WorkTools, renderWork, renderWorkList } from "./work.js";
 import { TelegramViews, viewCallback } from "./telegram-views.js";
+import { asideQuestion } from "./aside.js";
+import { answerAside } from "./telegram-aside.js";
 import type { Collection, View } from "./telegram-view-render.js";
 import { formatTelegram } from "./telegram-format.js";
 import { telegramChunks, type Portfolio } from "./portfolio.js";
@@ -27,15 +29,32 @@ import {
   TelegramSendWithheld,
   sentThread,
 } from "./telegram-topics.js";
-import { calendarPreview, validateDraft } from "./calendar-draft.js";
+import { jobForThread } from "./coding/job-topics.js";
+import { notificationTiers, notifying } from "./telegram-notify.js";
+import { retryFloodControl } from "./telegram-retry.js";
+import {
+  keepTyping,
+  TurnReactions,
+  turnReaction,
+} from "./telegram-presence.js";
+import { parseQuietHours } from "./coding/notices.js";
+import { HistoryStore } from "./history.js";
+import { calendarCard, validateDraft } from "./calendar-draft.js";
 import { GoogleAuthError } from "./calendar.js";
 import {
   LibraryActions,
   libraryButtons,
   libraryPreview,
 } from "./library-actions.js";
-import { Bot, InputFile } from "grammy";
+import { Bot, InputFile, type Context } from "grammy";
 import { locationMessage } from "./telegram-location.js";
+import {
+  chatSharedMessage,
+  contactMessage,
+  recordLiveLocation,
+  recordReaction,
+  usersSharedMessage,
+} from "./telegram-signals.js";
 import type { InlineKeyboardButton } from "grammy/types";
 import { randomUUID } from "node:crypto";
 import type { Config } from "./config.js";
@@ -44,10 +63,21 @@ import type { Database } from "./db.js";
 import type { MediaOutbox } from "./media-outbox.js";
 import { saveInbound } from "./file-space.js";
 import { sendRunMedia } from "./telegram-media.js";
+import { installLiveTyping } from "./telegram-draft.js";
 import { ensureUser, event } from "./db.js";
-import { allowedChat, SerialQueue } from "./security.js";
+import { allowedChat, allowedVoter, SerialQueue } from "./security.js";
+import {
+  choiceCallback,
+  choiceInput,
+  confirmStyle,
+  decidedRecord,
+  rejectStyle,
+  settleChoiceTap,
+  settlePollVote,
+} from "./telegram-controls.js";
 import { Voice, boundedBytes } from "./providers.js";
 import {
+  animationMessage,
   classifyInbound,
   describeBytes,
   documentMessage,
@@ -57,15 +87,34 @@ import {
   hasText,
   imageMessage,
   limits,
+  recordingOf,
+  sniffImageType,
   toImageAttachment,
+  transcriptMessage,
   validFilePath,
 } from "./attachments.js";
+import {
+  batchKind,
+  InboundBatches,
+  type BatchWindows,
+  type PartContent,
+} from "./telegram-batch.js";
+import { richMessageText } from "./telegram-rich.js";
 import type { ImageAttachment } from "./protocol.js";
+import { StatusLine } from "./telegram-status-line.js";
+import { BriefingAudio, listenCallback } from "./briefing-audio.js";
+import {
+  codePrompt,
+  codeReply,
+  rememberCodePrompt,
+} from "./telegram-library-code.js";
 export function telegram(
   c: Config,
   assistant: Assistant,
   db: Database,
   media?: MediaOutbox,
+  /** Shorter batching windows let tests run quickly; production uses the defaults. */
+  options: { batchWindows?: BatchWindows } = {},
 ) {
   // The Bot API's address is Telegram's unless TELEGRAM_API_ROOT names another (journal 236).
   const apiRoot = c.TELEGRAM_API_ROOT?.replace(/\/+$/, "");
@@ -79,9 +128,73 @@ export function telegram(
   const voice = new Voice(c);
   const controls = new SerialQueue();
   const preparation = new PreparationQueue(2);
+  const batches = new InboundBatches(
+    db,
+    (user) => ({
+      commit: async (inputId, message, images) => {
+        await assistant.prepareInput(user, inputId, message, images);
+        await event(db, user, inputId, "telegram.input_ready", {
+          inputId,
+          characters: message.length,
+          batched: true,
+        });
+      },
+      merge: (inputId, message, into) =>
+        assistant.mergeInput(user, inputId, message, into),
+      fail: (inputId) => assistant.failInput(user, inputId),
+      mark: (inputIds, into) => assistant.markBatch(user, inputIds, into),
+    }),
+    options.batchWindows,
+  );
   const ids = new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(","));
   const linkChoiceWork = new Set<Promise<unknown>>();
+  const listenWork = new Set<Promise<unknown>>();
+  const asideWork = new Set<Promise<unknown>>();
   routeUnthreadedToMain(bot.api, topics, ids);
+  // Wraps the router: notification tiers decide disable_notification, and a flood-control
+  // 429 is retried through the router again (src/telegram-notify.ts, src/telegram-retry.ts).
+  notificationTiers(bot.api, ids, parseQuietHours(c.QUIET_HOURS));
+  retryFloodControl(bot.api);
+  const reactions = new TurnReactions(bot.api);
+  // Whatever a handler sends answers something the owner just did, so it rings.
+  bot.use((_ctx, next) => notifying("reply", next));
+  const statusLine = new StatusLine(db, bot.api, topics, {
+    coding: !!assistant.tools?.coding,
+  });
+  const briefingAudio = new BriefingAudio(db, voice, bot.api);
+  // Live typing and its Stop button (src/telegram-draft.ts); off leaves no handler and no drafts.
+  const liveDrafts =
+    c.TELEGRAM_LIVE_TYPING === "on"
+      ? installLiveTyping({
+          bot,
+          db,
+          assistant,
+          topics,
+          owners: ids,
+          spokenReplies: c.VOICE_REPLIES === "true",
+        })
+      : undefined;
+  // A new message would clear a live draft: while one shows, a progress line that would
+  // start a new status message is skipped (edits to an existing one are fine).
+  if (liveDrafts) views.liveDraftShowing = (user) => liveDrafts.showing(user);
+  // A decided card keeps one greyed, untappable record of the decision instead of its
+  // buttons. The record is cosmetic: if Telegram refuses it, the buttons are removed as
+  // before, with the same errors as before.
+  const recordDecision = async (
+    ctx: Pick<Context, "editMessageReplyMarkup">,
+    text: string,
+  ) => {
+    try {
+      await ctx.editMessageReplyMarkup({
+        reply_markup: { inline_keyboard: decidedRecord(text) },
+      });
+    } catch (error) {
+      opsLog("telegram.decision_record_failed", "warn", errorFields(error));
+      await ctx.editMessageReplyMarkup({
+        reply_markup: { inline_keyboard: [] },
+      });
+    }
+  };
   if (assistant.tools?.responsibilities) {
     const responsibilities = assistant.tools.responsibilities;
     const feedback = new ResponsibilityDelivery(
@@ -112,6 +225,10 @@ export function telegram(
           ctx.match[2]!,
           ctx.match[1] === "yes",
         );
+        await recordDecision(
+          ctx,
+          result.status === "active" ? "✓ Confirmed" : "✗ Declined",
+        ).catch(() => {});
         await ctx.reply(
           result.status === "active"
             ? "Responsibility confirmed. Monitoring is active."
@@ -167,6 +284,7 @@ export function telegram(
         );
         return;
       }
+      await recordDecision(ctx, "✓ Started").catch(() => {});
       try {
         await ctx.reply(
           codingDecisionNotice(result),
@@ -236,6 +354,13 @@ export function telegram(
         );
         return;
       }
+      if (!result.duplicate)
+        await recordDecision(
+          ctx,
+          result.status === "merge_approved"
+            ? "✓ Merge approved"
+            : "✗ Kept open",
+        ).catch(() => {});
       try {
         await ctx.reply(
           codingMergeNotice(result),
@@ -305,9 +430,16 @@ export function telegram(
                 : [],
           },
         });
-        await ctx.editMessageReplyMarkup({
-          reply_markup: { inline_keyboard: [] },
-        });
+        await recordDecision(
+          ctx,
+          result.status === "created"
+            ? "✓ Approved"
+            : result.status === "denied"
+              ? "✗ Declined"
+              : result.status === "uncertain"
+                ? "? Outcome uncertain"
+                : "✗ Not created",
+        );
         if (result.status === "created" || result.status === "denied")
           await db.query(
             "UPDATE work_tasks SET status='queued',pause_reason=NULL,next_run=now() WHERE user_id=$1 AND id IN (SELECT w.task_id FROM work_turns w JOIN approvals a ON a.run_id=w.run_id AND a.user_id=w.user_id WHERE a.id=$2 AND a.user_id=$1) AND status='paused' AND pause_reason='awaiting_approval' AND used_ms<budget_ms AND used_models<budget_models AND used_tools<budget_tools",
@@ -362,9 +494,16 @@ export function telegram(
             },
           });
           if (result.status !== "busy")
-            await ctx
-              .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
-              .catch(() => {});
+            await recordDecision(
+              ctx,
+              result.status === "created"
+                ? "✓ Approved"
+                : result.status === "denied"
+                  ? "✗ Declined"
+                  : result.status === "failed"
+                    ? "✗ Refused"
+                    : "? Outcome uncertain",
+            ).catch(() => {});
         }
         if (["created", "denied", "failed"].includes(result.status))
           await db.query(
@@ -395,9 +534,10 @@ export function telegram(
         );
         await ctx.reply(result.text);
         if (result.status !== "unavailable")
-          await ctx
-            .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
-            .catch(() => {});
+          await recordDecision(
+            ctx,
+            result.status === "disconnected" ? "✓ Approved" : "✗ Declined",
+          ).catch(() => {});
       } catch {
         await ctx.reply(
           "This card is unavailable. Ask Chief again if you still want to disconnect IBKR.",
@@ -583,12 +723,553 @@ export function telegram(
         opsLog("news.save_reply_failed", "warn", errorFields(error)),
       );
   });
+  // 🎧 Listen under a daily briefing: speaks the stored briefing text (no model call) and
+  // sends it as an audio file in the briefing's thread. Claimed once per update, never
+  // queued behind the model.
+  bot.callbackQuery(listenCallback, async (ctx) => {
+    if (!allowedChat(ctx.from.id, ctx.chat?.type ?? "", ids)) return;
+    const user = String(ctx.from.id);
+    await ensureUser(db, user);
+    const claimed = await db.query(
+      "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+      [ctx.update.update_id, user],
+    );
+    if (!claimed.rows.length) return;
+    await ctx
+      .answerCallbackQuery({ text: "Preparing the audio…" })
+      .catch(() => {});
+    const thread = threadOf(ctx.callbackQuery.message);
+    // Speech can take most of a minute, so it finishes outside the handler. The audio
+    // answers the owner's tap, so it rings like a reply after the handler has returned.
+    const work = notifying("reply", () =>
+      briefingAudio.listen(user, ctx.match[1]!, thread).then(async (notice) => {
+        await db.query(
+          "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+          [ctx.update.update_id],
+        );
+        if (notice)
+          await bot.api
+            .sendMessage(user, notice, inThread(thread))
+            .catch(() => {});
+      }),
+    ).catch(async (error) => {
+      opsLog("briefing.listen_failed", "warn", errorFields(error));
+      await db
+        .query(
+          "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+          [ctx.update.update_id],
+        )
+        .catch(() => {});
+    });
+    listenWork.add(work);
+    void work.finally(() => listenWork.delete(work));
+  });
   // Buttons on bulletins sent before votes were replaced by Save.
   bot.callbackQuery(/^nw:(up|dn):[0-9a-f-]{36}$/, async (ctx) => {
     if (!allowedChat(ctx.from.id, ctx.chat?.type ?? "", ids)) return;
     await ctx.answerCallbackQuery({
       text: "Votes are retired. Newer bulletins have 📥 buttons that save to Reader, and your saves shape the picks.",
     });
+  });
+  type Say = (
+    text: string,
+    other?: Parameters<Bot["api"]["sendMessage"]>[2],
+  ) => Promise<unknown>;
+  /** What a turn's error handling needs: the delivery fence and the run being delivered. */
+  type Delivering = {
+    guard?: () => Promise<boolean>;
+    run?: string;
+    /** The owner's message was marked 👀: a turn that throws marks it 🤷. */
+    started?: boolean;
+    /** The run whose silent progress message the handler closes when it ends. */
+    progressRun?: string;
+  };
+  /**
+   * Answers a prepared owner input and delivers the reply, its approval cards and media.
+   * Shared by typed messages and by tapped or voted input (answer controls), so every
+   * input gets the same ordering, delivery fences and cards. `message` is the owner's own
+   * Telegram message for a typed input: it carries the turn's presence reactions.
+   */
+  const respondAndDeliver = async (
+    user: string,
+    inputId: string,
+    prepared: { message: string; images?: ImageAttachment[] },
+    thread: number | undefined,
+    say: Say,
+    track: Delivering,
+    message?: number,
+  ) => {
+    // Presence (src/telegram-presence.ts): 👀 on the owner's message, and a typing
+    // indicator renewed until the turn ends, resting while a live draft shows the answer
+    // being written. Explicit thread: grammY's helper copies message_thread_id even for
+    // General messages. Neither can fail or delay the turn.
+    if (message !== undefined) {
+      track.started = true;
+      void reactions.working(user, message, thread);
+    }
+    const stopTyping = keepTyping(
+      bot.api,
+      user,
+      inThread(thread),
+      undefined,
+      () => liveDrafts?.showing(user) ?? false,
+    );
+    let reply: Awaited<ReturnType<typeof assistant.respondDetailed>>;
+    try {
+      reply = await assistant.respondDetailed(
+        user,
+        prepared.message,
+        async (text, runId) => {
+          const guard = () =>
+            runId
+              ? assistant.isCurrentRun(user, runId)
+              : Promise.resolve(false);
+          if (await guard())
+            await views.deliver(
+              user,
+              {
+                id: user,
+                thread:
+                  runId && assistant.deliveryThread
+                    ? await assistant.deliveryThread(user, runId)
+                    : thread,
+              },
+              { reply: text, runId },
+              "progress",
+              guard,
+            );
+        },
+        prepared.images,
+        { id: inputId },
+      );
+    } finally {
+      stopTyping();
+    }
+    if (reply.runId) track.progressRun = reply.runId;
+    const deliveryGuard = () => assistant.isCurrentDelivery(user, reply);
+    track.guard = deliveryGuard;
+    if (reply.reply || reply.notices?.length) track.run = reply.runId;
+    if ((reply.reply || reply.notices?.length) && (await deliveryGuard())) {
+      const replyThread = Object.hasOwn(reply, "threadId")
+        ? reply.threadId
+        : thread;
+      await sendCalendarApprovals(
+        bot,
+        db,
+        user,
+        deliveryGuard,
+        replyThread,
+        reply.runId,
+      );
+      await sendLibraryApprovals(
+        bot,
+        db,
+        user,
+        deliveryGuard,
+        replyThread,
+        reply.runId,
+      );
+      await sendLinkChoices(
+        bot,
+        db,
+        user,
+        deliveryGuard,
+        replyThread,
+        reply.runId,
+      );
+      await sendPortfolioApprovals(
+        bot,
+        db,
+        assistant.tools?.portfolio,
+        user,
+        deliveryGuard,
+        replyThread,
+        reply.runId,
+      );
+      if (assistant.tools?.responsibilities)
+        await sendResponsibilityApprovals(
+          bot,
+          db,
+          user,
+          deliveryGuard,
+          replyThread,
+          reply.runId,
+        );
+      if (
+        assistant.tools.gathering &&
+        c.MINIAPP_ORIGIN &&
+        reply.runId &&
+        (await deliveryGuard())
+      ) {
+        const collection = (
+          await db.query(
+            "SELECT c.id FROM gather_collections c JOIN work_turns w ON w.task_id=c.task_id AND w.user_id=c.user_id WHERE w.run_id=$1 AND c.user_id=$2 LIMIT 1",
+            [reply.runId, user],
+          )
+        ).rows[0];
+        if (collection)
+          await say("Open the saved invoice collection", {
+            ...inThread(replyThread),
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Open invoices",
+                    web_app: {
+                      url:
+                        c.MINIAPP_ORIGIN +
+                        "/miniapp/?view=gathering&gather=" +
+                        collection.id,
+                    },
+                  },
+                ],
+              ],
+            },
+          });
+      }
+      // The messages this run answered: the owner's inputs it consumed, and this one.
+      const answered = reply.runId
+        ? await consumedMessages(db, user, reply.runId)
+        : [];
+      if (message !== undefined && !answered.includes(message))
+        answered.push(message);
+      // An FYI the model acknowledged with a reaction (finish_turn reactOnly): the
+      // reaction replaces the message, and the stored reply counts as delivered. If
+      // Telegram refuses the reaction, or there is no owner message to react to, the reply
+      // is sent as text instead.
+      let reacted = false;
+      if (reply.reaction && reply.runId && reply.reply && answered.length) {
+        reacted = await reactions.finished(
+          user,
+          answered,
+          replyThread,
+          reply.reaction,
+        );
+        if (reacted) {
+          await new HistoryStore(db).markDelivered(user, reply.runId);
+          await event(db, user, reply.runId, "telegram.reacted", {
+            emoji: reply.reaction,
+            messages: answered.length,
+          });
+        }
+      }
+      let actualThread = replyThread;
+      if (reply.reply && !reacted)
+        await topics.deliver(
+          user,
+          replyThread
+            ? { kind: "thread", threadId: replyThread }
+            : { kind: "general" },
+          async (extra) => {
+            actualThread = extra.message_thread_id;
+            await views.deliver(
+              user,
+              { id: user, thread: actualThread },
+              reply,
+              "answer",
+              deliveryGuard,
+            );
+            // Pictures a tool queued for this run (radar maps) follow the
+            // text in the same place, including a fallback to General.
+            if (reply.runId)
+              await sendRunMedia(
+                bot.api,
+                db,
+                media,
+                user,
+                reply.runId,
+                extra,
+                deliveryGuard,
+              );
+          },
+        );
+      // How the turn ended, on the messages it answered; never awaited by the turn.
+      if (!reacted && answered.length)
+        void reactions.finished(
+          user,
+          answered,
+          replyThread,
+          turnReaction(reply.reason),
+        );
+      if (reply.reply && reply.runId && !reacted)
+        await sendSlowPointer(
+          bot,
+          db,
+          user,
+          reply.runId,
+          actualThread,
+          await topics.thread(user, "main").catch(() => undefined),
+        );
+      if (
+        reply.reply &&
+        !reacted &&
+        reply.voiceReply &&
+        c.VOICE_REPLIES === "true" &&
+        (await deliveryGuard())
+      ) {
+        try {
+          const audio = await voice.speak(
+            formatTelegram(tidyOwnerText(reply.reply))
+              .map((part) => part.text)
+              .join(""),
+          );
+          // New input can arrive during TTS even after the text was sent.
+          if (await deliveryGuard())
+            await withTelegramSendGuard(deliveryGuard, () =>
+              bot.api.sendVoice(
+                user,
+                new InputFile(audio.bytes, audio.filename),
+                {
+                  ...inThread(actualThread),
+                  caption: "AI-generated voice",
+                },
+              ),
+            );
+        } catch (error) {
+          if (
+            !(error instanceof TelegramSendWithheld) &&
+            (await deliveryGuard())
+          ) {
+            try {
+              await withTelegramSendGuard(deliveryGuard, () =>
+                say(
+                  "The text reply is ready; audio generation is unavailable.",
+                ),
+              );
+            } catch (fallbackError) {
+              if (!(fallbackError instanceof TelegramSendWithheld))
+                throw fallbackError;
+            }
+          }
+        }
+      }
+    }
+  };
+  /**
+   * Owner input from a tapped answer button or a poll vote: the typed-message intake (the
+   * update is claimed, then the input is recorded before any wait), minus commands. The text
+   * is never parsed as a command, control or approval: a button built from model output is
+   * owner input, never authority.
+   */
+  const controlInput = async (
+    user: string,
+    updateId: number,
+    text: string,
+    anchor: {
+      thread?: number;
+      replyTo?: number;
+      /** Runs once the input is recorded, before the turn starts. */
+      recorded?: () => Promise<void>;
+    },
+  ) => {
+    await ensureUser(db, user);
+    const claimed = await db.query(
+      "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+      [updateId, user],
+    );
+    if (!claimed.rows.length) return false;
+    let thread = anchor.thread ?? topics.cachedThread(user, "main");
+    let inputId: string | undefined;
+    try {
+      inputId = await assistant.recordInput(user, text, {
+        updateId,
+        replyToMessageId: anchor.replyTo,
+        receivedAt: new Date().toISOString(),
+        preparing: true,
+        topic: topics.cachedKey(user, thread),
+        threadId: thread,
+      });
+      await event(db, user, inputId, "telegram.input_received", {
+        inputId,
+        updateId,
+        messageId: null,
+        replyToMessageId: anchor.replyTo ?? null,
+        delayS: null,
+        control: true,
+      });
+    } catch (error) {
+      // Not recorded: the failed claim lets a later tap on the same choice count
+      // (settleChoiceTap).
+      if (inputId) await assistant.failInput(user, inputId).catch(() => {});
+      await db
+        .query(
+          "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+          [updateId],
+        )
+        .catch(() => {});
+      throw error;
+    }
+    await anchor.recorded?.();
+    const say: Say = (reply, other) =>
+      bot.api.sendMessage(user, reply, { ...inThread(thread), ...other });
+    const track: Delivering = {};
+    try {
+      thread ??= await topics.thread(user, "main").catch(() => undefined);
+      await assistant.routeInput?.(
+        user,
+        inputId,
+        thread,
+        await topics.keyFor(user, thread).catch(() => undefined),
+      );
+      await assistant.prepareInput(user, inputId, text);
+      await event(db, user, inputId, "telegram.input_ready", {
+        inputId,
+        characters: text.length,
+        inTopic: !!thread,
+      });
+      await respondAndDeliver(
+        user,
+        inputId,
+        { message: text },
+        thread,
+        say,
+        track,
+      );
+      await db.query(
+        "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+        [updateId],
+      );
+    } catch (error) {
+      opsLog("telegram.control_input_failed", "warn", errorFields(error));
+      await assistant.failInput(user, inputId);
+      await db.query(
+        "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+        [updateId],
+      );
+      if (!track.guard || (await track.guard()))
+        await say(
+          "I could not finish that request. If I had already started on it, ask me what was done before repeating a change.",
+        ).catch(() => {});
+    } finally {
+      if (track.run) await assistant.finishDelivery?.(user, track.run);
+    }
+    return true;
+  };
+  // Tap-to-answer buttons (telegram-controls.ts). Their own `q:` prefix matches no approval
+  // handler, and the labels never leave the server.
+  bot.callbackQuery(choiceCallback, async (ctx) => {
+    if (!allowedChat(ctx.from.id, ctx.chat?.type ?? "", ids)) return;
+    const message = ctx.callbackQuery.message;
+    if (!message) return;
+    const user = String(ctx.from.id);
+    let tap: Awaited<ReturnType<typeof settleChoiceTap>>;
+    try {
+      tap = await settleChoiceTap(
+        db,
+        bot.api,
+        user,
+        String(message.chat.id),
+        message.message_id,
+        ctx.callbackQuery.data,
+        ctx.update.update_id,
+      );
+    } catch (error) {
+      opsLog("telegram.choice_failed", "warn", errorFields(error));
+      await ctx
+        .answerCallbackQuery({
+          text: "That didn't work. Type your answer instead.",
+        })
+        .catch(() => {});
+      return;
+    }
+    if (tap.kind !== "chosen") {
+      await ctx
+        .answerCallbackQuery(
+          tap.kind === "already"
+            ? { text: "Already chosen." }
+            : tap.kind === "unavailable"
+              ? {
+                  text: "This question is no longer open. Type your answer instead.",
+                }
+              : {
+                  text: tap.prompted
+                    ? "Type your answer."
+                    : "Reply to the prompt above with your answer.",
+                },
+        )
+        .catch(() => {});
+      return;
+    }
+    // The tap is answered only once its input is claimed and recorded: answering is a
+    // network wait (429 retries included) that must not stand between the choice and the
+    // input, or a crash there would lose the tap while the choice refuses every later one.
+    let answered = false;
+    const answer = (other?: { text: string }) => {
+      answered = true;
+      return ctx.answerCallbackQuery(other).catch(() => {});
+    };
+    try {
+      await controlInput(user, ctx.update.update_id, choiceInput(tap.text), {
+        thread: tap.thread ?? threadOf(message),
+        replyTo: tap.question,
+        recorded: async () => {
+          await answer();
+          await tap.record();
+        },
+      });
+    } catch (error) {
+      opsLog("telegram.choice_failed", "warn", errorFields(error));
+      if (!answered)
+        await answer({ text: "That didn't work. Type your answer instead." });
+      return;
+    }
+    // Already claimed: a replay, or a later tap took over a lost choice.
+    if (!answered) await answer();
+  });
+  // A vote on a poll Chief sent. Only the owner's own, non-anonymous vote counts; any other
+  // voter is ignored without a reply.
+  bot.on("poll_answer", async (ctx) => {
+    const answer = ctx.pollAnswer;
+    if (!allowedVoter(answer, ids)) return;
+    const user = String(answer.user!.id);
+    const vote = await settlePollVote(db, user, answer, ctx.update.update_id);
+    if (!vote) return;
+    await controlInput(user, ctx.update.update_id, vote.text, {
+      thread: vote.thread,
+      replyTo: vote.question,
+    });
+  });
+  // The owner's reaction to one of Chief's messages: optional feedback, recorded against
+  // what that message was sent for. It never starts a turn and never answers an approval.
+  bot.on("message_reaction", async (ctx) => {
+    const reaction = ctx.messageReaction;
+    if (!allowedChat(reaction.user?.id, reaction.chat.type, ids)) return;
+    const user = String(reaction.user!.id);
+    await ensureUser(db, user);
+    const claimed = await db.query(
+      "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+      [ctx.update.update_id, user],
+    );
+    if (!claimed.rows.length) return;
+    let status = "completed";
+    try {
+      await recordReaction(db, user, reaction);
+    } catch (error) {
+      status = "failed";
+      opsLog("telegram.reaction_failed", "warn", errorFields(error));
+    }
+    await db
+      .query("UPDATE inbound_updates SET status=$2 WHERE update_id=$1", [
+        ctx.update.update_id,
+        status,
+      ])
+      .catch((error) =>
+        opsLog("telegram.reaction_receipt_failed", "warn", errorFields(error)),
+      );
+  });
+  // Edits: only a live location's refreshes are used, as context. An edited text, caption
+  // or anything else is never a new input; the message was handled as it was first sent.
+  bot.on("edited_message", async (ctx) => {
+    const edited = ctx.editedMessage;
+    if (!allowedChat(edited.from?.id, edited.chat.type, ids)) return;
+    if (!edited.location) return;
+    const user = String(edited.from!.id);
+    try {
+      await ensureUser(db, user);
+      await recordLiveLocation(db, user, edited);
+    } catch (error) {
+      opsLog("telegram.live_location_failed", "warn", errorFields(error));
+    }
   });
   bot.on("message", async (ctx) => {
     if (!allowedChat(ctx.from?.id, ctx.chat.type, ids)) return;
@@ -643,6 +1324,19 @@ export function telegram(
         return;
       }
       if (result) {
+        await bot.api
+          .editMessageReplyMarkup(
+            ctx.chat.id,
+            ctx.message.reply_to_message.message_id,
+            { reply_markup: { inline_keyboard: decidedRecord("✓ Started") } },
+          )
+          .catch((error) =>
+            opsLog(
+              "telegram.decision_record_failed",
+              "warn",
+              errorFields(error),
+            ),
+          );
         await db
           .query(
             "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
@@ -694,6 +1388,47 @@ export function telegram(
       });
       return;
     }
+    // A /btw side question is answered at once beside any running turn, never as input to
+    // it (src/aside.ts). Only typed text reaches here as a command.
+    const aside = asideQuestion(typed);
+    if (aside !== undefined) {
+      await ensureUser(db, user);
+      const claimed = await db.query(
+        "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+        [ctx.update.update_id, user],
+      );
+      if (!claimed.rows.length) return;
+      // The model call can take up to the turn budget, so it finishes outside the handler
+      // instead of holding one of the runner's update slots. The update is claimed above;
+      // answerAside settles it. The answer replies to the owner's message, so it rings like
+      // a reply after the handler's own reply scope has closed (as Listen does).
+      const work = notifying("reply", () =>
+        answerAside({
+          db,
+          api: bot.api,
+          assistant,
+          views,
+          user,
+          chat: String(ctx.chat.id),
+          // Its own topic: a reply cannot cross topics.
+          thread: threadOf(ctx.message),
+          messageId: ctx.message.message_id,
+          updateId: ctx.update.update_id,
+          question: aside,
+        }),
+      ).catch(async (error) => {
+        opsLog("aside.failed", "warn", errorFields(error));
+        await db
+          .query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1 AND status='processing'",
+            [ctx.update.update_id],
+          )
+          .catch(() => {});
+      });
+      asideWork.add(work);
+      void work.finally(() => asideWork.delete(work));
+      return;
+    }
     // Controls never wait behind reasoning, transcription, or speech delivery.
     const control =
       /^\/(status|continue|cancel|workcancel)(?: ([0-9a-f-]{36}))?$/i.exec(
@@ -743,7 +1478,53 @@ export function telegram(
       }
       return;
     }
-    const command = typed;
+    // An 8-digit reply to Chief's code prompt is the same as /library code NNNNNNNN,
+    // so it is deleted below exactly like the typed command.
+    const libraryCode =
+      typed && ctx.message.reply_to_message
+        ? await codeReply(
+            db,
+            user,
+            typed,
+            ctx.message.reply_to_message.message_id,
+          )
+        : undefined;
+    const command = libraryCode ? `/library code ${libraryCode}` : typed;
+    const statusSwitch = /^\/statusline(?: (on|off))?$/i.exec(command ?? "");
+    if (statusSwitch) {
+      await ensureUser(db, user);
+      const claimed = await db.query(
+        "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+        [ctx.update.update_id, user],
+      );
+      if (!claimed.rows.length) return;
+      await controls.run(user, async () => {
+        try {
+          const on = statusSwitch[1]
+            ? statusSwitch[1].toLowerCase() === "on"
+            : !(await statusLine.enabled(user));
+          await ctx.reply(await statusLine.setEnabled(user, on));
+          await db.query(
+            "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          );
+        } catch (error) {
+          opsLog(
+            "telegram.status_line_switch_failed",
+            "warn",
+            errorFields(error),
+          );
+          await db.query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+            [ctx.update.update_id],
+          );
+          await ctx.reply(
+            "Could not change the status line. Send /statusline on or /statusline off to try again.",
+          );
+        }
+      });
+      return;
+    }
     const library =
       /^\/library(?: (link|revoke|pending|code)(?: (\d{8}))?)?$/i.exec(
         command ?? "",
@@ -773,7 +1554,12 @@ export function telegram(
             library[2],
             String(ctx.chat.id),
           );
-          await ctx.reply(result.text);
+          if (result.askCode) {
+            const prompt = await ctx.reply(result.text, {
+              reply_markup: codePrompt,
+            });
+            await rememberCodePrompt(db, user, prompt.message_id);
+          } else await ctx.reply(result.text);
           if (result.cards)
             await sendLibraryApprovals(bot, db, user, undefined, thread);
         }
@@ -1007,7 +1793,7 @@ export function telegram(
             );
           } else if (command === "/start") {
             await ctx.reply(
-              `Tell me what you want to work on. I can research, manage tasks and notes, set reminders, compare roles, and remember preferences you ask me to keep. Browse /roles, /items, /schedules, /drafts or /briefing without a model call. Use /status for tracked steps, evidence and costs. Use /continue for paused tracked work or /workcancel to cancel it. Web search is ${c.TAVILY_API_KEY || c.OPENROUTER_API_KEY ? "available" : "not configured yet"}. Voice notes are ${voice.transcriptionReady ? "available" : "not configured yet"}. /voice explains audio replies. You can also send photos and PDF documents for me to read. Deleting a role requires your approval. I cannot send applications or emails.`,
+              `Tell me what you want to work on. I can research, manage tasks and notes, set reminders, compare roles, and remember preferences you ask me to keep. Browse /roles, /items, /schedules, /drafts or /briefing without a model call. Use /status for tracked steps, evidence and costs. Use /continue for paused tracked work or /workcancel to cancel it. Ask a quick side question with /btw at any time; it does not interrupt what I am working on. Web search is ${c.TAVILY_API_KEY || c.OPENROUTER_API_KEY ? "available" : "not configured yet"}. Voice notes are ${voice.transcriptionReady ? "available" : "not configured yet"}. /voice explains audio replies. You can also send photos and PDF documents for me to read. Deleting a role requires your approval. I cannot send applications or emails.`,
             );
           } else if (command === "/reset") {
             await assistant.resetConversation(user);
@@ -1038,14 +1824,38 @@ export function telegram(
       else await controls.run(user, applyCommand);
       return;
     }
+    // Album items, a split paste and forwards in a row become one input
+    // (src/telegram-batch.ts). The place is taken here, before any await, so parts keep
+    // their arrival order; each part is still claimed and recorded before it waits. The
+    // key is the message's own topic, not the cached Main thread: that cache fills while
+    // the first part resolves Main, and the parts after it would key apart.
+    const batchable = batchKind(ctx.message);
+    const slot = batchable
+      ? batches.reserve(
+          user,
+          threadOf(ctx.message),
+          batchable,
+          ctx.message.message_id,
+          (ctx.message.text ?? ctx.message.caption ?? "").length,
+        )
+      : undefined;
     await ensureUser(db, user);
     const claimed = await db.query(
       "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
       [ctx.update.update_id, user],
     );
-    if (!claimed.rows.length) return;
+    if (!claimed.rows.length) {
+      slot?.abandon();
+      return;
+    }
     const file = classifyInbound(ctx.message);
-    const needsPreparation = !!(file || ctx.message.voice || !ctx.message.text);
+    const recording = recordingOf(ctx.message);
+    // A long or formatted message may come as a Bot API 10.1 rich message with no text.
+    const rich =
+      ctx.message.text === undefined && ctx.message.rich_message
+        ? richMessageText(ctx.message.rich_message)
+        : undefined;
+    const needsPreparation = !!(file || recording || !ctx.message.text);
     const forwarded = ctx.message.forward_origin !== undefined;
     const receivedAt = new Date();
     // Telegram's send time, in whole seconds; 0 only in synthetic updates.
@@ -1054,10 +1864,11 @@ export function telegram(
     const received =
       ctx.message.text ??
       ctx.message.caption ??
+      rich ??
       "[attachment awaiting extraction]";
     const inputId = await assistant.recordInput(
       user,
-      forwarded && (ctx.message.text ?? ctx.message.caption)
+      forwarded && (ctx.message.text ?? ctx.message.caption ?? rich)
         ? forwardedMessage(received)
         : received,
       {
@@ -1093,21 +1904,27 @@ export function telegram(
           )
         : null,
     });
-    let deliveryGuard: (() => Promise<boolean>) | undefined;
-    let deliveryRun: string | undefined;
+    const track: Delivering = {};
+    // The input that carries this message: its own, or a batch's joined input.
+    let prepared: (PartContent & { inputId: string }) | undefined;
     try {
       // Intake is durable before any topic API/ledger wait. Pending preparation is
       // the FIFO fence while Main/subject identity is resolved.
       thread ??= await topics.thread(user, "main").catch(() => undefined);
       here.thread = thread;
+      const key = await topics.keyFor(user, thread).catch(() => undefined);
       await assistant.routeInput?.(
         user,
         inputId,
         thread,
-        await topics.keyFor(user, thread).catch(() => undefined),
+        key,
+        // Typed in a coding job's own topic: the input names that job (src/coding/job-topics.ts).
+        key || !assistant.tools?.coding
+          ? undefined
+          : await jobForThread(db, user, thread).catch(() => undefined),
       );
-      const prepare = async () => {
-        let message = ctx.message.text ?? "";
+      const prepare = async (): Promise<PartContent | undefined> => {
+        let message = ctx.message.text ?? rich ?? "";
         let images: ImageAttachment[] | undefined;
         const reject = async (notice: string) => {
           // A terminal input unblocks later ready messages in the ordered inbox.
@@ -1167,6 +1984,54 @@ export function telegram(
           await event(db, user, randomUUID(), "file.received", {
             bytes: bytes.length,
             mimeType: file.mimeType,
+          });
+        } else if (file?.kind === "animation") {
+          // The animation itself is an MP4 nothing here reads; its preview frame is an image
+          // the media agent can read. Without a usable frame the owner is told plainly.
+          const refuse = () =>
+            reject(
+              "I can't watch GIFs or animations, and I could not get a still frame of this one. Send a screenshot of it, or tell me what it shows.",
+            );
+          const thumbnail = file.thumbnail;
+          if (!thumbnail || thumbnail.bytes > limits.imageBytes) {
+            await refuse();
+            return;
+          }
+          let data: Uint8Array;
+          try {
+            data = await download(thumbnail.fileId, limits.imageBytes);
+          } catch (error) {
+            opsLog(
+              "telegram.animation_frame_failed",
+              "warn",
+              errorFields(error),
+            );
+            await refuse();
+            return;
+          }
+          const mimeType = sniffImageType(data);
+          if (!mimeType) {
+            await refuse();
+            return;
+          }
+          const image = toImageAttachment(
+            {
+              kind: "image",
+              fileId: thumbnail.fileId,
+              name: "gif-frame." + mimeType.slice(6).replace("jpeg", "jpg"),
+              mimeType,
+              bytes: data.length,
+            },
+            data,
+          );
+          images = [image];
+          message = animationMessage(ctx.message.caption ?? "", image, file);
+          await event(db, user, randomUUID(), "image.received", {
+            bytes: image.bytes,
+            mimeType: image.mimeType,
+            attachmentId: image.id,
+            sha256: image.sha256,
+            animationFrame: true,
           });
         } else if (file?.kind === "image") {
           if (file.bytes > limits.imageBytes)
@@ -1280,264 +2145,171 @@ export function telegram(
               truncated: extracted.truncated,
             });
         }
-        if (ctx.message.voice) {
+        // Voice notes, video notes, audio files and videos: their speech is transcribed.
+        if (recording) {
           if (!voice.transcriptionReady) {
             await reject(
-              "Voice transcription is not configured yet. Please send text for now.",
+              "Voice transcription is not configured yet, so I cannot listen to recordings. Please send text for now.",
             );
             return;
           }
-          if (
-            ctx.message.voice.duration > 180 ||
-            (ctx.message.voice.file_size ?? 0) > 10 * 1024 * 1024
-          )
-            throw new Error("Voice note too long");
-          const audio = await download(
-            ctx.message.voice.file_id,
-            10 * 1024 * 1024,
+          if (!recording.format) {
+            await reject(
+              `I can transcribe recordings in MP3, M4A, MP4, OGG, WAV, FLAC or WebM, and this ${recording.label} is ${recording.mimeType || "in another format"}. Send it in one of those formats, or send the text.`,
+            );
+            return;
+          }
+          if (recording.bytes > limits.recordingBytes) {
+            await reject(
+              `That ${recording.label} is ${describeBytes(recording.bytes)}, and Telegram lets me download files of at most ${describeBytes(limits.recordingBytes)}. Send a shorter recording, or split it into parts.`,
+            );
+            return;
+          }
+          const audio = await download(recording.fileId, limits.recordingBytes);
+          let transcript: string;
+          try {
+            transcript = await voice.transcribe(audio, recording.format);
+          } catch (error) {
+            if ((error as { code?: unknown } | null)?.code !== "NO_SPEECH")
+              throw error;
+            await reject(
+              `I could not hear any speech in that ${recording.label}, so there is nothing to transcribe. ${recording.kind === "video" || recording.kind === "video_note" ? "I cannot see video, only hear it. " : ""}Tell me in text what you need.`,
+            );
+            return;
+          }
+          let sourceId: string | undefined;
+          if (transcript.length > limits.transcriptInline) {
+            sourceId = randomUUID();
+            await db.query(
+              "INSERT INTO research_sources(id,user_id,url,content) VALUES($1,$2,$3,$4)",
+              [
+                sourceId,
+                user,
+                `telegram:${recording.kind}/${recording.uniqueId}/${encodeURIComponent(recording.name)}`,
+                transcript,
+              ],
+            );
+          }
+          message = transcriptMessage(
+            { ...recording, bytes: audio.length },
+            ctx.message.caption ?? "",
+            transcript,
+            sourceId,
           );
-          message = await voice.transcribe(audio);
           await event(db, user, randomUUID(), "voice.transcribed", {
             bytes: audio.length,
+            kind: recording.kind,
+            characters: transcript.length,
+            stored: !!sourceId,
           });
         }
-        if (!message.trim() && ctx.message.location)
-          message = locationMessage(ctx.message.location, ctx.message.venue);
+        if (!message.trim() && ctx.message.location) {
+          // The first pin of a live share is an input as any pin is; its later refreshes
+          // arrive as edits and only update the kept position (edited_message above).
+          const live = ctx.message.location.live_period !== undefined;
+          if (live)
+            await recordLiveLocation(db, user, ctx.message).catch((error) =>
+              opsLog(
+                "telegram.live_location_failed",
+                "warn",
+                errorFields(error),
+              ),
+            );
+          message = locationMessage(
+            ctx.message.location,
+            ctx.message.venue,
+            live,
+          );
+        }
+        if (!message.trim() && ctx.message.contact)
+          message = contactMessage(ctx.message.contact);
+        if (!message.trim() && ctx.message.users_shared)
+          message = usersSharedMessage(ctx.message.users_shared);
+        if (!message.trim() && ctx.message.chat_shared)
+          message = chatSharedMessage(ctx.message.chat_shared);
         if (!message.trim()) {
           await reject(
-            "Please send text, a voice note, a photo, a PDF document or a location.",
+            "Please send text, a voice note or other recording, a photo, a PDF document or a location.",
           );
           return;
         }
         if (forwarded) message = forwardedMessage(message);
-        await assistant.prepareInput(user, inputId, message, images);
-        await event(db, user, inputId, "telegram.input_ready", {
-          inputId,
-          characters: message.length,
-          inTopic: !!thread,
-        });
         return { message, images };
       };
       // Only bounded attachment work occupies a preparation slot. The Assistant
       // owns response serialization and may absorb this input into an active run.
-      const prepared = needsPreparation
-        ? await preparation.run(user, prepare)
-        : await prepare();
-      if (prepared) {
-        // Explicit thread: grammY's helper copies message_thread_id even for General
-        // messages, and a typing indicator must never fail the turn.
-        await ctx.api
-          .sendChatAction(ctx.chat.id, "typing", inThread(thread))
-          .catch(() => {});
-        const reply = await assistant.respondDetailed(
-          user,
-          prepared.message,
-          async (text, runId) => {
-            const guard = () =>
-              runId
-                ? assistant.isCurrentRun(user, runId)
-                : Promise.resolve(false);
-            if (await guard())
-              await views.deliver(
-                user,
-                {
-                  id: user,
-                  thread:
-                    runId && assistant.deliveryThread
-                      ? await assistant.deliveryThread(user, runId)
-                      : thread,
-                },
-                { reply: text, runId },
-                "progress",
-                guard,
-              );
-          },
-          prepared.images,
-          { id: inputId },
-        );
-        deliveryGuard = () => assistant.isCurrentDelivery(user, reply);
-        if (reply.reply || reply.notices?.length) deliveryRun = reply.runId;
-        if ((reply.reply || reply.notices?.length) && (await deliveryGuard())) {
-          const replyThread = Object.hasOwn(reply, "threadId")
-            ? reply.threadId
-            : thread;
-          await sendCalendarApprovals(
-            bot,
-            db,
-            user,
-            deliveryGuard,
-            replyThread,
-            reply.runId,
+      const extract = () =>
+        needsPreparation ? preparation.run(user, prepare) : prepare();
+      // A batched part is already claimed and recorded above; it waits only from here.
+      const joined = slot?.attach({
+        inputId,
+        prepare: extract,
+        fail: async (error) => {
+          await assistant.failInput(user, inputId);
+          await db.query(
+            "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
+            [ctx.update.update_id],
           );
-          await sendLibraryApprovals(
-            bot,
-            db,
-            user,
-            deliveryGuard,
-            replyThread,
-            reply.runId,
+          await ctx.reply(failureNotice(error));
+        },
+        settled: async (failed) => {
+          await db.query(
+            "UPDATE inbound_updates SET status=$2 WHERE update_id=$1 AND status='processing'",
+            [ctx.update.update_id, failed ? "failed" : "completed"],
           );
-          await sendLinkChoices(
-            bot,
-            db,
+        },
+      });
+      // Another part's handler carries this one; this handler's slot is free for the next.
+      if (joined && !joined.leader) return;
+      if (joined) prepared = await joined.outcome;
+      else {
+        const content = await extract();
+        if (content) {
+          await assistant.prepareInput(
             user,
-            deliveryGuard,
-            replyThread,
-            reply.runId,
+            inputId,
+            content.message,
+            content.images,
           );
-          await sendPortfolioApprovals(
-            bot,
-            db,
-            assistant.tools?.portfolio,
-            user,
-            deliveryGuard,
-            replyThread,
-            reply.runId,
-          );
-          if (assistant.tools?.responsibilities)
-            await sendResponsibilityApprovals(
-              bot,
-              db,
-              user,
-              deliveryGuard,
-              replyThread,
-              reply.runId,
-            );
-          if (
-            assistant.tools.gathering &&
-            c.MINIAPP_ORIGIN &&
-            reply.runId &&
-            (await deliveryGuard())
-          ) {
-            const collection = (
-              await db.query(
-                "SELECT c.id FROM gather_collections c JOIN work_turns w ON w.task_id=c.task_id AND w.user_id=c.user_id WHERE w.run_id=$1 AND c.user_id=$2 LIMIT 1",
-                [reply.runId, user],
-              )
-            ).rows[0];
-            if (collection)
-              await ctx.reply("Open the saved invoice collection", {
-                ...inThread(replyThread),
-                reply_markup: {
-                  inline_keyboard: [
-                    [
-                      {
-                        text: "Open invoices",
-                        web_app: {
-                          url:
-                            c.MINIAPP_ORIGIN +
-                            "/miniapp/?view=gathering&gather=" +
-                            collection.id,
-                        },
-                      },
-                    ],
-                  ],
-                },
-              });
-          }
-          let actualThread = replyThread;
-          if (reply.reply)
-            await topics.deliver(
-              user,
-              replyThread
-                ? { kind: "thread", threadId: replyThread }
-                : { kind: "general" },
-              async (extra) => {
-                actualThread = extra.message_thread_id;
-                await views.deliver(
-                  user,
-                  { id: user, thread: actualThread },
-                  reply,
-                  "answer",
-                  deliveryGuard,
-                );
-                // Pictures a tool queued for this run (radar maps) follow the
-                // text in the same place, including a fallback to General.
-                if (reply.runId)
-                  await sendRunMedia(
-                    bot.api,
-                    db,
-                    media,
-                    user,
-                    reply.runId,
-                    extra,
-                    deliveryGuard,
-                  );
-              },
-            );
-          if (reply.reply && reply.runId)
-            await sendSlowPointer(
-              bot,
-              db,
-              user,
-              reply.runId,
-              actualThread,
-              await topics.thread(user, "main").catch(() => undefined),
-            );
-          if (
-            reply.reply &&
-            reply.voiceReply &&
-            c.VOICE_REPLIES === "true" &&
-            (await deliveryGuard())
-          ) {
-            try {
-              const audio = await voice.speak(
-                formatTelegram(tidyOwnerText(reply.reply))
-                  .map((part) => part.text)
-                  .join(""),
-              );
-              // New input can arrive during TTS even after the text was sent.
-              if (await deliveryGuard())
-                await withTelegramSendGuard(deliveryGuard, () =>
-                  bot.api.sendVoice(
-                    user,
-                    new InputFile(audio.bytes, audio.filename),
-                    {
-                      ...inThread(actualThread),
-                      caption: "AI-generated voice",
-                    },
-                  ),
-                );
-            } catch (error) {
-              if (
-                !(error instanceof TelegramSendWithheld) &&
-                (await deliveryGuard())
-              ) {
-                try {
-                  await withTelegramSendGuard(deliveryGuard, () =>
-                    ctx.reply(
-                      "The text reply is ready; audio generation is unavailable.",
-                    ),
-                  );
-                } catch (fallbackError) {
-                  if (!(fallbackError instanceof TelegramSendWithheld))
-                    throw fallbackError;
-                }
-              }
-            }
-          }
+          await event(db, user, inputId, "telegram.input_ready", {
+            inputId,
+            characters: content.message.length,
+            inTopic: !!thread,
+          });
+          prepared = { ...content, inputId };
         }
       }
+      if (prepared)
+        await respondAndDeliver(
+          user,
+          prepared.inputId,
+          prepared,
+          thread,
+          (text, other) => ctx.reply(text, other),
+          track,
+          ctx.message.message_id,
+        );
+      // Still processing unless this batch part already failed on its own.
       await db.query(
-        "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+        "UPDATE inbound_updates SET status='completed' WHERE update_id=$1 AND status='processing'",
         [ctx.update.update_id],
       );
     } catch (error) {
+      slot?.abandon();
+      if (track.started)
+        void reactions.failed(ctx.chat.id, ctx.message.message_id);
       await assistant.failInput(user, inputId);
+      if (prepared && prepared.inputId !== inputId)
+        await assistant.failInput(user, prepared.inputId);
       await db.query(
         "UPDATE inbound_updates SET status='failed' WHERE update_id=$1",
         [ctx.update.update_id],
       );
-      const tooLong =
-        (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH";
-      if (!deliveryGuard || (await deliveryGuard()))
-        await ctx.reply(
-          tooLong
-            ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
-            : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Voice notes must be under 3 minutes and 10 MB; images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`,
-        );
+      if (!track.guard || (await track.guard()))
+        await ctx.reply(failureNotice(error));
     } finally {
-      if (deliveryRun) await assistant.finishDelivery?.(user, deliveryRun);
+      if (track.progressRun) views.endProgress(user, track.progressRun);
+      if (track.run) await assistant.finishDelivery?.(user, track.run);
     }
   });
   bot.catch((error) =>
@@ -1545,9 +2317,50 @@ export function telegram(
   );
   return Object.assign(bot, {
     topics,
+    statusLine,
+    briefingAudio,
+    /** Settles once in-flight Listen taps have finished (tests). */
+    listenIdle: () => Promise.all([...listenWork]),
+    /** Settles once in-flight /btw answers have finished (tests). */
+    asidesIdle: () => Promise.all([...asideWork]),
+    /**
+     * Work handlers started and returned before it finished (/btw answers, Listen taps,
+     * link-choice saves). Graceful shutdown waits for it like a running handler, within the
+     * same deadline, before it closes the database.
+     */
+    backgroundRunning: () =>
+      asideWork.size + listenWork.size + linkChoiceWork.size,
     /** Settles once in-flight link-choice taps have finished (tests). */
     linkChoicesIdle: () => Promise.all([...linkChoiceWork]),
+    /** Settles once no inbound batch is open or being joined (tests). */
+    batchesIdle: () => batches.idle(),
+    /** Settles once every reaction asked for so far has been sent or failed (tests). */
+    reactionsIdle: () => reactions.idle(),
   });
+}
+
+/** What the owner is told when an input could not be handled. */
+function failureNotice(error: unknown) {
+  return (error as { code?: unknown } | null)?.code === "MESSAGE_LENGTH"
+    ? "That message is too long for me to take in one go: the limit is 20,000 characters. Nothing was started. Send it in parts, or as a PDF."
+    : `I could not finish that request. If I had already started on it, ask me what was done before repeating a change. Recordings must be under ${describeBytes(limits.recordingBytes)}, images under ${describeBytes(limits.imageBytes)} and PDFs under ${describeBytes(limits.pdfBytes)}.`;
+}
+
+/** Telegram message ids of the owner inputs a run consumed; empty if they cannot be read. */
+async function consumedMessages(db: Database, user: string, run: string) {
+  try {
+    return (
+      await db.query(
+        "SELECT metadata->>'messageId' AS id FROM conversation_inputs WHERE user_id=$1 AND run_id=$2 AND metadata ? 'messageId' ORDER BY ordinal",
+        [user, run],
+      )
+    ).rows
+      .map((row) => Number(row.id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+  } catch (error) {
+    opsLog("telegram.reaction_targets_failed", "warn", errorFields(error));
+    return [];
+  }
 }
 
 const approvalSends = new SerialQueue();
@@ -1591,8 +2404,13 @@ export function sendResponsibilityApprovals(
                 {
                   text: "Confirm monitoring",
                   callback_data: `rsp:yes:${row.id}`,
+                  ...confirmStyle,
                 },
-                { text: "Decline", callback_data: `rsp:no:${row.id}` },
+                {
+                  text: "Decline",
+                  callback_data: `rsp:no:${row.id}`,
+                  ...rejectStyle,
+                },
               ],
             ],
           },
@@ -1797,8 +2615,16 @@ async function sendPortfolioApprovalsOnce(
         "Disconnect IBKR from Chief? Chief stops reading your holdings, removes its access and sends a revoke to IBKR. Synced holdings are kept.";
       keyboard = [
         [
-          { text: "Disconnect IBKR", callback_data: `pfo:yes:${row.id}` },
-          { text: "Keep connected", callback_data: `pfo:no:${row.id}` },
+          {
+            text: "Disconnect IBKR",
+            callback_data: `pfo:yes:${row.id}`,
+            ...confirmStyle,
+          },
+          {
+            text: "Keep connected",
+            callback_data: `pfo:no:${row.id}`,
+            ...rejectStyle,
+          },
         ],
       ];
     }
@@ -1833,6 +2659,18 @@ async function sendPortfolioApprovalsOnce(
   }
 }
 async function sendApprovalMessage(
+  bot: Bot,
+  user: string,
+  text: string,
+  options: Parameters<Bot["api"]["sendMessage"]>[2],
+  guard?: () => Promise<boolean>,
+) {
+  // An approval card rings (in the owner's own turn it rings as a reply, even at night).
+  return notifying("approval", () =>
+    sendApprovalMessageOnce(bot, user, text, options, guard),
+  );
+}
+async function sendApprovalMessageOnce(
   bot: Bot,
   user: string,
   text: string,
@@ -1951,9 +2789,11 @@ export async function sendSlowPointer(
   );
   if (!claim.rows.length) return;
   try {
+    // Silent: the reply itself already rang in its topic.
     const sent = await bot.api.sendMessage(
       user,
       "Your reply is ready in the topic where you asked.",
+      { disable_notification: true },
     );
     await event(db, user, run, "telegram.slow_pointer_sent", {
       messageId: sent.message_id,
@@ -1998,19 +2838,29 @@ async function sendCalendarApprovalsOnce(
       [row.id, user, run && family.has(row.run_id) ? (thread ?? null) : null],
     );
     if (!claimed.rows.length) continue;
+    const card = calendarCard(validateDraft(row.payload.draft));
     const message = await claimedApprovalMessage(
       bot,
       db,
       user,
       row.id,
-      calendarPreview(validateDraft(row.payload.draft)),
+      card.text,
       {
         ...inThread(run && family.has(row.run_id) ? thread : undefined),
+        entities: card.entities,
         reply_markup: {
           inline_keyboard: [
             [
-              { text: "Approve event", callback_data: `cal:yes:${row.id}` },
-              { text: "Decline", callback_data: `cal:no:${row.id}` },
+              {
+                text: "Approve event",
+                callback_data: `cal:yes:${row.id}`,
+                ...confirmStyle,
+              },
+              {
+                text: "Decline",
+                callback_data: `cal:no:${row.id}`,
+                ...rejectStyle,
+              },
             ],
           ],
         },

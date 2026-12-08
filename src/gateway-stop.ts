@@ -6,7 +6,7 @@ export const CLOSE_RESERVE_MS = 1500;
 export interface StopSteps {
   /** Stop fetching Telegram updates. Resolves when the fetch loop ends, not when handlers finish. */
   stopIntake(): Promise<void>;
-  /** Telegram updates still being handled. */
+  /** Telegram updates still being handled, including work a handler left running. */
   handlersRunning(): number;
   closeHttp(): Promise<void>;
   closeDatabase(): Promise<void>;

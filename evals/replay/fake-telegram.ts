@@ -7,7 +7,8 @@ export type Shown = {
   chat: number;
   /** The topic it was sent in, when the chat has topics. */
   thread?: number;
-  kind: "text" | "document" | "photo" | "voice" | "animation";
+  kind:
+    "text" | "document" | "photo" | "voice" | "animation" | "audio" | "poll";
   /** The message text, or a file's caption. */
   text: string;
   /** The rows of buttons under it. */
@@ -16,6 +17,9 @@ export type Shown = {
   fileName?: string;
   edited: boolean;
   deleted: boolean;
+  /** The bot's reaction on this message, when it set one. */
+  reaction?: string;
+  pinned?: boolean;
 };
 
 export type FakeTelegram = Awaited<ReturnType<typeof fakeTelegram>>;
@@ -41,6 +45,11 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
   const shown: Shown[] = [];
   const calls: { method: string; payload: Record<string, any> }[] = [];
   const unknown: string[] = [];
+  /** Live-typing drafts the bot showed, in order: the draft's text and its chat. */
+  const drafts: { chat: number; thread?: number; text: string }[] = [];
+  /** Reactions the bot set on messages, including the owner's. */
+  const reactions: { chat: number; messageId: number; emoji: string }[] = [];
+  let commands: unknown[] = [];
   const answered = new Set<string>();
   const files = new Map<string, { path: string; bytes: Uint8Array }>();
   let nextMessage = 100;
@@ -82,7 +91,11 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
     ...(s.thread
       ? { message_thread_id: s.thread, is_topic_message: true }
       : {}),
-    ...(s.kind === "text" ? { text: s.text } : { caption: s.text }),
+    ...(s.kind === "text"
+      ? { text: s.text }
+      : s.kind === "poll"
+        ? {}
+        : { caption: s.text }),
     ...extra,
   });
   const show = (kind: Shown["kind"], p: Record<string, any>) => {
@@ -91,7 +104,9 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
       chat: Number(p.chat_id),
       ...(p.message_thread_id ? { thread: Number(p.message_thread_id) } : {}),
       kind,
-      text: String((kind === "text" ? p.text : p.caption) ?? ""),
+      text: String(
+        (kind === "text" || kind === "poll" ? p.text : p.caption) ?? "",
+      ),
       buttons: buttons(json(p.reply_markup)),
       ...(p.fileName ? { fileName: p.fileName } : {}),
       edited: false,
@@ -120,8 +135,75 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
       has_topics_enabled: !!options.topics,
     }),
     deleteWebhook: () => true,
-    setMyCommands: () => true,
+    setMyCommands: (p) => {
+      commands = (json(p.commands) as unknown[]) ?? [];
+      return true;
+    },
+    getMyCommands: () => commands,
+    deleteMyCommands: () => {
+      commands = [];
+      return true;
+    },
     sendChatAction: () => true,
+    sendMessageDraft: (p) => {
+      drafts.push({
+        chat: Number(p.chat_id),
+        ...(p.message_thread_id ? { thread: Number(p.message_thread_id) } : {}),
+        text: String(p.text ?? ""),
+      });
+      return true;
+    },
+    setMessageReaction: (p) => {
+      const emoji = (json(p.reaction) as { emoji?: string }[] | undefined)?.[0]
+        ?.emoji;
+      if (emoji)
+        reactions.push({
+          chat: Number(p.chat_id),
+          messageId: Number(p.message_id),
+          emoji,
+        });
+      const s = find(p);
+      if (s) s.reaction = emoji;
+      return true;
+    },
+    pinChatMessage: (p) => {
+      const s = find(p);
+      if (s) s.pinned = true;
+      return true;
+    },
+    unpinChatMessage: (p) => {
+      const s = find(p);
+      if (s) s.pinned = false;
+      return true;
+    },
+    sendPoll: (p) => {
+      const s = show("poll", { ...p, text: p.question });
+      return message(s, {
+        poll: {
+          id: `poll-${s.messageId}`,
+          question: String(p.question ?? ""),
+          options: ((json(p.options) as any[]) ?? []).map((o) => ({
+            text: typeof o === "string" ? o : String(o.text),
+            voter_count: 0,
+          })),
+          total_voter_count: 0,
+          is_closed: false,
+          is_anonymous: false,
+          type: "regular",
+          allows_multiple_answers: !!p.allows_multiple_answers,
+        },
+      });
+    },
+    sendAudio: (p) => {
+      const s = show("audio", p);
+      return message(s, {
+        audio: {
+          file_id: `sent-${s.messageId}`,
+          file_unique_id: "u",
+          duration: 1,
+        },
+      });
+    },
     sendMessage: (p) => message(show("text", p)),
     sendDocument: (p) => {
       const s = show("document", p);
@@ -297,6 +379,8 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
     calls,
     /** Bot API methods Chief called that this stand-in does not have. */
     unknown,
+    drafts,
+    reactions,
     /** True while an update is waiting to be fetched. */
     undelivered: () => pending.length > 0,
     /** A person with this Telegram id, in a private chat with the bot. */

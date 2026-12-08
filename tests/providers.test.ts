@@ -37,13 +37,63 @@ test("voice uses multipart OGG ingestion and Opus synthesis; propagates failures
     assert.equal(calls[0].options.body.get("model"), "whisper-1");
     assert.equal((await voice.speak("Hi")).bytes.length, 3);
     assert.equal(JSON.parse(calls[1].options.body).response_format, "opus");
+    // A named format is uploaded under its own name and type.
+    await voice.transcribe(new Uint8Array([1]), {
+      filename: "audio.mp3",
+      mimeType: "audio/mpeg",
+    });
+    assert.equal(calls[2].options.body.get("file").name, "audio.mp3");
+    assert.equal(calls[2].options.body.get("file").type, "audio/mpeg");
     globalThis.fetch = async () => Response.json({ text: "" });
-    await assert.rejects(() => voice.transcribe(new Uint8Array([1])));
+    await assert.rejects(() => voice.transcribe(new Uint8Array([1])), {
+      code: "NO_SPEECH",
+    });
     globalThis.fetch = async () =>
       new Response("secret provider detail", { status: 401 });
     await assert.rejects(() => voice.transcribe(new Uint8Array([1])), {
       message: "Provider request failed (HTTP 401)",
     });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("voice replies stay OGG/Opus for sendVoice while audio files are MP3 for sendAudio", async () => {
+  // sendVoice takes .OGG (Opus), .MP3 or .M4A as a voice note; sendAudio takes only
+  // .MP3 or .M4A (Bot API reference). OpenAI is asked for Opus for a voice reply and for
+  // MP3 for an audio file; ElevenLabs is MP3 either way.
+  const original = globalThis.fetch;
+  const bodies: any[] = [];
+  const urls: string[] = [];
+  globalThis.fetch = async (url, options) => {
+    urls.push(String(url));
+    bodies.push(JSON.parse(String(options?.body)));
+    return new Response(new Uint8Array([1, 2, 3]));
+  };
+  try {
+    const openai = new Voice(config);
+    const voice = await openai.speak("Hi");
+    assert.equal(bodies[0].response_format, "opus");
+    assert.deepEqual(
+      [voice.filename, voice.mimeType],
+      ["reply.ogg", "audio/ogg"],
+    );
+    const audio = await openai.speak("Hi", "audio");
+    assert.equal(bodies[1].response_format, "mp3");
+    assert.deepEqual(
+      [audio.filename, audio.mimeType],
+      ["reply.mp3", "audio/mpeg"],
+    );
+    const eleven = new Voice({
+      ...config,
+      TTS_PROVIDER: "elevenlabs",
+      ELEVENLABS_API_KEY: "eleven-test",
+      ELEVENLABS_VOICE_ID: "voice123",
+    });
+    for (const kind of ["voice", "audio"] as const) {
+      const spoken = await eleven.speak("Hi", kind);
+      assert.equal(spoken.mimeType, "audio/mpeg");
+      assert.match(urls.at(-1)!, /output_format=mp3_44100_128$/);
+    }
   } finally {
     globalThis.fetch = original;
   }
@@ -155,8 +205,9 @@ test("Missing speech configuration fails before upload; input audio is bounded",
     assert.equal(v.synthesisReady, false);
     await assert.rejects(() => v.transcribe(new Uint8Array([1])));
     await assert.rejects(() => v.speak("hello"));
+    // Telegram's 20 MB download cap, not the earlier 10 MB.
     await assert.rejects(() =>
-      new Voice(config).transcribe(new Uint8Array(10 * 1024 * 1024 + 1)),
+      new Voice(config).transcribe(new Uint8Array(20 * 1024 * 1024 + 1)),
     );
     assert.equal(calls, 0);
   } finally {
