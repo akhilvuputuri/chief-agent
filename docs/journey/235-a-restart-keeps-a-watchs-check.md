@@ -1,7 +1,7 @@
 # 235 — Why did a release stop a watch until the owner acted?
 
 Work date(s): 2026-12-08. Written/revised: 2026-12-08.
-Status: implemented and tested, not yet released. A follow-up of [journal 232](232-a-restart-keeps-work-that-had-not-begun.md), which left it for the owner. Reference: [execution and recovery](../reliable-execution.md), [responsibilities](../responsibilities.md).
+Status: released 8 December 2026 in `797064a2` (PR 580); no release has had a watch's investigation to keep yet. A follow-up of [journal 232](232-a-restart-keeps-work-that-had-not-begun.md), which left it for the owner. Reference: [execution and recovery](../reliable-execution.md), [responsibilities](../responsibilities.md).
 
 ## User-visible problem and preceding iteration
 
@@ -50,6 +50,13 @@ The full local check passed on `558980bd`.
 - `tests/routines.test.ts`: a kept watch investigation is run by the worker with the kept routine occurrence and the kept `chief wake` turn; tasks under way are paused.
 
 **Not measured:** a release that keeps a watch's investigation in production.
+
+### Release closure — 2026-12-08
+
+[PR 580](https://github.com/akhilvuputuri/chief-agent/pull/580) merged as `797064a2` after the review approved head `803e5584` and every check on that head passed. `checks` run 47978396095 and `release` run 47979034787 succeeded.
+
+- **On the host:** the release file names `797064a2`, all seven containers are healthy, and the gateway logged no warning or error after it started.
+- **Nothing was queued at that restart:** `runtime.recovered` carried `keptQueuedTasks` 0 and `pausedTasks` 0.
 
 ## Follow-up and next iteration
 

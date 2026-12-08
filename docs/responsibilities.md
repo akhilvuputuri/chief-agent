@@ -75,3 +75,5 @@ The remaining cloud/local gap is operator-mediated schema installation and activ
 > **Update, 3 December 2026:** a watch schedule may now be shorter than an hour, down to one minute ([journal 214](journey/214-quiet-frequent-scheduled-runs.md)). A watch still investigates at most 6 times a day (25 across an owner's watches), so a short schedule is not acted on after the sixth investigation of the day. For a check more often than that, use a routine that polls with the shell and finishes quietly; the `responsibility_create` description tells the model so.
 
 > **Update, 8 December 2026 ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)):** built and tested, not yet released: a restart no longer pauses an investigation that had been launched and had not begun. It stays queued and runs afterwards, so the watch is not stopped. An investigation that was running is paused as before, with the notice to continue or cancel.
+
+> **Update, 8 December 2026 (released):** live in `797064a2` (PR 580, [journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). Not yet seen in production.

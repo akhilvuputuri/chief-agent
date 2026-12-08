@@ -6,6 +6,12 @@ Independently approved at `becb779` after two fix rounds; the full check there f
 
 Next: merge and release on the owner's go-ahead; then the journal's device checklist, starting with whether Telegram delivers reactions to the bot in a private chat.
 
+# A restart keeps a watch's unstarted check — released, 8 December 2026
+
+Live in `797064a2` (PR 580, [journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). Nothing was queued at that restart, so it is not yet seen keeping an investigation.
+
+Next, with the owner: real requests to Chief, and a way to test through Telegram without the owner (options were researched on 8 December; none is built).
+
 # A restart keeps a watch's unstarted check — tested, not yet released, 8 December 2026
 
 Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then started no new investigation until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
