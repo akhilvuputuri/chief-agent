@@ -272,6 +272,8 @@ Owner decisions: D10.
 
 > **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). Run it by hand after a change to how Chief behaves (`AGENTS.md`); the owner has not set a standing budget.
 
+> **Update, 8 December 2026 ([journal 236](journey/236-a-stand-in-for-telegram.md)):** built and tested, not yet released: the replay suite can send the owner's messages through Chief's own Telegram code and a stand-in for Telegram's Bot API (`--telegram`), and four tests with a scripted model do the same in the ordinary checks: a message, topics, a file, and an approval card with a tap. The owner asked for this on 8 December so that testing does not wait on them. It does not show what only real Telegram does; Telegram's test servers are the next step and need an API id and hash from the owner.
+
 ## 5. Limits: what happens to each
 
 The owner's rule is to treat existing limits as suspects and keep only what a recorded incident justifies. Of the 34 limits found, the ones that matter:

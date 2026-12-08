@@ -34,7 +34,7 @@ An environment value still wins over the file.
 - **Passed by Compose (20 names):** production's Compose file passes these with Compose defaults, so the file cannot change them in production until Compose stops passing them. That step is part of the operator rollout in #143.
 - **Not passed (`MEDIA_MODEL`, `TOOL_PICKER`, `MAIL_INDEX`, `SHADOW_DECISIONS`, `EFFORT_PICKER`, `TELEGRAM_TOPICS`, `CODING_QUIET_HOURS`, `MODEL_PROVIDER`):** the file is already authoritative in production. Editing them in a PR changes production on the next release, with no operator step, and a server `.env` line for them has no effect. `MODEL_PROVIDER` (`anthropic`, the default, or `openrouter`) chooses whether policy-mapped Anthropic models go direct; it does nothing until the gateway has `ANTHROPIC_API_KEY` ([model providers](model-providers.md)). `CODING_QUIET_HOURS` (`HH:MM-HH:MM`, Asia/Singapore, empty for off) holds coding progress that would start a new message ([journal 115](journey/115-fewer-coding-notices.md)).
 
-> **Update, 7 December 2026 ([journal 236](journey/236-telegram-features.md)):** three more settings are not passed by Compose, so the file is authoritative for them:
+> **Update, 7 December 2026 ([journal 237](journey/237-telegram-features.md)):** three more settings are not passed by Compose, so the file is authoritative for them:
 >
 > - `TELEGRAM_LIVE_TYPING` (`on`, the default, or `off`). On, the final answer is typed into a Telegram draft with a Stop button, and the direct Anthropic route streams `finish_turn`'s input (`eager_input_streaming` on that tool only). Off, model requests are exactly as before and no Stop handler is registered.
 > - `TELEGRAM_JOB_TOPICS` (`on`, the default, or `off`) turns the topic per coding job on or off. Jobs that already have a topic keep it.
@@ -59,3 +59,5 @@ AWS_PROFILE=chief-logs kite run logs:cloudwatch -- config --since 2h
 1. **Done in this PR:** `config/runtime.json` and the override log.
 2. **Align and shrink Compose:** align the file with production's overridden values, then remove the behaviour names from `compose.yaml`. This is a reviewed operator rollout.
 3. **Secret store:** secrets and identifiers move to AWS SSM Parameter Store under `/chief/prod/`. The host renders `.env` from it at start, using a read-only IAM user. The old `.env` stays as a fallback for one verified release.
+
+> **Update, 8 December 2026 ([journal 236](journey/236-a-stand-in-for-telegram.md)):** `TELEGRAM_API_ROOT` is a new optional environment setting, used only by the self-test. It is not a behaviour setting and is not in `compose.yaml`. The address it names receives the bot token with every call, so set it only to a stand-in on the same machine.

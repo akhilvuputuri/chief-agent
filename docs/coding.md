@@ -134,7 +134,7 @@ Milestone updates and questions use an outbox. A send with unknown outcome becom
 
 Owner status reads preserve the underlying result. Messages are bounded for Telegram. Host routing sends every coding message, status edits included, to the Coding topic (`src/coding/delivery-routing.ts`, since [journal 87](journey/87-pi-owner-merge-feedback.md)). The original job thread remains stored; model text cannot choose a delivery target. Revoked owners cannot use worker APIs or receive updates.
 
-> **Update, 7 December 2026 ([journal 236](journey/236-telegram-features.md)):** after the owner taps Start, a job's messages go to its own Telegram topic, with Coding as the fallback and the index (`src/coding/job-topics.ts`, [topics](telegram-topics.md#coding-progress-and-owner-decisions)). Coding outcomes ring outside `QUIET_HOURS`; coding status messages are silent.
+> **Update, 7 December 2026 ([journal 237](journey/237-telegram-features.md)):** after the owner taps Start, a job's messages go to its own Telegram topic, with Coding as the fallback and the index (`src/coding/job-topics.ts`, [topics](telegram-topics.md#coding-progress-and-owner-decisions)). Coding outcomes ring outside `QUIET_HOURS`; coding status messages are silent.
 
 ## Current activation — 7 October 2026
 

@@ -1,10 +1,22 @@
 # Telegram features — reviewed, not yet released, 7 December 2026
 
-Branch `claude/sharp-davinci-vtavw9` ([journal 236](journey/236-telegram-features.md)). After a study of the current Bot API, the owner asked on 7 December for everything in it except the larger items. Built: live typing of the final answer as a Telegram draft with Stop; tap-to-answer choices, polls, pickers and copy buttons; coloured approval cards that keep a greyed record; `/btw` side questions answered beside a running turn; a topic per coding job; reactions and live location as context; contacts; replies that find their job; 20 MB recordings, GIFs, batched albums, pastes and forwards; a command menu, a pinned status line, owner-time entities and briefing audio; renewed typing, reactions on the owner's message, one silent progress message and notification tiers with `QUIET_HOURS`. No database, Compose or image-layout change. Nothing has run against a live bot; full check and independent review are pending.
+Branch `claude/sharp-davinci-vtavw9` ([journal 237](journey/237-telegram-features.md)). After a study of the current Bot API, the owner asked on 7 December for everything in it except the larger items. Built: live typing of the final answer as a Telegram draft with Stop; tap-to-answer choices, polls, pickers and copy buttons; coloured approval cards that keep a greyed record; `/btw` side questions answered beside a running turn; a topic per coding job; reactions and live location as context; contacts; replies that find their job; 20 MB recordings, GIFs, batched albums, pastes and forwards; a command menu, a pinned status line, owner-time entities and briefing audio; renewed typing, reactions on the owner's message, one silent progress message and notification tiers with `QUIET_HOURS`. No database, Compose or image-layout change. Nothing has run against a live bot; full check and independent review are pending.
 
 Independently approved at `becb779` after two fix rounds; the full check there fails only the 12 home tests that fail identically on base in the session container.
 
 Next: merge and release on the owner's go-ahead; then the journal's device checklist, starting with whether Telegram delivers reactions to the bot in a private chat.
+
+# A stand-in for Telegram — released, 8 December 2026
+
+Live in `57eb610e` (PR 582, [journal 236](journey/236-a-stand-in-for-telegram.md)). Chief's Telegram code can now be tested without the owner: `tests/telegram-self-test.test.ts` in the ordinary checks, and `kite run eval:replay -- --live --telegram` for the replay scenarios. Production is unchanged; `TELEGRAM_API_ROOT` is unset there.
+
+Next, with the owner: whether a routine's command may change its own routine (found by the live run), and an API id and hash for Telegram's test servers.
+
+# A stand-in for Telegram — tested, not yet released, 8 December 2026
+
+Branch `feat/telegram-self-test` ([journal 236](journey/236-a-stand-in-for-telegram.md)). The owner asked for a way to test Chief through Telegram without testing by hand. Chief's real Telegram code now runs against a stand-in Bot API in the replay suite: a scripted owner sends messages and files, reads the chat and taps buttons. Four tests with a scripted model are in the ordinary checks, and `kite run eval:replay -- --live --telegram` passed 6 of 6 on the production model for $0.69. One new optional setting, `TELEGRAM_API_ROOT`; no database, Compose or image-layout change.
+
+Next: independent review and release. Then Telegram's test servers, which need an API id and hash from the owner.
 
 # A restart keeps a watch's unstarted check — released, 8 December 2026
 

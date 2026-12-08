@@ -166,6 +166,9 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   TELEGRAM_BOT_TOKEN: z.string().min(10),
   TELEGRAM_ALLOWED_USER_IDS: z.string().regex(/^\d+(,\d+)*$/),
+  // Where the Bot API is. Unset in production, which uses Telegram's own address. The
+  // self-test sets it to a stand-in server on the same machine (evals/replay, journal 236).
+  TELEGRAM_API_ROOT: z.string().url().optional(),
 
   PORT: z.coerce.number().int().default(3000),
   STT_PROVIDER: z.enum(["openai", "elevenlabs", "groq"]).default("openai"),
