@@ -1,3 +1,14 @@
+## A stand-in for Telegram (8 December 2026)
+
+- **Code.** `TELEGRAM_API_ROOT` (optional, `src/config.ts`) sets the Bot API's address, used when building the bot and for file downloads (`src/telegram.ts`). `evals/replay/fake-telegram.ts` is a stand-in Bot API, and the replay world can start Chief's real bot and polling loop against it (`evals/replay/world.ts`, `--telegram` in `run.ts`). `tests/telegram-self-test.test.ts` has four tests with a scripted model.
+- **Why.** The owner asked on 8 December for a way to test Chief through Telegram without testing by hand, and chose this first. See [journal 236](journey/236-a-stand-in-for-telegram.md).
+- **Results.** The four tests pass in the ordinary checks. One live run of the six replay scenarios through the stand-in passed 6 of 6 for $0.69.
+- **Review.** Independent review (Claude Opus 5.5) approved head `57587b09` with three notes on wording, and approved head `9a1fc1d1` with them taken.
+- **Release.** [PR 582](https://github.com/akhilvuputuri/chief-agent/pull/582) merged as `57eb610e`; `checks` run 47986442280 and `release` run 47987089868 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. The new setting is unset in the running gateway.
+- **Found by the live run, not changed.** A routine's command cannot change or cancel its own routine; the question is with the owner.
+- **Known limits.** It shows nothing that only real Telegram does. Voice notes, cards other than a watch's, and the gateway's own code for sending background messages are not covered.
+
 ## A restart keeps a watch's check that had not begun (8 December 2026)
 
 - **Code.** `recoverRuntime` in `src/execution.ts` no longer excludes a watch's investigation from the background tasks it keeps at start-up. One that was launched and had not started stays queued; one under way is paused as before.

@@ -69,6 +69,8 @@
 
 > **Update, 8 December 2026 (stand-in for Telegram):** the owner chose the first. On branch `feat/telegram-self-test` ([journal 236](docs/journey/236-a-stand-in-for-telegram.md)): `evals/replay/fake-telegram.ts` and the replay world's `telegram` option run Chief's real Telegram code against a stand-in Bot API; `tests/telegram-self-test.test.ts` covers a message, topics, a file and an approval card in the ordinary checks. Use it before asking the owner to test something in Telegram. Tested, not yet released.
 
+> **Update, 8 December 2026 (released):** the stand-in for Telegram is live in `57eb610e` (PR 582); the setting is unset in production. Open with the owner: a routine's command cannot change or cancel its own routine (`RoutineTools.call` in `src/routines.ts` refuses it), which the live run found; and Telegram's test servers, which need an API id and hash from the owner.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

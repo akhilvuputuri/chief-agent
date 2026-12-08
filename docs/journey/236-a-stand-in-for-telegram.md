@@ -1,7 +1,7 @@
 # 236 — Can Chief be tested through Telegram without the owner?
 
 Work date(s): 2026-12-08. Written/revised: 2026-12-08.
-Status: implemented and tested, not yet released. Reference: [the replay suite's README](../../evals/replay/README.md), [journal 233](233-a-replay-suite.md).
+Status: released 8 December 2026 in `57eb610e` (PR 582); the production gateway is unchanged in behaviour, since the new setting is unset there. Reference: [the replay suite's README](../../evals/replay/README.md), [journal 233](233-a-replay-suite.md).
 
 ## User-visible problem and preceding iteration
 
@@ -96,6 +96,14 @@ Not changed here. Whether a routine's command may change its own routine is a ru
 - The live run above. Read by hand for two scenarios: the chat showed Chief's note while it worked, its reply, and the routine's message, all in the Main topic.
 
 **Not measured:** the same against real Telegram.
+
+### Release closure — 2026-12-08
+
+[PR 582](https://github.com/akhilvuputuri/chief-agent/pull/582) merged as `57eb610e` after the review approved head `9a1fc1d1` and every check on that head passed. `checks` run 47986442280 and `release` run 47987089868 succeeded.
+
+- **On the host:** the release file names `57eb610e`, all seven containers are healthy, and the gateway logged no warning or error after it started.
+- **The setting is unset in production:** read in the running gateway, `TELEGRAM_API_ROOT` has no value, so the bot talks to Telegram as before.
+- **Not run since the merge:** a live run through the stand-in. The one above is from before the merge.
 
 ## Follow-up and next iteration
 
