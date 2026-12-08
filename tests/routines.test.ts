@@ -307,7 +307,7 @@ test("a restart keeps a background task that had not started, and pauses one tha
     );
     const running = await task({}, "running", 1);
     const active = await task({}, "active");
-    // A watch's investigation keeps its own handling.
+    // A watch's investigation that had not started is kept as well (journal 235).
     const watch = await task({ source: "responsibility" });
 
     await recoverRuntime(f.db);
@@ -327,10 +327,11 @@ test("a restart keeps a background task that had not started, and pauses one tha
     ).rows[0].id;
     assert.deepEqual(await state(routineTask), ["queued", null]);
     assert.deepEqual(await state(woken), ["queued", null]);
-    for (const id of [hadPass, hadRun, running, active, watch])
+    assert.deepEqual(await state(watch), ["queued", null]);
+    for (const id of [hadPass, hadRun, running, active])
       assert.deepEqual(await state(id), ["paused", "restart"], id);
 
-    // The worker then runs the two that were kept, and nothing else.
+    // The worker then runs the three that were kept, and nothing else.
     const ran: string[] = [];
     await new WorkWorker(
       f.db,
@@ -340,7 +341,7 @@ test("a restart keeps a background task that had not started, and pauses one tha
       },
       async () => {},
     ).tick();
-    assert.deepEqual(ran.sort(), [routineTask, woken].sort());
+    assert.deepEqual(ran.sort(), [routineTask, woken, watch].sort());
   } finally {
     await f.pg.close();
   }

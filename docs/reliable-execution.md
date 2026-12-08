@@ -44,3 +44,5 @@ Completion guards require matched recorded evidence or successful receipts for t
 > **Update, 5 December 2026 ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)):** built and tested, not yet released: at a restart, a background task that had not started (queued, no pass run, no run attached) stays queued and runs afterwards, by the owner's decision of 5 December. Work that was under way is paused for `/continue` as before, and a watch's investigation keeps its own handling.
 
 > **Update, 5 December 2026 (released):** keeping unstarted background work at a restart is live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Nothing was queued at that restart. The count of kept tasks was missing from the start-up log line and is corrected, not yet released.
+
+> **Update, 8 December 2026 ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)):** built and tested, not yet released: a watch's investigation that had not started is kept queued at a restart too, by the owner's decision of 8 December. One that was under way is still paused, and its watch still waits for the owner.
