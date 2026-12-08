@@ -1,10 +1,16 @@
 # Telegram features — reviewed, not yet released, 7 December 2026
 
-Branch `claude/sharp-davinci-vtavw9` ([journal 235](journey/235-telegram-features.md)). After a study of the current Bot API, the owner asked on 7 December for everything in it except the larger items. Built: live typing of the final answer as a Telegram draft with Stop; tap-to-answer choices, polls, pickers and copy buttons; coloured approval cards that keep a greyed record; `/btw` side questions answered beside a running turn; a topic per coding job; reactions and live location as context; contacts; replies that find their job; 20 MB recordings, GIFs, batched albums, pastes and forwards; a command menu, a pinned status line, owner-time entities and briefing audio; renewed typing, reactions on the owner's message, one silent progress message and notification tiers with `QUIET_HOURS`. No database, Compose or image-layout change. Nothing has run against a live bot; full check and independent review are pending.
+Branch `claude/sharp-davinci-vtavw9` ([journal 236](journey/236-telegram-features.md)). After a study of the current Bot API, the owner asked on 7 December for everything in it except the larger items. Built: live typing of the final answer as a Telegram draft with Stop; tap-to-answer choices, polls, pickers and copy buttons; coloured approval cards that keep a greyed record; `/btw` side questions answered beside a running turn; a topic per coding job; reactions and live location as context; contacts; replies that find their job; 20 MB recordings, GIFs, batched albums, pastes and forwards; a command menu, a pinned status line, owner-time entities and briefing audio; renewed typing, reactions on the owner's message, one silent progress message and notification tiers with `QUIET_HOURS`. No database, Compose or image-layout change. Nothing has run against a live bot; full check and independent review are pending.
 
 Independently approved at `becb779` after two fix rounds; the full check there fails only the 12 home tests that fail identically on base in the session container.
 
 Next: merge and release on the owner's go-ahead; then the journal's device checklist, starting with whether Telegram delivers reactions to the bot in a private chat.
+
+# A restart keeps a watch's unstarted check — tested, not yet released, 8 December 2026
+
+Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then started no new investigation until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
+
+Next: independent review and release.
 
 # Older conversation from the cache — released, 7 December 2026
 

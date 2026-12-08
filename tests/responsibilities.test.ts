@@ -579,12 +579,41 @@ test("a watch schedule the parser rejects is a validation failure that saves not
     await f.pg.close();
   }
 });
-test("restart pauses investigation and ambiguous delivery is never resent", async () => {
+test("restart keeps an investigation that had not started, and the watch is not stopped", async () => {
+  const f = await fixture();
+  try {
+    await f.create();
+    f.setHits([{ id: "abc", threadId: "def" }]);
+    await f.worker.tick();
+    await recoverRuntime(f.db);
+    // Launched and not yet begun: still queued, so the work worker runs it (journal 235).
+    assert.deepEqual(
+      (await f.db.query("SELECT status,pause_reason FROM work_tasks")).rows,
+      [{ status: "queued", pause_reason: null }],
+    );
+    await f.due();
+    await f.worker.tick();
+    // Nothing tells the owner to continue or cancel, since nothing is paused.
+    assert.equal(
+      (
+        await f.db.query(
+          "SELECT count(*)::int n FROM responsibility_findings WHERE reason='investigation_paused'",
+        )
+      ).rows[0].n,
+      0,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("restart pauses an investigation under way and ambiguous delivery is never resent", async () => {
   const f = await fixture();
   try {
     const id = await f.create();
     f.setHits([{ id: "abc", threadId: "def" }]);
     await f.worker.tick();
+    // A pass had begun when the gateway stopped.
+    await f.db.query("UPDATE work_tasks SET status='running',passes=1");
     await recoverRuntime(f.db);
     assert.equal(
       (await f.db.query("SELECT status FROM work_tasks")).rows[0].status,

@@ -14,7 +14,7 @@ If work tools have bound the foreground run to a durable task, newer input cause
 
 Read-only research, media and job-alignment children inherit the parent's cooperative yield signal. Their in-flight model/read can finish; subsequent calls stop at the checkpoint. An incomplete result includes exact owner-scoped `observedSources` references for successful source reads, plus the child run and stop reason. This is partial evidence, not a validated complete report. A media interruption leaves current attachments available to the parent for the revised question.
 
-> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** three changes at intake.
+> **Update, 7 December 2026 ([journal 236](journey/236-telegram-features.md)):** three changes at intake.
 >
 > - **`/btw`.** `/btw <question>` asks a side question that never enters this path. It is not a conversation input: it cannot be absorbed, steer, supersede or delay a running turn or its delivery. Chief answers it at once with one coordinator model call that sends the running turn's latest request (without its per-call state message) plus the question, so it reads that request's prompt cache. With no turn running it sends the prefix the next owner message will send. No tool runs from an aside. The answer is a reply to the `/btw` message in its topic, withheld by `/cancel` (`src/aside.ts`).
 > - **Batching.** Album items, a long typed message with the pieces after it, and forwards in a row are each recorded as their own pending input, then joined after a short quiet window. The earliest part carries the joined message; the others are closed as merged into it and never run (`src/telegram-batch.ts`).

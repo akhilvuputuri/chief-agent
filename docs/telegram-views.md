@@ -49,7 +49,7 @@ The controller edits the same message with existing text/entity formatting, keep
 
 Expired view payloads currently follow the same private database retention as events/conversations; expiry revokes navigation, not storage. A future cleanup policy should distinguish mutable UI snapshots from execution audit records. This release does not delete history or add backups.
 
-> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** `finish_turn` also accepts optional answer controls (`src/answer-controls.ts`), rendered by `src/telegram-controls.ts`:
+> **Update, 7 December 2026 ([journal 236](journey/236-telegram-features.md)):** `finish_turn` also accepts optional answer controls (`src/answer-controls.ts`), rendered by `src/telegram-controls.ts`:
 >
 > - **`choices`:** 2 to 4 tap-to-answer labels plus Other…, which opens a force reply.
 > - **`poll`:** 2 to 10 options, non-anonymous, optionally multi-select.

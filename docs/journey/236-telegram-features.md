@@ -1,4 +1,4 @@
-# 235 — What can Telegram do for Chief that it was not using?
+# 236 — What can Telegram do for Chief that it was not using?
 
 Work date(s): 2026-12-07. Written/revised: 2026-12-07.
 Status: tested and independently approved at `becb779` on branch `claude/sharp-davinci-vtavw9` (base `2d58225`); not yet merged or released. Nothing was run against a live bot: every Telegram behaviour below is tested against a mocked Bot API, and the device checklist is what the owner still has to check.

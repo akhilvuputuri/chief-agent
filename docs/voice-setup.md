@@ -20,7 +20,7 @@ OpenAI remains available using `STT_PROVIDER=openai`, `TTS_PROVIDER=openai`, and
 
 Telegram accepts MP3 through sendVoice, so ElevenLabs requests `mp3_44100_128` and returns `reply.mp3`. OpenAI requests Opus and returns `reply.ogg`. No relabeling or transcoding is performed. Output is bounded to 10 MB. Notes must be at most three minutes / 10 MB; text always arrives before optional audio. Synthesis currently truncates replies to 4,000 characters.
 
-> **Update, 7 December 2026 ([journal 235](journey/235-telegram-features.md)):** the three-minute / 10 MB limit, which came from the first Hermes design and not from an incident or owner decision, is replaced by Telegram's 20 MB download cap.
+> **Update, 7 December 2026 ([journal 236](journey/236-telegram-features.md)):** the three-minute / 10 MB limit, which came from the first Hermes design and not from an incident or owner decision, is replaced by Telegram's 20 MB download cap.
 >
 > - **What is transcribed.** Voice notes, video notes, audio files (`message.audio`) and videos all go through the configured provider, uploaded under their own name and type. Accepted: MP3, M4A, MP4, OGG (Opus), WAV, FLAC and WebM (`transcriptionFormat` in `src/attachments.ts`; the providers' format lists were not re-read from their documentation). Other formats are refused, not converted, and audio sent as a document is still handled as a file. Chief never sees video frames.
 > - **Long and empty transcripts.** A transcript over 15,000 characters is stored as a source, with a 6,000-character excerpt in the message. An empty transcript is reported as "no speech". The provider timeout grows with the file, from 120 s for a short note to 300 s for 20 MB.
