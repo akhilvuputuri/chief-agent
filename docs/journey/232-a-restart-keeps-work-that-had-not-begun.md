@@ -87,3 +87,5 @@ The existing tests that pin restart behaviour pass unchanged, among them: a rout
 - **The first release with something queued.** The start-up log line `runtime.recovered` carries `keptQueuedTasks` since `e5e59664`; read it after a release once routines with commands are in use.
 - **A message the owner sent just before a restart** is marked failed. Whether it should be handled after the restart is a separate question.
 - **Watches.** Ask the owner whether an unstarted investigation should also stay queued.
+
+> **Update, 8 December 2026:** the owner was asked about watches and answered that they should keep working. An unstarted investigation is now kept as well; see [journal 235](235-a-restart-keeps-a-watchs-check.md).

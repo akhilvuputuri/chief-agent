@@ -1,3 +1,9 @@
+# A restart keeps a watch's unstarted check — tested, not yet released, 8 December 2026
+
+Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then checked nothing until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
+
+Next: independent review and release.
+
 # Older conversation from the cache — released, 7 December 2026
 
 Live in `2d582259` (PR 577, reviewed head `92d54f51`, [journal 234](journey/234-older-conversation-from-the-cache.md)); the release receipt shows the exact commit deployed and startup health passed. Production logs were not read: the log reader was refused in that session (invalid security token). Cache reads are not yet measured.

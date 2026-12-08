@@ -63,6 +63,8 @@
 
 > **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). What comes next on the upgrade plan waits for the owner: real requests to Chief, a budget for replay runs, the watch question above, and D7/D8. Two small items need no decision and are not started: pruning old routine occurrences (the plan has it wait for real numbers), and the capacity report in the heartbeat log.
 
+> **Update, 8 December 2026 (watches at a restart):** on branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](docs/journey/235-a-restart-keeps-a-watchs-check.md)): the watch question from 5 December is answered. The owner said watches should keep working, so a watch's investigation that had not started is kept queued at a restart. Tested, not yet released.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -587,10 +587,11 @@ export async function recoverRuntime(db: Database) {
   // resume from a checkpoint the owner has not seen. A background task that had not started
   // has no checkpoint and nothing done, so it stays queued and runs after the restart
   // (journal 232): a routine's occurrence, or a turn a command asked for, queued just before
-  // a release was otherwise lost. A watch's investigation is left as it was: the watch
-  // pipeline records a paused investigation itself (src/responsibility-worker.ts).
+  // a release was otherwise lost. A watch's investigation that had not started is kept the
+  // same way (journal 235): paused, it stopped that watch until the owner continued or
+  // cancelled it. One that was under way is still paused, and the watch pipeline records
+  // that itself (src/responsibility-worker.ts).
   const unstarted = `status='queued' AND passes=0
-    AND COALESCE(to_jsonb(work_tasks)->'delivery_context'->>'source','')<>'responsibility'
     AND NOT EXISTS(SELECT 1 FROM runtime_runs r WHERE r.task_id=work_tasks.id)`;
   const kept = await db.query(
     `SELECT count(*)::int AS n FROM work_tasks WHERE ${unstarted}`,
