@@ -4,7 +4,7 @@
   "enabled": [
     {
       "path": "core",
-      "sha256": "c76dab67b5211aa023f0912798d8c37e334481aa1900d034f2c33257e467961e",
+      "sha256": "27cb42964d8930bb48935dab293472eba6ff6aa11a76d2110983768f124f10df",
       "agents": [
         "parcels",
         "subscriptions",

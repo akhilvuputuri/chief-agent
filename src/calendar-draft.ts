@@ -14,9 +14,7 @@ export const calendarDraft = z
   .object({
     title: z.string().trim().min(1).max(200),
     start: moment,
-    end: moment.describe(
-      "For an allDay event this is the last day, inclusive: a one-day event has end equal to start",
-    ),
+    end: moment,
     allDay: z.boolean().optional(),
     description: z.string().max(1500).optional(),
     location: z.string().max(300).optional(),

@@ -331,3 +331,73 @@ test("a tap that wins the race makes the revoke refuse; a revoke that wins makes
     await pg.close();
   }
 });
+
+test("a card whose edit always fails is given up on at expiry and never blocks a newer one", async () => {
+  const { pg, db, actions } = await fixture();
+  const tools = new JobTools(
+    db,
+    { call: async () => ({}) },
+    undefined,
+    undefined,
+    undefined,
+    actions,
+  );
+  try {
+    const bot = telegram(
+      readConfig({
+        DATABASE_URL: "postgres://x:x@localhost/x",
+        TELEGRAM_BOT_TOKEN: "123:test-token",
+        TELEGRAM_ALLOWED_USER_IDS: "123",
+      }),
+      { tools } as any,
+      db,
+    );
+    const edits: number[] = [];
+    let next = 20;
+    bot.api.config.use(async (_prev, method, payload: any) => {
+      if (method === "getMe")
+        return {
+          ok: true,
+          result: { id: 999, is_bot: true, first_name: "T", username: "t_bot" },
+        };
+      if (method === "editMessageText") {
+        edits.push(payload.message_id);
+        // The first ten cards' messages are gone; Telegram refuses every edit.
+        if (payload.message_id < 100)
+          throw new Error("message to edit not found");
+        return { ok: true, result: true } as any;
+      }
+      return { ok: true, result: { message_id: next++ } } as any;
+    });
+    await bot.init();
+    const old: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const d = await actions.draft("123", randomUUID(), draft);
+      old.push(d.approvalId);
+      await sendCalendarApprovals(bot, db, "123");
+      await actions.revoke("123", d.approvalId);
+    }
+    await sendCalendarApprovals(bot, db, "123");
+    assert.ok(edits.length > 0);
+    // They expire: no further attempts.
+    await db.query(
+      "UPDATE approvals SET expires_at=now()-interval '1 minute' WHERE id=ANY($1::uuid[])",
+      [old],
+    );
+    edits.length = 0;
+    await sendCalendarApprovals(bot, db, "123");
+    assert.deepEqual(edits, []);
+    // A newer revoked card is still edited.
+    const fresh = await actions.draft("123", randomUUID(), draft);
+    await sendCalendarApprovals(bot, db, "123");
+    await db.query(
+      "UPDATE approvals SET payload=jsonb_set(payload,'{telegramMessageId}','100') WHERE id=$1",
+      [fresh.approvalId],
+    );
+    await actions.revoke("123", fresh.approvalId);
+    await sendCalendarApprovals(bot, db, "123");
+    assert.deepEqual(edits, [100]);
+  } finally {
+    await pg.close();
+  }
+});

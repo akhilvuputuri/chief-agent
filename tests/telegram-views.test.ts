@@ -230,6 +230,17 @@ test("record paging/filter/detail refreshes saved state and keeps approval views
         .rows[0].status,
       "pending",
     );
+    await f.db.query(
+      "UPDATE approvals SET status='denied',payload=jsonb_set(payload,'{execution}','\"revoked\"') WHERE id=$1",
+      [draftId],
+    );
+    const withdrawn = await renderView(
+      f.db,
+      "123",
+      { kind: "records", collection: "drafts" },
+      { ...initialPosition(), detail: { kind: "calendar_draft", id: draftId } },
+    );
+    assert.match(withdrawn.text, /Calendar draft · revoked/);
     for (const collection of ["items", "schedules", "drafts"] as const)
       assert.ok(
         (

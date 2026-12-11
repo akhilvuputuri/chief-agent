@@ -1979,7 +1979,7 @@ async function withdrawRevokedCalendarCards(
 ) {
   const rows = (
     await db.query(
-      "SELECT payload,id FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='denied' AND payload->>'execution'='revoked' AND payload ? 'telegramMessageId' AND NOT (payload ? 'cardWithdrawn') ORDER BY created_at LIMIT 10",
+      "SELECT payload,id FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='denied' AND payload->>'execution'='revoked' AND expires_at>now() AND payload ? 'telegramMessageId' AND NOT (payload ? 'cardWithdrawn') ORDER BY created_at LIMIT 10",
       [user],
     )
   ).rows;
