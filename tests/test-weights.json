@@ -11,6 +11,7 @@
   "tests/boxes.test.ts": 18,
   "tests/cache-key.test.ts": 4.6,
   "tests/calendar-approval.test.ts": 7.1,
+  "tests/calendar-revoke.test.ts": 3,
   "tests/canvases.test.ts": 8.2,
   "tests/coding-agent-git-controller.test.ts": 8.1,
   "tests/coding-agent-github.test.ts": 1.7,

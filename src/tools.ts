@@ -276,6 +276,11 @@ export class JobTools {
       const { operation, ...draft } = a;
       return this.calendarActions.draft(user, run, draft);
     }
+    if (a.operation === "calendar_revoke") {
+      if (!this.calendarActions)
+        throw new Error("Calendar creation is not configured");
+      return this.calendarActions.revoke(user, a.approvalId);
+    }
     if (a.operation === "observation_read") {
       const found = (
         await db.query(

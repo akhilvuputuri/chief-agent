@@ -236,6 +236,9 @@ export const action = z.discriminatedUnion("operation", [
   researchReport,
   mediaReport,
   calendarDraft.extend({ operation: z.literal("calendar_draft") }).strict(),
+  z
+    .object({ operation: z.literal("calendar_revoke"), approvalId: id })
+    .strict(),
   libraryCheck,
   libraryAvailability,
   libraryShelf,

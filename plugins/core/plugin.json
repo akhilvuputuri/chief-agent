@@ -54,7 +54,7 @@
       "description": "Read the owner's Google Calendar and save event drafts that the owner approves in Telegram.",
       "instructions": "agents/calendar.md",
       "contract": "findings/v1",
-      "tools": ["calendar_list", "calendar_draft"],
+      "tools": ["calendar_list", "calendar_draft", "calendar_revoke"],
       "skills": [],
       "limits": {
         "ms": 90000,

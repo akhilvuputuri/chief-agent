@@ -4,7 +4,7 @@
   "enabled": [
     {
       "path": "core",
-      "sha256": "7fe4366bbadac05391f0862f2ac5f34eab150c87e448e081c3509b0762c2620d",
+      "sha256": "c76dab67b5211aa023f0912798d8c37e334481aa1900d034f2c33257e467961e",
       "agents": [
         "parcels",
         "subscriptions",
@@ -25,6 +25,7 @@
       "allowTools": [
         "calendar_draft",
         "calendar_list",
+        "calendar_revoke",
         "daily_sync",
         "gather_block",
         "gather_browser",
@@ -145,6 +146,7 @@
     "public_browser",
     "calendar_draft",
     "calendar_list",
+    "calendar_revoke",
     "daily_sync",
     "gather_block",
     "gather_browser",

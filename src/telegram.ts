@@ -1966,6 +1966,44 @@ export async function sendSlowPointer(
     });
   }
 }
+/**
+ * Edits the card of each revoked calendar draft to say it was withdrawn (an edit without
+ * reply_markup also removes the buttons). Marked only after Telegram accepts the edit, so a
+ * failed edit is tried again with the next delivery; the revoked row already refuses the
+ * button either way.
+ */
+async function withdrawRevokedCalendarCards(
+  bot: Bot,
+  db: Database,
+  user: string,
+) {
+  const rows = (
+    await db.query(
+      "SELECT payload,id FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='denied' AND payload->>'execution'='revoked' AND payload ? 'telegramMessageId' AND NOT (payload ? 'cardWithdrawn') ORDER BY created_at LIMIT 10",
+      [user],
+    )
+  ).rows;
+  for (const row of rows) {
+    try {
+      await bot.api.editMessageText(
+        user,
+        Number(row.payload.telegramMessageId),
+        `${calendarPreview(validateDraft(row.payload.draft))}\n\nWithdrawn by Chief. No event was created.`.slice(
+          0,
+          4000,
+        ),
+        { reply_markup: { inline_keyboard: [] } },
+      );
+    } catch (error) {
+      opsLog("calendar.card_withdraw_failed", "warn", errorFields(error));
+      continue;
+    }
+    await db.query(
+      "UPDATE approvals SET payload=payload || '{\"cardWithdrawn\":true}'::jsonb WHERE id=$1 AND user_id=$2",
+      [row.id, user],
+    );
+  }
+}
 async function sendCalendarApprovalsOnce(
   bot: Bot,
   db: Database,
@@ -1975,6 +2013,7 @@ async function sendCalendarApprovalsOnce(
   run?: string,
 ) {
   if (guard && !(await guard())) return;
+  await withdrawRevokedCalendarCards(bot, db, user);
   const rows = (
     await db.query(
       "SELECT id,run_id,payload FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='pending' AND expires_at>now() AND NOT (payload ? 'telegramMessageId') ORDER BY created_at",

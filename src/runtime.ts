@@ -162,7 +162,7 @@ export function runtimeContext(
     (op.startsWith("parcel_") && !availability.parcels) ||
     (op.startsWith("gmail_") && !availability.gmail) ||
     (op === "gmail_recall" && !availability.mailIndex) ||
-    (["calendar_list", "calendar_draft"].includes(op) &&
+    (["calendar_list", "calendar_draft", "calendar_revoke"].includes(op) &&
       !availability.calendar) ||
     (op === "sheet_sync" && !availability.preparationSheet) ||
     (op === "daily_sync" && !availability.dailySheet) ||
