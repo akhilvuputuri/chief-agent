@@ -14,6 +14,8 @@ type Decision = { status: string; url?: string; reason?: string };
 // minutes after expiry no attempt can still be in flight, so a missing
 // deterministic event ID then means it was never created.
 const ATTEMPT_WINDOW_MS = 60_000;
+// A draft this close to expiry is left to lapse: the owner may be tapping it right now.
+const REVOKE_MARGIN = "30 seconds";
 const UNRESOLVED = "payload->>'execution' IN ('creating','uncertain')";
 const PAST_ATTEMPTS = "expires_at < now() - interval '5 minutes'";
 /** The recorded outcome of an approved attempt, or null while unresolved. */
@@ -41,14 +43,14 @@ function cause(e: unknown) {
 }
 /**
  * The owner's recent calendar approval cards with their real status, for each turn's state:
- * pending, approved, denied, or expired (a pending card past its expiry). Listing only live
+ * pending, approved, denied, revoked (withdrawn by Chief), or expired (a pending card past its expiry). Listing only live
  * pending cards made an approved or expired card vanish, so Chief could not explain it or
  * resolve "try again" to it (journal 217).
  */
 export async function recentCalendarApprovals(db: Database, user: string) {
   return (
     await db.query(
-      `SELECT id,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' ELSE status END AS status,
+      `SELECT id,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' WHEN status='denied' AND payload->>'execution'='revoked' THEN 'revoked' ELSE status END AS status,
          created_at,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution,payload->'result' AS result
        FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND created_at > now() - interval '1 day'
        ORDER BY created_at DESC LIMIT 5`,
@@ -105,6 +107,57 @@ export class CalendarActions {
       preview: calendarPreview(draft),
       note: "Only saved a draft. The user must approve the exact event using the Telegram button before expiresAt; after that the button no longer works and a new draft is needed. No event exists yet.",
     };
+  }
+  /**
+   * Withdraws one of the owner's own pending drafts by id. The row becomes denied with
+   * execution "revoked", so its Telegram button can no longer claim it; the claim in decide()
+   * needs status 'pending'. Only a draft that is still pending and not close to expiry is
+   * revoked. Nothing is sent to Google, so a real calendar event is never touched.
+   */
+  async revoke(user: string, id: string) {
+    if (!this.owner || user !== this.owner)
+      throw new Error("Calendar is not connected for this user");
+    const saved = (
+      await this.db.query(
+        `UPDATE approvals SET status='denied',payload=payload || jsonb_build_object('execution','revoked','revokedAt',now())
+         WHERE id=$1 AND user_id=$2 AND operation='calendar_create' AND status='pending'
+           AND expires_at>now()+$3::interval AND payload->>'execution'='not_started' RETURNING run_id`,
+        [id, user, REVOKE_MARGIN],
+      )
+    ).rows[0];
+    if (saved) {
+      await event(this.db, user, saved.run_id, "calendar.revoked", { id });
+      return {
+        approvalId: id,
+        status: "revoked",
+        note: "The draft is withdrawn and its Telegram button no longer works. No event was created, and no calendar event was touched.",
+      };
+    }
+    const row = (
+      await this.db.query(
+        "SELECT status,payload,expires_at<=now() AS expired FROM approvals WHERE id=$1 AND user_id=$2 AND operation='calendar_create'",
+        [id, user],
+      )
+    ).rows[0];
+    if (!row)
+      throw new ToolValidationError(
+        "No calendar draft with that id belongs to the owner. Nothing was revoked.",
+      );
+    if (row.status === "denied" && row.payload.execution === "revoked")
+      return {
+        approvalId: id,
+        status: "revoked",
+        note: "This draft was already withdrawn. No event was created.",
+      };
+    throw new ToolValidationError(
+      row.status === "denied"
+        ? "The owner already declined this draft. Nothing to revoke."
+        : row.status === "approved"
+          ? `This draft was already approved (${row.payload.execution === "created" ? "the event was created" : "the event is being created or its outcome is unconfirmed"}). It cannot be revoked, and no calendar event is ever deleted by this tool. Nothing was changed.`
+          : row.expired
+            ? "This draft has expired, so its button no longer works. Nothing to revoke."
+            : "This draft is about to expire, so it is not revoked. It will lapse on its own and its button stops working then.",
+    );
   }
   async decide(user: string, id: string, approve: boolean): Promise<Decision> {
     if (!this.owner || user !== this.owner)

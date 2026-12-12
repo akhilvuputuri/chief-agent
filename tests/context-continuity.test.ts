@@ -57,7 +57,8 @@ function toolGroup(name: string, result: unknown, id = name): Message[] {
 // with the file-space tools, the same day), so the
 // fixture pads to a round size above them with room for the tool descriptions to keep
 // growing; the tests need a fixed context of this order, not that exact figure.
-const FIXED_SIZE = 64000;
+// Raised from 64,000 when calendar_revoke joined the tool list.
+const FIXED_SIZE = 66000;
 
 /** Real coordinator schemas plus owner memory/state, padded to the incident's order of size. */
 function request(

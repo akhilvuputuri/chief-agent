@@ -796,6 +796,7 @@ const projections: Record<string, Projection> = {
     "info",
     { runId: run, approvalId: d.id, approved: d.approved },
   ],
+  "calendar.revoked": (run, d) => ["info", { runId: run, approvalId: d.id }],
   "calendar.not_sent": (run, d) => [
     "warn",
     { runId: run, approvalId: d.id, errorCode: d.reason },
