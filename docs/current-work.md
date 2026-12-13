@@ -1,3 +1,9 @@
+# Gemini direct provider — verified against the real API, 13 December 2026
+
+The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images and production. Production is still unchanged, with no Gemini key.
+
+Next, with the owner: the key in the host's `.env`, then the key rollout (draft PR 590: set `BASE`, review, merge, run). Pi coding on Gemini is unbuilt.
+
 # Gemini stand-ins: Hydrogen for Haiku — released and inert, 13 December 2026
 
 Live in `1dfd6f6d` (PR 591, a dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)). On the Gemini step Opus and Sonnet are served by Neon and Haiku by Hydrogen. Production is unchanged: no Gemini key reaches the gateway.
