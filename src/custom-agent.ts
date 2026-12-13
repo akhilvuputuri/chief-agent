@@ -92,6 +92,7 @@ function exactCall(op: string, raw: string) {
 }
 import { domainOf } from "./tool-domains.js";
 import { runFamily } from "./run-family.js";
+import { liveReplyTracker } from "./live-reply.js";
 import { higher as higherEffort } from "./effort.js";
 /** The tools a child run reports with; a child's last model call is offered only this. */
 const REPORT_TOOLS = new Set([
@@ -201,6 +202,10 @@ export class CustomAgent implements Agent {
     private specialists: { media?: ModelAdapter } = {},
     private modelFor?: (id: string) => ModelAdapter,
   ) {}
+  /** The coordinator's model, for a /btw aside asked before any turn since the start. */
+  get coordinatorModel() {
+    return this.model;
+  }
   async run(req: AgentRequest): Promise<AgentResponse> {
     if (req.childModel && !req.specialist)
       throw new Error("Only agent runs can select a model");
@@ -494,6 +499,30 @@ export class CustomAgent implements Agent {
             // Context/journal writes are await points, so recheck before starting a model.
             if (req.signal.aborted) throw new Stop("cancelled");
             if (req.shouldYield?.()) continue turn;
+            if (!req.specialist)
+              req.onModelCall?.({
+                model,
+                messages: input.messages,
+                cacheBreaks: input.cacheBreaks,
+                tools: offered,
+                effort,
+                runtimeContext: req.runtime?.context ?? "",
+              });
+            // Live typing: each call is its own draft part, so a retry starts a fresh text.
+            const onToolInput =
+              req.draft && !req.specialist
+                ? liveReplyTracker(
+                    req.draft,
+                    invocationId,
+                    async () =>
+                      !(
+                        await execution.db.query(
+                          `SELECT 1 FROM approvals WHERE user_id=$1 AND run_id IN ${runFamily()} AND status='pending' AND expires_at>now() LIMIT 1`,
+                          [execution.user, execution.run],
+                        )
+                      ).rows.length,
+                  )
+                : undefined;
             generation = await model.generate({
               messages: input.messages,
               cacheBreaks: input.cacheBreaks,
@@ -502,6 +531,7 @@ export class CustomAgent implements Agent {
               maxOutputTokens: CHIEF_MAX_OUTPUT_TOKENS,
               sessionId: req.runId,
               ...(req.cacheKey ? { cacheKey: req.cacheKey } : {}),
+              ...(onToolInput ? { onToolInput } : {}),
               signal: AbortSignal.any([
                 req.signal,
                 ...(req.modelSignal ? [req.modelSignal] : []),

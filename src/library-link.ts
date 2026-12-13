@@ -127,7 +127,13 @@ export class LinkCeremony {
     return {
       reply_markup: {
         inline_keyboard: [
-          [{ text: "Stop linking", callback_data: `lib:abort:${attemptId}` }],
+          [
+            {
+              text: "Stop linking",
+              callback_data: `lib:abort:${attemptId}`,
+              style: "danger" as const,
+            },
+          ],
         ],
       },
     };

@@ -10,6 +10,7 @@
 // owner and the health endpoint.
 import { run, type RunnerHandle } from "@grammyjs/runner";
 import type { Bot, Context } from "grammy";
+import type { Update } from "grammy/types";
 import { errorFields, opsLog, type OpsFields } from "./ops-log.js";
 
 /** Why getUpdates did not return updates. Fixed names, never Telegram's text. */
@@ -40,7 +41,8 @@ export interface PollingStatus {
 export interface PollingOptions {
   /** The existing owner-notice path. Best effort: a failure is ignored. */
   notifyOwner(text: string): Promise<void>;
-  allowedUpdates: ("message" | "callback_query")[];
+  /** Each type a handler owner-checks; Telegram sends no other (src/security.ts). */
+  allowedUpdates: Exclude<keyof Update, "update_id">[];
   concurrency: number;
   /** Wait between attempts after a failure, and before restarting an ended loop. */
   retryMs?: number;

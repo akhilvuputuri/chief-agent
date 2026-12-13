@@ -152,6 +152,19 @@ export class HistoryStore {
     );
   }
 
+  /**
+   * A delivered /btw aside (src/aside.ts), after the turn it was asked during: one assistant
+   * message under the aside's own run. It is not an owner message, so the next turn's previous
+   * exchange still starts at the owner's last message and its older history, and with it the
+   * cross-turn prompt cache, is unchanged (journal 234). Appending the same aside again is a
+   * no-op.
+   */
+  async appendAside(user: string, run: string, message: Message) {
+    if (message.role !== "assistant" || message.tool_calls?.length)
+      throw new Error("An aside is recorded as one assistant message");
+    await this.appendRunConversation(user, run, [message], false);
+  }
+
   /** Hide an undelivered final from future context without changing its immutable journal. */
   async excludeFromContext(
     user: string,

@@ -134,6 +134,8 @@ Milestone updates and questions use an outbox. A send with unknown outcome becom
 
 Owner status reads preserve the underlying result. Messages are bounded for Telegram. Host routing sends every coding message, status edits included, to the Coding topic (`src/coding/delivery-routing.ts`, since [journal 87](journey/87-pi-owner-merge-feedback.md)). The original job thread remains stored; model text cannot choose a delivery target. Revoked owners cannot use worker APIs or receive updates.
 
+> **Update, 7 December 2026 ([journal 237](journey/237-telegram-features.md)):** after the owner taps Start, a job's messages go to its own Telegram topic, with Coding as the fallback and the index (`src/coding/job-topics.ts`, [topics](telegram-topics.md#coding-progress-and-owner-decisions)). Coding outcomes ring outside `QUIET_HOURS`; coding status messages are silent.
+
 ## Current activation — 7 October 2026
 
 Coding is **on** at verified production `2273e8c8eb6a81d764bc74c84016f3022750fa80` after the independently approved idle-only operator activation on 7 October. Deployed GitHub installation authentication, scoped CodeBuild project validation, gateway/Postgres health and public worker 401/unknown-path 404 checks passed. The Singapore worker role has no identity policies; the controller has only exact-project operations and exact-worker PassRole. Secrets stay on Chief, source defaults remain off, and jobs stop at a draft PR for owner review/merge. Zero jobs; paid/live plan→confirmation→candidate acceptance remains pending. See [journal evidence](journey/61-coding-squad.md#activation-verified--7-october-2026). No runtime-created PR is automatically merged or deployed. New jobs still plan first and require the owner’s exact requirement confirmation.

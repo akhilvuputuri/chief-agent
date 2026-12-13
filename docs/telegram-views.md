@@ -49,6 +49,21 @@ The controller edits the same message with existing text/entity formatting, keep
 
 Expired view payloads currently follow the same private database retention as events/conversations; expiry revokes navigation, not storage. A future cleanup policy should distinguish mutable UI snapshots from execution audit records. This release does not delete history or add backups.
 
+> **Update, 7 December 2026 ([journal 237](journey/237-telegram-features.md)):** `finish_turn` also accepts optional answer controls (`src/answer-controls.ts`), rendered by `src/telegram-controls.ts`:
+>
+> - **`choices`:** 2 to 4 tap-to-answer labels plus Other…, which opens a force reply.
+> - **`poll`:** 2 to 10 options, non-anonymous, optionally multi-select.
+> - **`request`:** a one-time location, contact or users picker.
+> - **`copy`:** up to 3 `copy_text` buttons, text of at most 256 characters.
+>
+> Choices, poll and request need reason `awaiting_user` and exclude each other. They are dropped, with a log line, on a turn that produced an approval card. Copy goes with any answer. Labels are stored server-side in `events` (`telegram.choice_state`, `telegram.poll_state`, `telegram.picker_state`); callback data is `q:<id>:<index>`, which no approval handler accepts.
+>
+> A tap or the owner's own vote is owner input, never an approval. It goes through the same claimed, persisted intake as a typed message, keyed on the update, and is anchored to the question message. A double tap, a repeated vote or a redelivered update makes no second input.
+>
+> Approval cards now colour approve and confirm buttons green and reject buttons red (`style`, Bot API 9.4). A decided card keeps one disabled record button, such as "✓ Approved 14:02", instead of losing its keyboard (`disabled`, Bot API 10.3). Decision bindings, claims and idempotency are unchanged.
+>
+> `finish_turn.reactOnly` lets the model acknowledge a pure FYI with one reaction instead of a message. It applies only to a foreground reply to the owner's own message with reason `answer`, and not with approvals, records, numbers, sections, sources, canvases or answer controls. The reply stays in history and is marked delivered only after Telegram accepts the reaction; otherwise the text is sent.
+
 ## Observation and operations
 
 New metadata events:

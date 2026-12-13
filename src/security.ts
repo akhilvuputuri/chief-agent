@@ -11,6 +11,17 @@ export function allowedChat(
 ) {
   return user !== undefined && chatType === "private" && ids.has(String(user));
 }
+/** A poll vote counts only from an allowlisted owner voting as themselves, never as a chat. */
+export function allowedVoter(
+  answer: { user?: { id: number }; voter_chat?: unknown },
+  ids: Set<string>,
+) {
+  return (
+    answer.user !== undefined &&
+    answer.voter_chat === undefined &&
+    ids.has(String(answer.user.id))
+  );
+}
 // Defense in depth: page retrieval happens at the hosted provider, never on this network.
 export function publicHttps(input: string) {
   const u = new URL(input);

@@ -1,5 +1,10 @@
 import { MediaOutbox } from "./media-outbox.js";
 import { sendRunMedia } from "./telegram-media.js";
+import {
+  notifying,
+  notifyingByDefault,
+  workNotifyKind,
+} from "./telegram-notify.js";
 import { editCodingStatus, sendCodingDelivery } from "./coding/delivery.js";
 import { parseQuietHours } from "./coding/notices.js";
 import { selectCodingBackend } from "./coding/backend.js";
@@ -16,11 +21,13 @@ import { GatheringBrowsers } from "./gathering/sessions.js";
 import { BrowserRpc } from "./gathering/browser-client.js";
 import { formatTelegram } from "./telegram-format.js";
 import { recordFeedSent } from "./telegram-feeds.js";
+import { recordCodingSent } from "./telegram-sent.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ToolBridge, commandNotifier, commandWaker } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
+import { CodingJobTopics } from "./coding/job-topics.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
 import { AgentGitHubTokens } from "./coding/agent-github.js";
@@ -130,6 +137,9 @@ import {
   sendPortfolioApprovals,
   sendResponsibilityApprovals,
 } from "./telegram.js";
+import { syncCommands } from "./telegram-commands.js";
+import { statusLineInterval } from "./telegram-status-line.js";
+import { sendCodePrompt } from "./telegram-library-code.js";
 // Startup refusals carry a fixed code so the sanitized crash line identifies them.
 const startupError = (code: string, message: string) =>
   Object.assign(new Error(message), { code });
@@ -187,6 +197,9 @@ const models = new ModelRouter({
   anthropicKey: c.ANTHROPIC_API_KEY,
   anthropicWorkspaceId: c.ANTHROPIC_WORKSPACE_ID,
   ceilings: priceCeilings,
+  // Telegram live typing reads finish_turn's reply as it is written (src/telegram-draft.ts).
+  // Off, every request is the same as before live typing.
+  ...(c.TELEGRAM_LIVE_TYPING === "on" ? { streamInputs: ["finish_turn"] } : {}),
 });
 const db = connect(c.DATABASE_URL);
 await db.query("SELECT 1");
@@ -430,8 +443,25 @@ if (libraryIdentity) {
       editMessageText: (chat, messageId, text, extra) =>
         bot.api.editMessageText(chat, messageId, text, extra),
     },
-    (user, approvalId, outcome) =>
-      libraryActions!.linkFinished(user, approvalId, outcome),
+    async (user, approvalId, outcome) => {
+      await libraryActions!.linkFinished(user, approvalId, outcome);
+      // The display direction ran out: ask for Libby's code with a reply prompt, in the
+      // link card's thread. The edited ceremony message cannot carry one.
+      if (outcome.status === "expired") {
+        const thread = (
+          await db.query(
+            "SELECT payload->>'telegramThreadId' AS thread FROM approvals WHERE id=$1 AND user_id=$2",
+            [approvalId, user],
+          )
+        ).rows[0]?.thread;
+        await sendCodePrompt(
+          bot.api,
+          db,
+          user,
+          thread ? Number(thread) : undefined,
+        );
+      }
+    },
   );
   libraryActions = new LibraryActions(
     db,
@@ -485,35 +515,38 @@ const newsBulletin = new NewsBulletin(
   newsFetcher,
   (user) => allowed.has(user),
   async (user, payload) => {
-    await topics.deliver(
-      user,
-      payload.destination ?? { kind: "topic", topic: "news" },
-      async (thread, notice) => {
-        const sent = await bot.api.sendMessage(
-          user,
-          [notice, payload.text].filter(Boolean).join("\n\n"),
-          {
-            ...thread,
-            link_preview_options: { is_disabled: true },
-            ...(payload.items?.length
-              ? {
-                  reply_markup: {
-                    inline_keyboard: saveKeyboard(payload.items),
-                  },
-                }
-              : {}),
-          },
-        );
-        await recordFeedSent(
-          db,
-          user,
-          payload.editionId,
-          "news",
-          sent,
-          thread.message_thread_id,
-        );
-        return sent;
-      },
+    // A feed post is silent (src/telegram-notify.ts).
+    await notifying("feed", () =>
+      topics.deliver(
+        user,
+        payload.destination ?? { kind: "topic", topic: "news" },
+        async (thread, notice) => {
+          const sent = await bot.api.sendMessage(
+            user,
+            [notice, payload.text].filter(Boolean).join("\n\n"),
+            {
+              ...thread,
+              link_preview_options: { is_disabled: true },
+              ...(payload.items?.length
+                ? {
+                    reply_markup: {
+                      inline_keyboard: saveKeyboard(payload.items),
+                    },
+                  }
+                : {}),
+            },
+          );
+          await recordFeedSent(
+            db,
+            user,
+            payload.editionId,
+            "news",
+            sent,
+            thread.message_thread_id,
+          );
+          return sent;
+        },
+      ),
     );
   },
   undefined,
@@ -775,7 +808,8 @@ if (c.IBKR_PORTFOLIO === "on") {
     auth,
     mcp,
     (user) => owners.has(user),
-    (user, text) => notifyUser(user, text),
+    // "Access has ended ... send /portfolio connect": the owner has to act, so it rings.
+    (user, text) => notifying("warning", () => notifyUser(user, text)),
     Date.now,
     drafts ? new OrderDrafts(auth, mcp, c.IBKR_DRAFT_MAX_USD) : undefined,
   );
@@ -1112,19 +1146,39 @@ if (portfolio) {
       link_preview_options: { is_disabled: true },
     });
   };
-  ibkrRoutes(app, portfolio, (user, text) => notifyUser(user, text));
+  // The OAuth callback's result answers what the owner just did in the browser: it rings.
+  ibkrRoutes(app, portfolio, (user, text) =>
+    notifying("reply", () => notifyUser(user, text)),
+  );
 }
 if (googleConnect) {
+  // A connect button or a connection result answers the owner's own request: it rings.
   googleConnect.send = async (user, text, button) => {
-    await bot.api.sendMessage(user, text, {
-      link_preview_options: { is_disabled: true },
-      ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
-    });
+    await notifying("reply", () =>
+      bot.api.sendMessage(user, text, {
+        link_preview_options: { is_disabled: true },
+        ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+      }),
+    );
   };
   googleRoutes(app, googleConnect);
 }
 // Scheduled output goes to its own topic when threaded mode is on; otherwise to General.
 const topics = bot.topics;
+// A topic per coding job once the owner taps Start; Coding keeps a line per job.
+const jobTopics = coding
+  ? new CodingJobTopics(db, topics, bot.api, {
+      create: c.TELEGRAM_JOB_TOPICS === "on",
+      allowed: (user) => c.TELEGRAM_ALLOWED_USER_IDS.split(",").includes(user),
+      username: () => {
+        try {
+          return bot.botInfo.username;
+        } catch {
+          return undefined;
+        }
+      },
+    })
+  : undefined;
 // Create Chief's topics up front so the owner can write in them before anything is posted.
 for (const user of c.TELEGRAM_ALLOWED_USER_IDS.split(","))
   // Topic ids are recorded as the owner's events, so the owner row must exist first.
@@ -1168,39 +1222,42 @@ const responsibilityDelivery = responsibilities
               }`,
           )
           .join("\n\n");
-        return topics.deliver(user, { kind: "general" }, async (extra) =>
-          bot.api.sendMessage(user, reply, {
-            ...extra,
-            link_preview_options: { is_disabled: true },
-            reply_markup: {
-              inline_keyboard: members.flatMap((f: any) => [
-                ...(c.MINIAPP_ORIGIN
-                  ? [
-                      [
-                        {
-                          text: "Details · " + f.spec.title.slice(0, 40),
-                          web_app: {
-                            url:
-                              c.MINIAPP_ORIGIN +
-                              "/miniapp/?view=responsibilities&responsibility=" +
-                              f.responsibility_id,
+        // A finding is a background update: silent.
+        return notifying("background", () =>
+          topics.deliver(user, { kind: "general" }, async (extra) =>
+            bot.api.sendMessage(user, reply, {
+              ...extra,
+              link_preview_options: { is_disabled: true },
+              reply_markup: {
+                inline_keyboard: members.flatMap((f: any) => [
+                  ...(c.MINIAPP_ORIGIN
+                    ? [
+                        [
+                          {
+                            text: "Details · " + f.spec.title.slice(0, 40),
+                            web_app: {
+                              url:
+                                c.MINIAPP_ORIGIN +
+                                "/miniapp/?view=responsibilities&responsibility=" +
+                                f.responsibility_id,
+                            },
                           },
-                        },
-                      ],
-                    ]
-                  : []),
-                [
-                  { text: "Useful", callback_data: `rsp:useful:${f.id}` },
-                  { text: "Later", callback_data: `rsp:later:${f.id}` },
-                  { text: "Resolved", callback_data: `rsp:resolved:${f.id}` },
-                  {
-                    text: "Less like this",
-                    callback_data: `rsp:less:${f.id}`,
-                  },
-                ],
-              ]),
-            },
-          }),
+                        ],
+                      ]
+                    : []),
+                  [
+                    { text: "Useful", callback_data: `rsp:useful:${f.id}` },
+                    { text: "Later", callback_data: `rsp:later:${f.id}` },
+                    { text: "Resolved", callback_data: `rsp:resolved:${f.id}` },
+                    {
+                      text: "Less like this",
+                      callback_data: `rsp:less:${f.id}`,
+                    },
+                  ],
+                ]),
+              },
+            }),
+          ),
         );
       },
       undefined,
@@ -1213,7 +1270,18 @@ const worker = new DailyWorker<Delivery>(
   parser,
   async (user, text) => {
     if (!allowed.has(user)) throw new Error("Unauthorized delivery");
-    await views.deliver(user, user, text, "schedule");
+    // A briefing gets a Listen button when text-to-speech is configured.
+    const listen =
+      typeof text === "string"
+        ? undefined
+        : await bot.briefingAudio.button(user, text).catch((error) => {
+            opsLog("briefing.audio_record_failed", "warn", errorFields(error));
+            return undefined;
+          });
+    // A reminder is text and rings even in quiet hours; the briefing is a Delivery.
+    await notifying(typeof text === "string" ? "reminder" : "briefing", () =>
+      views.deliver(user, user, text, "schedule", undefined, listen),
+    );
   },
   (j) => buildBriefing(j, { db, calendar, gmail }),
   (user) => mirror.sync(user),
@@ -1221,10 +1289,8 @@ const worker = new DailyWorker<Delivery>(
 async function sendWorkMessage(user: string, text: string | Delivery) {
   if (!allowed.has(user)) throw new Error("Unauthorized delivery");
   const delivery: Delivery = typeof text === "string" ? { reply: text } : text;
-  await topics.deliver(
-    user,
-    workDestination(delivery),
-    async (extra, notice) => {
+  await notifying(workNotifyKind(text), () =>
+    topics.deliver(user, workDestination(delivery), async (extra, notice) => {
       await views.deliver(
         user,
         { id: user, thread: extra.message_thread_id },
@@ -1311,7 +1377,7 @@ async function sendWorkMessage(user: string, text: string | Delivery) {
         extra.message_thread_id,
         delivery.runId,
       );
-    },
+    }),
   );
   if (delivery.runId)
     await assistant.recordDelivery(user, delivery.runId, delivery.reply);
@@ -1377,69 +1443,74 @@ const stockDelivery = new StockDelivery(db, async (user, payload) => {
       ],
     },
   };
-  await topics.deliver(
-    user,
-    payload.destination ?? { kind: "topic", topic: "markets" },
-    async (thread, notice) => {
-      const sent = await bot.api.sendMessage(
-        user,
-        [notice, payload.reply].filter(Boolean).join("\n\n"),
-        { ...thread, ...extra },
-      );
-      await recordFeedSent(
-        db,
-        user,
-        payload.alertId,
-        "markets",
-        sent,
-        thread.message_thread_id,
-      );
-      return sent;
-    },
+  // Markets posts are a feed: silent.
+  await notifying("feed", () =>
+    topics.deliver(
+      user,
+      payload.destination ?? { kind: "topic", topic: "markets" },
+      async (thread, notice) => {
+        const sent = await bot.api.sendMessage(
+          user,
+          [notice, payload.reply].filter(Boolean).join("\n\n"),
+          { ...thread, ...extra },
+        );
+        await recordFeedSent(
+          db,
+          user,
+          payload.alertId,
+          "markets",
+          sent,
+          thread.message_thread_id,
+        );
+        return sent;
+      },
+    ),
   );
 });
 await stockDelivery.recover();
 // Rule alerts: same Markets delivery, with a pause button for the rule itself.
 const ruleDelivery = new RuleDelivery(db, async (user, payload) => {
   if (!allowed.has(user)) throw new Error("Unauthorized delivery");
-  await topics.deliver(
-    user,
-    payload.destination ?? { kind: "topic", topic: "markets" },
-    async (thread, notice) => {
-      const sent = await bot.api.sendMessage(
-        user,
-        [notice, payload.reply].filter(Boolean).join("\n\n"),
-        {
-          ...thread,
-          link_preview_options: { is_disabled: true },
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: "Pause this rule",
-                  callback_data: `wr:pause:${payload.ruleId}`,
-                },
+  await notifying("feed", () =>
+    topics.deliver(
+      user,
+      payload.destination ?? { kind: "topic", topic: "markets" },
+      async (thread, notice) => {
+        const sent = await bot.api.sendMessage(
+          user,
+          [notice, payload.reply].filter(Boolean).join("\n\n"),
+          {
+            ...thread,
+            link_preview_options: { is_disabled: true },
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "Pause this rule",
+                    callback_data: `wr:pause:${payload.ruleId}`,
+                  },
+                ],
+                [
+                  {
+                    text: "Pause all stock alerts",
+                    callback_data: `stk:all:${payload.alertId}`,
+                  },
+                ],
               ],
-              [
-                {
-                  text: "Pause all stock alerts",
-                  callback_data: `stk:all:${payload.alertId}`,
-                },
-              ],
-            ],
+            },
           },
-        },
-      );
-      await recordFeedSent(
-        db,
-        user,
-        payload.alertId,
-        "markets",
-        sent,
-        thread.message_thread_id,
-      );
-      return sent;
-    },
+        );
+        await recordFeedSent(
+          db,
+          user,
+          payload.alertId,
+          "markets",
+          sent,
+          thread.message_thread_id,
+        );
+        return sent;
+      },
+    ),
   );
 });
 await ruleDelivery.recover();
@@ -1456,9 +1527,12 @@ const boxTimer = boxes
       void boxes
         .deliverNotices(async (user, text) => {
           try {
-            await bot.api.sendMessage(user, text, {
-              link_preview_options: { is_disabled: true },
-            });
+            // A box notice is a security or operator alert ("needs attention"): it rings.
+            await notifying("warning", () =>
+              bot.api.sendMessage(user, text, {
+                link_preview_options: { is_disabled: true },
+              }),
+            );
           } catch (error) {
             // Telegram definitely refused (rate limit): safe to try again later.
             if ((error as { error_code?: number })?.error_code === 429)
@@ -1484,22 +1558,37 @@ const routineTimer = setInterval(() => {
     );
   void coding
     ?.deliver(
-      async (user, target, text, approval, plain) =>
-        sendCodingDelivery(
-          text,
-          approval,
-          {
-            text: (part, keyboard) =>
-              topics.deliver(user, target, (extra) =>
-                bot.api.sendMessage(user, part.text, {
-                  ...extra,
-                  entities: part.entities,
-                  link_preview_options: { is_disabled: true },
-                  ...(keyboard ? { reply_markup: keyboard } : {}),
-                }),
-              ),
-          },
-          plain,
+      // Coding messages report on work the owner asked for and ring, and its cards ring as
+      // approvals; a status message stays silent (the controller sends it as "status").
+      // Messages in a job's own topic (src/coding/job-topics.ts) take the same kinds.
+      async (user, target, text, approval, plain, jobs) =>
+        (approval ? notifying : notifyingByDefault)(
+          approval ? "approval" : "report",
+          () =>
+            sendCodingDelivery(
+              text,
+              approval,
+              {
+                text: (part, keyboard) =>
+                  (jobTopics ?? topics).deliver(user, target, async (extra) => {
+                    const sent = await bot.api.sendMessage(user, part.text, {
+                      ...extra,
+                      entities: part.entities,
+                      link_preview_options: { is_disabled: true },
+                      ...(keyboard ? { reply_markup: keyboard } : {}),
+                    });
+                    await recordCodingSent(
+                      db,
+                      user,
+                      sent,
+                      extra.message_thread_id,
+                      jobs,
+                    );
+                    return sent;
+                  }),
+              },
+              plain,
+            ),
         ),
       {
         // Progress edits one status message in place (journal 115).
@@ -1511,10 +1600,16 @@ const routineTimer = setInterval(() => {
             }),
           ),
         quietHours: codingQuietHours,
+        ...(jobTopics ? { route: (job) => jobTopics.route(job) } : {}),
       },
     )
     .catch((error) =>
       opsLog("coding.delivery_failed", "error", errorFields(error)),
+    );
+  void jobTopics
+    ?.sweep()
+    .catch((error) =>
+      opsLog("telegram.job_topic_sweep_failed", "warn", errorFields(error)),
     );
   void responsibilityWorker
     ?.tick()
@@ -1718,6 +1813,16 @@ const scheduleTimer = setInterval(() => {
     );
 }, 15000);
 scheduleTimer.unref();
+// The pinned status line in Main: checked every minute, edited only when its text changed.
+const statusLineTimer = setInterval(() => {
+  for (const user of allowed)
+    void bot.statusLine
+      .refresh(user)
+      .catch((error) =>
+        opsLog("telegram.status_line_failed", "warn", errorFields(error)),
+      );
+}, statusLineInterval);
+statusLineTimer.unref();
 await app.listen({ host: "0.0.0.0", port: c.PORT });
 // Failures are logged by the index and retried on the next gmail_recall.
 void mailIndex?.start();
@@ -1728,6 +1833,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
     opsLog("gateway.stopping", "info");
     void (async () => {
       clearInterval(scheduleTimer);
+      clearInterval(statusLineTimer);
       if (alertTimer) clearInterval(alertTimer);
       clearInterval(gatheringTimer);
       clearInterval(workTimer);
@@ -1740,7 +1846,8 @@ for (const signal of ["SIGINT", "SIGTERM"])
       void toolBridge?.close();
       const result = await stopGateway({
         stopIntake: async () => runner?.stop(),
-        handlersRunning: () => runner?.size() ?? 0,
+        // Work a handler left running (a /btw answer, a Listen tap) counts as well.
+        handlersRunning: () => (runner?.size() ?? 0) + bot.backgroundRunning(),
         closeHttp: () => closeServer(app),
         closeDatabase: () => db.end(),
       });
@@ -1764,14 +1871,28 @@ for (const signal of ["SIGINT", "SIGTERM"])
     })();
   });
 await bot.init();
+// The command menu, shown only in the owner's chat; written only when it changed.
+void syncCommands(bot.api, [...allowed]);
 // Never start polling after a stop began: the next getUpdates would confirm
 // updates to Telegram that a closed pool can no longer record.
 if (!stopping)
   // Retries at a steady pace for the life of the process, restarts an ended loop and
   // reports outages to the owner, the log and /healthz (journal 196).
   runner = startPolling(bot, {
-    notifyOwner: (text) => notifyOwner(text),
-    allowedUpdates: ["message", "callback_query"],
+    // An outage, and the recovery line that asks to resend older messages, need the owner.
+    notifyOwner: (text) => notifying("warning", () => notifyOwner(text)),
+    // Every type here is owner-checked by its handler (src/security.ts).
+    // stopped_message_generation: the owner pressed Stop on a live draft (telegram-draft.ts).
+    // poll_answer: the owner's vote on a poll an answer sent (telegram-controls.ts).
+    // message_reaction: optional owner feedback; edited_message: live-location refreshes.
+    allowedUpdates: [
+      "message",
+      "callback_query",
+      "stopped_message_generation",
+      "poll_answer",
+      "message_reaction",
+      "edited_message",
+    ],
     concurrency: 8,
   });
 const started = Date.now();

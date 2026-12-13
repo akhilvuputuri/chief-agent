@@ -409,6 +409,20 @@ test("only authenticated Telegram buttons create; expiry, denial, restart and du
     assert.equal(sent.length, 1);
     assert.match(sent[0].text, /Interview preparation/);
     assert.match(sent[0].text, /Asia\/Singapore/);
+    // Start and end are date_time entities, shown in the owner's own time zone.
+    assert.deepEqual(
+      sent[0].entities.map(
+        (e: { type: string; unix_time: number; date_time_format: string }) => [
+          e.type,
+          e.unix_time,
+          e.date_time_format,
+        ],
+      ),
+      [
+        ["date_time", Date.parse(draft.start) / 1000, "wDt"],
+        ["date_time", Date.parse(draft.end) / 1000, "wDt"],
+      ],
+    );
     assert.equal(
       sent[0].reply_markup.inline_keyboard[0][0].callback_data,
       `cal:yes:${saved.approvalId}`,

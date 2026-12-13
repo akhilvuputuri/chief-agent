@@ -58,6 +58,30 @@ export class InputInbox {
     this.images.delete(id);
     this.wake(user);
   }
+  /**
+   * Close a queued input whose content another input now carries (an album item or a
+   * split paste joined by the Telegram client). It keeps its own text for the record and
+   * names the carrier; it never runs, so it is bound to no run or history message.
+   */
+  async merge(user: string, id: string, message: string, into: string) {
+    await this.db.query(
+      "UPDATE conversation_inputs SET message=$3,preparation='ready',state='completed',finished_at=now(),metadata=metadata || jsonb_build_object('mergedInto',$4::text,'batchOf',$4::text) WHERE user_id=$1 AND id=$2 AND state='queued'",
+      [user, id, message, into],
+    );
+    this.images.delete(id);
+    this.wake(user);
+  }
+  /**
+   * Name the input that answers for these parts of one batch (refused ones included), so
+   * the delivery fence does not take them for newer messages than the one carrying them.
+   */
+  async markBatch(user: string, ids: string[], into: string) {
+    if (!ids.length) return;
+    await this.db.query(
+      "UPDATE conversation_inputs SET metadata=metadata || jsonb_build_object('batchOf',$3::text) WHERE user_id=$1 AND id=ANY($2::uuid[])",
+      [user, ids, into],
+    );
+  }
   release(ids: string[]) {
     for (const id of ids) this.images.delete(id);
   }
