@@ -10,7 +10,7 @@ The scenarios are synthetic. They are modelled on real failures (`docs/chief-com
 - `kite run eval:replay -- --live`: runs every scenario against the model the gateway uses (`config/model-policy.json`). Needs a private `OPENROUTER_API_KEY`; with `ANTHROPIC_API_KEY` set too, Claude models go direct, as in production.
 - `kite run eval:replay -- --live --case=flight-landing`: one scenario.
 - `kite run eval:replay -- --live --telegram`: the same scenarios, with the owner's messages going through Chief's Telegram code and a stand-in for Telegram (see below).
-- `--max-dollars=N`: stop admitting model calls once N dollars may have been spent. The default is 5.
+- `--max-dollars=N`: stop admitting model calls once N dollars may have been spent. The default is 5. A call is admitted only if its worst case fits, and that is about a dollar, so a ceiling near 1 stops a scenario early. The runner then reports the scenario as stopped by the ceiling, not as failed by Chief.
 
 A live run costs money and is not part of the checks or of CI. `tests/replay-eval.test.ts` is: it runs each scenario against a scripted model that only talks, which must fail, and one against a scripted model that does the work, which must pass.
 

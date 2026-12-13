@@ -53,6 +53,9 @@ const router = new ModelRouter({
 // replaces that reservation when it is known; an unknown cost stays at the upper bound.
 let charged = 0;
 let unknownCost = 0;
+// Calls the ceiling refused. Chief sees a failed model call and ends the turn with an
+// error, which reads like a fault of Chief's unless the runner says what happened.
+let refused = 0;
 const metered = (inner: ModelAdapter): ModelAdapter => ({
   model: inner.model,
   generate: async (input) => {
@@ -63,8 +66,10 @@ const metered = (inner: ModelAdapter): ModelAdapter => ({
         ceilings.input) /
         1e6 +
       ((input.maxOutputTokens ?? 8000) * ceilings.output) / 1e6;
-    if (charged + reserve > maxDollars)
+    if (charged + reserve > maxDollars) {
+      refused++;
       throw new Error("Replay spending ceiling reached");
+    }
     charged += reserve;
     const result = await inner.generate(input);
     const actual = result.usage?.cost;
@@ -99,6 +104,7 @@ const summaries: any[] = [];
 for (const scenario of selected) {
   const started = Date.now();
   const before = charged;
+  const refusedBefore = refused;
   const w = await world(
     metered(router.modelFor(mainModel)),
     (id) => metered(router.modelFor(id)),
@@ -111,6 +117,10 @@ for (const scenario of selected) {
   } catch (e) {
     error = e instanceof Error ? e.message : "Scenario failed";
   }
+  // The reservation for one call is its worst case (every input byte a token, the whole
+  // output allowance), which can be most of a dollar, so a low ceiling refuses early.
+  if (refused > refusedBefore)
+    error = `stopped by the spending ceiling of $${maxDollars} after ${refused - refusedBefore} refused model call(s), not by Chief; raise --max-dollars`;
   try {
     checks.push(...(await common(w)));
     // A Bot API method Chief called that the stand-in lacks is a gap in the stand-in.

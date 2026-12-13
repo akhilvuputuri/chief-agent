@@ -55,9 +55,21 @@ export class RoutineTools {
           [run, user, a.id],
         )
       ).rows.length > 0;
-    if (!turn || (turn.background && !own))
+    // The same holds for the routine's command (journal 237): its tool calls run under the
+    // occurrence's id (src/tool-bridge.ts), with no turn. Chief wrote that script at the
+    // owner's request, and a run it woke could make the same change at the cost of a turn.
+    const ownCommand =
+      !turn &&
+      a.operation === "routine_update" &&
+      (
+        await this.db.query(
+          "SELECT 1 FROM routine_occurrences WHERE id=$1 AND user_id=$2 AND routine_id=$3 AND command IS NOT NULL",
+          [run, user, a.id],
+        )
+      ).rows.length > 0;
+    if (!ownCommand && (!turn || (turn.background && !own)))
       throw new ToolValidationError(
-        "Only a foreground user request may change routines; a scheduled run may change only its own routine",
+        "Only a foreground user request may change routines; a scheduled run or a routine's command may change only its own routine",
       );
     let old: any;
     if (a.operation === "routine_update") {
@@ -284,13 +296,26 @@ export class RoutineScheduler {
       durationMs: Date.now() - started,
     });
     if (outcome === "quiet") return;
-    // The owner or the routine itself may have stopped it while the command ran.
+    // The routine may have been stopped while the command ran. Stopped by the owner or by
+    // another run, nothing more is said. Stopped by this very command (journal 237), what it
+    // printed is its last word and is still acted on: a check that found what it was
+    // looking for reports it and switches itself off in one go.
     const now = (
       await this.db.query("SELECT status FROM agent_routines WHERE id=$1", [
         r.id,
       ])
     ).rows[0];
-    if (now && ["cancelled", "paused"].includes(now.status)) return;
+    if (
+      now &&
+      ["cancelled", "paused"].includes(now.status) &&
+      !(
+        await this.db.query(
+          "SELECT 1 FROM runtime_calls WHERE run_id=$1 AND operation='routine_update' AND state='success' LIMIT 1",
+          [occurrence],
+        )
+      ).rows.length
+    )
+      return;
     if (outcome === "send" && this.send) {
       await this.send(r.user_id, occurrence, r.name, text);
       return;

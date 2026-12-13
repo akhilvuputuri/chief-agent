@@ -111,3 +111,5 @@ Not changed here. Whether a routine's command may change its own routine is a ru
 - **Telegram's test servers**, when the owner provides an API id and hash. grammY's `environment` option is the switch on Chief's side; a staging gateway with its own database is the rest.
 - **Voice notes**, with a stand-in for the speech-to-text provider.
 - **The background sending path in `src/main.ts`**, by moving `sendWorkMessage` where the world can call it, or by running the gateway as a process.
+
+> **Update, 13 December 2026:** the owner answered the question the live run raised: a routine's command may change or cancel its own routine. See [journal 237](237-a-command-stops-its-own-routine.md).
