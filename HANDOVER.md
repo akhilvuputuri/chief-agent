@@ -73,6 +73,8 @@
 
 > **Update, 13 December 2026 (a script stops its own routine):** the owner said yes. On branch `fix/command-changes-own-routine` ([journal 237](docs/journey/237-a-command-stops-its-own-routine.md)): a routine's command may change or cancel its own routine, and what it printed is still sent when it stops itself. Tested, not yet released. Still open with the owner: an API id and hash for Telegram's test servers.
 
+> **Update, 13 December 2026 (released):** live in `f6eca1bd` (PR 585). When running the replay suite, give `--max-dollars` 3 or more: a ceiling near 1 refuses a call by its worst case and the scenario stops (the runner now says so).
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

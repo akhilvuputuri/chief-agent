@@ -1,3 +1,13 @@
+## A routine's command may stop its own routine (13 December 2026)
+
+- **Code.** `RoutineTools.call` in `src/routines.ts` allows a `routine_update` from a routine's command on its own routine, and nothing else from a command with no turn. `RoutineScheduler` keeps a command's output when that command stopped its own routine. `src/runtime.ts` tells the model. `evals/replay/run.ts` reports a scenario stopped by its own spending ceiling as such.
+- **Why.** The replay run of 8 December found that a finished check could not switch itself off, and the owner decided on 13 December to allow it. A live run then showed the message was lost when a script reported and stopped in one run. See [journal 237](journey/237-a-command-stops-its-own-routine.md).
+- **Review.** Independent review (Claude Opus 5.5) found the code correct at head `68fcbff6` and asked for two corrections to the journal; it approved head `bc8a9d3e`.
+- **Release.** [PR 585](https://github.com/akhilvuputuri/chief-agent/pull/585) merged as `f6eca1bd`; `checks` run 49065140629 and `release` run 49065479527 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error; the running gateway names `f6eca1bd` and its built code has the new rule.
+- **Not measured.** A routine in production stopping itself.
+- **Known limits.** The allowance is the whole of `routine_update` on the routine's own routine, the command included. If a command changes its routine and the owner then stops the routine during the same run, the command's output is still acted on once.
+
 ## A stand-in for Telegram (8 December 2026)
 
 - **Code.** `TELEGRAM_API_ROOT` (optional, `src/config.ts`) sets the Bot API's address, used when building the bot and for file downloads (`src/telegram.ts`). `evals/replay/fake-telegram.ts` is a stand-in Bot API, and the replay world can start Chief's real bot and polling loop against it (`evals/replay/world.ts`, `--telegram` in `run.ts`). `tests/telegram-self-test.test.ts` has four tests with a scripted model.
