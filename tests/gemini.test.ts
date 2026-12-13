@@ -388,6 +388,34 @@ test("streamed text concatenates and a signature in an empty text part takes the
   assert.match(call.id, /^call_[0-9a-f]+$/);
 });
 
+test("frames split across reads, and a last frame without a blank line, are read whole", async () => {
+  const wire =
+    `data: ${JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "Hel" }] } }] })}\r\n\r\n` +
+    `data: ${JSON.stringify(final([{ text: "lo." }]))}`;
+  // Cut inside the first frame's JSON and between its \r and \n.
+  const cuts = [20, wire.indexOf("\r\n") + 1];
+  const pieces = [
+    wire.slice(0, cuts[0]),
+    wire.slice(cuts[0], cuts[1]),
+    wire.slice(cuts[1]),
+  ];
+  const { model } = adapter(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const piece of pieces)
+              controller.enqueue(encoder.encode(piece));
+            controller.close();
+          },
+        }),
+      ),
+  );
+  const result = await run(model, [user("Hi")]);
+  assert.equal(result.message.content, "Hello.");
+  assert.equal(result.finishReason, "stop");
+});
+
 test("usage and cost count cached input, thinking and tool-use prompt tokens", async () => {
   const { model } = adapter(() =>
     sse([
@@ -423,7 +451,12 @@ test("finish reasons: length, refusals, block reasons and malformed outcomes", a
     (e: ModelError) => e.diagnostics.failureCode === "empty" && !e.transient,
   );
 
-  for (const reason of ["SAFETY", "RECITATION", "PROHIBITED_CONTENT"]) {
+  for (const reason of [
+    "SAFETY",
+    "RECITATION",
+    "PROHIBITED_CONTENT",
+    "IMAGE_SAFETY",
+  ]) {
     const { model } = adapter(() =>
       sse([final([{ text: "partial" }], reason)]),
     );

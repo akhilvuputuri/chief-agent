@@ -63,6 +63,9 @@ const REFUSALS = new Set([
   "PROHIBITED_CONTENT",
   "SPII",
   "LANGUAGE",
+  "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "IMAGE_RECITATION",
 ]);
 const LEVEL = { low: "LOW", medium: "MEDIUM", high: "HIGH" } as const;
 

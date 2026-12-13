@@ -527,6 +527,7 @@ test("every direct failure that falls back is reported, and a failing report nev
         cooldownS: 600,
         httpStatus: 401,
         from: "anthropic-direct",
+        fromModel: OPUS,
         to: "openrouter",
         toModel: OPUS,
       },
@@ -563,6 +564,7 @@ test("the owner is told about a fallback at most once an hour per fault, with wh
     cooldownS: 600,
     httpStatus: 402,
     from: "anthropic-direct",
+    fromModel: OPUS,
     to: "openrouter",
     toModel: OPUS,
   };
@@ -603,6 +605,7 @@ test("the owner is told about a fallback at most once an hour per fault, with wh
     reason: "rate_limit",
     httpStatus: 429,
     model: "anthropic/claude-haiku-5.5",
+    fromModel: "anthropic/claude-haiku-5.5",
   });
   assert.equal(sent.length, 5);
   assert.match(sent[4]!, /model anthropic\/claude-haiku-5\.5/);
@@ -749,6 +752,7 @@ test("a Claude call that fails direct is served by its Gemini stand-in, then by 
         cooldownS: 600,
         httpStatus: 401,
         from: "anthropic-direct",
+        fromModel: OPUS,
         to: "gemini-direct",
         toModel: NEON,
       },
@@ -903,6 +907,27 @@ test("each direct provider cools down on its own", async () => {
   assert.deepEqual(routes(last.calls), ["direct", "gemini"]);
 });
 
+test("a Gemini fault cools the model that serves the step, so every slug it stands in for skips it", async () => {
+  // Opus and the mapped Neon slug are both served by Neon, which has one rate limit.
+  const geminiCooldown = new DirectCooldown();
+  const limited = chain({
+    provider: "gemini",
+    geminiCooldown,
+    geminiFail: fault("rate_limit"),
+  });
+  await limited.r.modelFor(OPUS).generate(input());
+  assert.deepEqual(routes(limited.calls), ["gemini", "openrouter"]);
+  assert.equal(geminiCooldown.active(NEON), "rate_limit");
+  const other = await limited.r.modelFor(NEON).generate(input());
+  assert.deepEqual(routes(limited.calls), [
+    "gemini",
+    "openrouter",
+    "openrouter",
+  ]);
+  assert.equal(other.usage?.fallback_from, "gemini-direct");
+  assert.equal(other.usage?.fallback_cooldown, true);
+});
+
 test("OpenRouter never receives either direct format's reasoning; direct steps get messages unchanged", async () => {
   const anthropicEntry = {
     type: "anthropic.thinking",
@@ -1013,6 +1038,7 @@ test("the owner is told which provider failed and where the call goes next, hour
     cooldownS: 600,
     httpStatus: 402,
     from: "anthropic-direct",
+    fromModel: OPUS,
     to: "gemini-direct",
     toModel: NEON,
   };
@@ -1034,11 +1060,13 @@ test("the owner is told which provider failed and where the call goes next, hour
     cooldownS: 0,
     httpStatus: 503,
     from: "gemini-direct",
+    fromModel: NEON,
     to: "openrouter",
     toModel: OPUS,
   };
   alerts.notice(geminiDown);
-  alerts.notice(geminiDown);
+  // The same Gemini fault met through another slug that Neon serves is held, not sent again.
+  alerts.notice({ ...geminiDown, model: NEON });
   alerts.notice({ ...toGemini, reason: "unavailable", cooldownS: 0 });
   assert.equal(sent.length, 3);
   assert.match(

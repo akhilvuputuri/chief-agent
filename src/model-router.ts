@@ -125,6 +125,8 @@ export type FallbackNotice = {
   httpStatus?: unknown;
   /** The step that failed and the step that serves the retry. */
   from: ModelRoute;
+  /** The slug that served the failed step: a Gemini stand-in, or the requested slug. */
+  fromModel: string;
   to: ModelRoute;
   /** The slug that serves the retry: a Gemini stand-in, or the requested slug. */
   toModel: string;
@@ -155,8 +157,10 @@ export class FallbackAlerts {
   ) {}
   notice(n: FallbackNotice) {
     // Per fault and model: a rate limit cools one model, so another model's must still be told.
-    // Per failing provider too: a Gemini failure after a Claude one is news of its own.
-    const key = `${n.reason}:${n.model}:${n.from}`;
+    // Per failing provider too: a Gemini failure after a Claude one is news of its own. The
+    // model is the one that served the failed step, so one Gemini fault met through several
+    // Claude slugs is told once.
+    const key = `${n.reason}:${n.fromModel}:${n.from}`;
     const previous = this.last.get(key);
     if (previous && this.now() - previous.at < this.intervalMs) {
       previous.held++;
@@ -242,7 +246,9 @@ export class FallbackAdapter implements ModelAdapter {
     const tried: ModelRoute[] = [];
     for (const [index, step] of this.steps.entries()) {
       const next = this.steps[index + 1];
-      const cooling = next && step.cooldown?.active(this.model);
+      // Keyed by the model that serves the step: every stand-in shares one Gemini model and
+      // its limits, so one fault cools them all. On the other steps it is the requested slug.
+      const cooling = next && step.cooldown?.active(step.servedModel);
       if (cooling) {
         first ??= { route: step.route, fault: cooling, cooling: true };
         tried.push(step.route);
@@ -259,7 +265,7 @@ export class FallbackAdapter implements ModelAdapter {
         const { diagnostics } = error as ModelError;
         const cooldownS =
           step.cooldown?.remember(
-            this.model,
+            step.servedModel,
             fault,
             diagnostics.retryAfterSeconds,
             diagnostics.errorCode,
@@ -283,6 +289,7 @@ export class FallbackAdapter implements ModelAdapter {
             cooldownS,
             httpStatus: diagnostics.httpStatus,
             from: step.route,
+            fromModel: step.servedModel,
             to: next.route,
             toModel: next.servedModel,
           });
