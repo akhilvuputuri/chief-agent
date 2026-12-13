@@ -71,6 +71,8 @@
 
 > **Update, 8 December 2026 (released):** the stand-in for Telegram is live in `57eb610e` (PR 582); the setting is unset in production. Open with the owner: a routine's command cannot change or cancel its own routine (`RoutineTools.call` in `src/routines.ts` refuses it), which the live run found; and Telegram's test servers, which need an API id and hash from the owner.
 
+> **Update, 13 December 2026 (a script stops its own routine):** the owner said yes. On branch `fix/command-changes-own-routine` ([journal 237](docs/journey/237-a-command-stops-its-own-routine.md)): a routine's command may change or cancel its own routine, and what it printed is still sent when it stops itself. Tested, not yet released. Still open with the owner: an API id and hash for Telegram's test servers.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -1140,6 +1141,146 @@ test("a routine's command that calls tools has a trace: its run, under its own s
     );
   } finally {
     await stopTracing(0);
+    await f.close();
+  }
+});
+
+test("a routine's command may change or cancel its own routine, and no other", async () => {
+  const f = await bridged();
+  try {
+    f.steps.push(f.say("Hello."));
+    await f.assistant.respond("owner", "hello");
+    const turn = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    const tools = new RoutineTools(f.db, new ScheduleParser(), true);
+    const make = (name: string, command?: string) =>
+      tools.call("owner", turn, {
+        operation: "routine_create",
+        name,
+        instruction: "Tell the owner what changed.",
+        schedule: "every 5m",
+        missedPolicy: "latest",
+        ...(command ? { command } : {}),
+      });
+    const mine = await make("Stops itself", "true");
+    const other = await make("Other", "true");
+    // Its command tries another routine, then a new one, then its own (journal 237).
+    await tools.call("owner", turn, {
+      operation: "routine_update",
+      id: mine.id,
+      command: [
+        `chief tool routine_update '{"id":"${other.id}","status":"cancelled"}' > other.txt 2>&1`,
+        `chief tool routine_create '{"name":"New","instruction":"x","schedule":"every 5m"}' > create.txt 2>&1`,
+        `chief tool routine_update '{"id":"${mine.id}","status":"cancelled"}' > mine.txt 2>&1`,
+        "true",
+      ].join("; "),
+    });
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 second' WHERE id=$1",
+      [mine.id],
+    );
+    const scheduler = new RoutineScheduler(
+      f.db,
+      () => true,
+      undefined,
+      f.shell,
+    );
+    await scheduler.tick();
+    await scheduler.idle();
+    const statuses = Object.fromEntries(
+      (await f.db.query("SELECT name,status FROM agent_routines")).rows.map(
+        (r) => [r.name, r.status],
+      ),
+    );
+    assert.deepEqual(statuses, {
+      "Stops itself": "cancelled",
+      Other: "scheduled",
+    });
+    const said = (file: string) => readFileSync(join(f.home, file), "utf8");
+    assert.match(said("other.txt"), /may change only its own routine/);
+    assert.match(said("create.txt"), /may change only its own routine/);
+    assert.match(said("mine.txt"), /cancelled/);
+
+    // The id of an occurrence is authority only for a routine that has a command, and only
+    // for that routine's owner.
+    const turns = await make("A model turn");
+    const occurrence = randomUUID();
+    await f.db.query(
+      "INSERT INTO routine_occurrences(id,routine_id,user_id,revision,scheduled_at,instruction,disposition) VALUES($1,$2,'owner',1,now(),'x','launched')",
+      [occurrence, turns.id],
+    );
+    await assert.rejects(
+      () =>
+        tools.call("owner", occurrence, {
+          operation: "routine_update",
+          id: turns.id,
+          status: "cancelled",
+        }),
+      /may change only its own routine/,
+    );
+    const commandRun = (
+      await f.db.query(
+        "SELECT id FROM routine_occurrences WHERE routine_id=$1",
+        [mine.id],
+      )
+    ).rows[0].id;
+    await ensureUser(f.db, "someone-else");
+    await assert.rejects(
+      () =>
+        tools.call("someone-else", commandRun, {
+          operation: "routine_update",
+          id: mine.id,
+          status: "scheduled",
+        }),
+      /may change only its own routine/,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("a command that stops its own routine still has what it printed sent", async () => {
+  // Found by a replay run (journal 237): the script reported the landing and cancelled its
+  // routine in one run, and the message was dropped because the routine was cancelled.
+  const f = await bridged();
+  try {
+    f.steps.push(f.say("Hello."));
+    await f.assistant.respond("owner", "hello");
+    const turn = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    const tools = new RoutineTools(f.db, new ScheduleParser(), true);
+    const routine = await tools.call("owner", turn, {
+      operation: "routine_create",
+      name: "Reports and stops",
+      instruction: "Tell the owner what changed.",
+      schedule: "every 5m",
+      missedPolicy: "latest",
+      command: "true",
+      onOutput: "send",
+    });
+    await tools.call("owner", turn, {
+      operation: "routine_update",
+      id: routine.id,
+      command: `chief tool routine_update '{"id":"${routine.id}","status":"cancelled"}' >/dev/null; echo "FX101 has landed."`,
+    });
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 second' WHERE id=$1",
+      [routine.id],
+    );
+    const sent: string[] = [];
+    const scheduler = new RoutineScheduler(
+      f.db,
+      () => true,
+      undefined,
+      f.shell,
+      async (_user, _occurrence, _name, text) => void sent.push(text),
+    );
+    await scheduler.tick();
+    await scheduler.idle();
+    assert.equal(
+      (await f.db.query("SELECT status FROM agent_routines")).rows[0].status,
+      "cancelled",
+    );
+    assert.deepEqual(sent, ["FX101 has landed."]);
+  } finally {
     await f.close();
   }
 });

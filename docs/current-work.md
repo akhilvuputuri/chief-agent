@@ -1,3 +1,9 @@
+# A scheduled script can switch itself off — tested, not yet released, 13 December 2026
+
+Branch `fix/command-changes-own-routine` ([journal 237](journey/237-a-command-stops-its-own-routine.md)). The live run of 8 December found that a routine's command could not cancel its own routine, and the owner decided on 13 December to allow it. A command may now change or cancel its own routine and no other. A second fault showed once that worked: a command that reported and cancelled in one run had its message dropped; its output is now kept. The replay runner also says when its own spending ceiling stopped a scenario, which explains the one unexplained failure of 5 December. No database, Compose or image-layout change.
+
+Next: independent review and release.
+
 # A stand-in for Telegram — released, 8 December 2026
 
 Live in `57eb610e` (PR 582, [journal 236](journey/236-a-stand-in-for-telegram.md)). Chief's Telegram code can now be tested without the owner: `tests/telegram-self-test.test.ts` in the ordinary checks, and `kite run eval:replay -- --live --telegram` for the replay scenarios. Production is unchanged; `TELEGRAM_API_ROOT` is unset there.
