@@ -1,3 +1,18 @@
+## A coding job can ask, answer and be read whole (13 December 2026)
+
+- **Code.**
+  - The coder's instructions (`coding_runtime_pi/src/runtime.ts`) no longer forbid asking about a plan: it builds without asking unless the owner's request asks to see a plan first.
+  - A done report may carry `threads`, the coder's answer to each review thread. Once CI has passed on the PR's head, `CodingAutomation.answerThreads` (`src/coding/automation.ts`) posts the replies and resolves the threads the coder marked, each answer once, from `thread-answer:` events.
+  - Cards show the coder's summary and question whole.
+  - `inspect` (`src/coding/github-automation.ts`) no longer reads the "Devin Review" status; CI on the exact head decides.
+- **Why.** A review of coding job cd6b97b4 (PR 584) found the job could not show a plan the owner asked for, lost a question to a cut, was reported as passed by a review that never ran, and waited eleven hours on review threads nothing could close. The owner asked for the fixes and decided on 13 December to take Devin out of the gate. See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md).
+- **Review.** Independent review (Claude Opus 5.5) asked for changes on the first version (it could resolve again a thread a person had reopened, and could drop a later answer), approved `57d4e643` with one more case to fix, approved `1b9378d5`, and approved the final `e4d054f6`. The merged head differs from that only by a docs-only change on main.
+- **Release.** [PR 586](https://github.com/akhilvuputuri/chief-agent/pull/586) merged as `8c519aad`; it went out in `1dfd6f6d` (`checks` run 49072961110, `release` run 49073350903). The worker image `sha256:5c55ed31…` (`pi-coding-worker-image` run 49072671060) was pinned by [PR 592](https://github.com/akhilvuputuri/chief-agent/pull/592), merged as `5f8fe019`; it went out in `e191b88e` (`checks` run 49074827875, `release` run 49075238951). Both times the release for the merge commit itself stopped because main had already moved. No database or Compose change.
+- **Worker images.** `previousImages` keeps `537f6c79` and `90cb1dcc`. The pin's reviewer found that dropping `90cb1dcc` can stop the gateway from starting if a job on it is active at the restart, and the host was not read.
+- **Not read.** The host: SSH was refused in the releasing session.
+- **Not measured.** A real job using any of this; whether GitHub lets Chief's App resolve a review thread.
+- **Rollback.** A host rolled back to before `8c519aad` refuses the saved state of a job whose worker has written `threads`; close such jobs first.
+
 ## Hydrogen stands in for Haiku on the Gemini step (13 December 2026)
 
 - **Config.** `config/model-policy.json` maps `google/gemini-4-hydrogen` → `gemini-4-hydrogen` ($1.50 input, $7.50 output, $0.075 cached read per million tokens, reported list prices) under `providers.gemini.models`, and Haiku 5.5's stand-in is now Hydrogen. Opus and Sonnet keep Neon.

@@ -88,6 +88,8 @@
 
 > **Update, 13 December 2026 (coding loop, [journal 238](docs/journey/238-what-a-coding-job-could-not-say-or-do.md)):** on branch `fix/coding-loop-retrospective`, from a review of coding job cd6b97b4 (PR 584): a coder may show a plan when the owner asks for one, answers and resolves review threads through its report, and its summary reaches the owner whole; Devin's status is out of the merge gate by the owner's decision. Host and worker change together, so the release needs a worker image and pin with no coding job open. Still unread: that job's traces on the host.
 
+> **Update, 13 December 2026 (coding loop, released):** live in `e191b88e`: host change `8c519aad` (PR 586), worker image `sha256:5c55ed31…` pinned by `5f8fe019` (PR 592) with `537f6c79` and `90cb1dcc` both kept in `previousImages` (the earlier note to remove `90cb1dcc` still stands, once the host shows no open job on it). Not yet used by a real job, and the host was not read: check `coding.thread_answer_failed` in the logs after the first job that answers a review thread. Still unread: job cd6b97b4's traces.
+
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 
 - **Changed:** lockfile updates within declared ranges (body-parser, qs, ip-address, fast-uri, fastify) and the Pi runtime's `undici` pin, 8.10.2 to 8.12.4. No source change. See [journal 164](docs/journey/162-advisories-in-the-dependency-tree.md) for which advisory reaches what.

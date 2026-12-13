@@ -1,7 +1,7 @@
 # 238 — What stopped coding job cd6b97b4 from asking, answering and finishing on its own?
 
 Work date(s): 2026-12-11 to 2026-12-13. Written/revised: 2026-12-13.
-Status: tested, not yet released. It changes the coding host and the Pi worker together, so it needs a gateway release, a new worker image and a pin ([coding](../coding.md)). Reference: [the simple loop](../coding-simple-loop.md), [coding automation](../coding-automation.md), [journal 193](193-rebase-backstop-limits.md), [journal 199](199-two-commands-at-once.md).
+Status: released 13 December 2026. The host change is `8c519aad` (PR 586) and the worker image built from it is pinned by `5f8fe019` (PR 592); both are in the deployed `e191b88e`. No coding job has used the new behaviour yet. Reference: [the simple loop](../coding-simple-loop.md), [coding automation](../coding-automation.md), [journal 193](193-rebase-backstop-limits.md), [journal 199](199-two-commands-at-once.md).
 
 ## User-visible problem and preceding iteration
 
@@ -101,6 +101,22 @@ APPROVE on `57d4e643`, with one more case to fix or accept: an answer not yet po
   - A comment posted in the moment between Chief reading the PR and listing its threads, in one pass, does not stop an earlier answer from closing its thread.
 - **Not addressed:** why the internal reviewer approved `d060b0e`. That needs the reviewer's trace.
 
+### Release closure — 2026-12-13
+
+The owner said "Yes, merge and release" on 13 December 2026.
+
+- **Host change.** [PR 586](https://github.com/akhilvuputuri/chief-agent/pull/586) merged as `8c519aad`.
+  - Independent review (Claude Opus 5.5) approved head `e4d054f6`. The merged head `eec5e897` differs from it only by main's docs-only PR 589, which the branch was rebased onto; the added and removed lines of the two diffs were compared and are identical.
+  - Every check on `eec5e897` passed.
+- **Gateway release.** `release` run 49072972277 for `8c519aad` stopped at "Verify current main": PR 591 had merged four minutes later, and a release deploys only the tip of main. `checks` run 49072961110 and `release` run 49073350903 then succeeded for `1dfd6f6d`, which contains `8c519aad`; `release:status` reported that commit deployed with startup health passed.
+- **Worker image.** `pi-coding-worker-image` run 49072671060 built main at `8c519aad` and published `ghcr.io/akhilvuputuri/chief-agent-coding@sha256:5c55ed31644ae53d4fd8c310baa028406dace5cd5356ee22ba4d4bd97475ce97`. The registry serves it to an anonymous pull with a `linux/amd64` manifest.
+- **Pin.** [PR 592](https://github.com/akhilvuputuri/chief-agent/pull/592) merged as `5f8fe019`, after the gateway release above.
+  - Independent review (Claude Opus 5.5) of the first head, `7e62e4d9`, found that dropping the oldest listed image (`90cb1dcc`) can stop the gateway from starting when a job snapshotted with it is active at the restart. The host was not read, so that image was kept. The reviewer approved head `72a92db0`, and every check on it passed.
+  - `previousImages` now lists `537f6c79` and `90cb1dcc`.
+  - `release` run 49074906462 for `5f8fe019` stopped at "Verify current main" for the same reason as above (PR 593). `checks` run 49074827875 and `release` run 49075238951 succeeded for `e191b88e`, which contains the pin; `release:status` reported that commit deployed with startup health passed.
+- **Not read:** the host. SSH was refused in the releasing session, so the running gateway's commit, its logs and the open coding jobs were not checked there.
+- **Not established by this release:** that a real job shows a plan when asked, answers a review thread or has it resolved on GitHub. No coding job has run on the new image.
+
 ## Coding-harness learning record
 
 See [coding-agent lessons](coding-agent-lessons.md#a-job-must-be-able-to-ask-answer-and-finish--13-december-2026).
@@ -108,6 +124,10 @@ See [coding-agent lessons](coding-agent-lessons.md#a-job-must-be-able-to-ask-ans
 ## Follow-up and next iteration
 
 - Read job cd6b97b4's reviewer trace from the host and find why the retry bug passed.
+- **Added 13 December 2026, after the release:**
+  - Watch the first job that answers a review thread: whether GitHub lets Chief's App resolve it, and what `coding.thread_answer_failed` shows if not.
+  - Remove `90cb1dcc` from `previousImages` at a later pin, once the host shows no open job on it.
+  - The owner asked about a Gemini reviewer on a Google AI Pro subscription. Reported by research agents, with the first point checked against Google's post of 19 May 2026: Gemini CLI stopped serving AI Pro and Ultra subscribers on 18 June 2026, the consumer Gemini Code Assist review app on GitHub was shut down on 17 July 2026, and the Gemini CLI GitHub Action takes an API key. Nothing is built or decided.
 - A second reviewer to replace Devin is a separate decision for the owner; the options researched on 13 December are in the session's report, not in this repository.
 - The Devin GitHub app is still installed on the repository; removing it is the owner's action in GitHub's settings.
 - The all-day wording for `calendar_draft` (the coder's open question from PR 584) is still unanswered.
