@@ -5,7 +5,7 @@ Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. I
 
 ## User-visible problem and preceding iteration
 
-[Journal 238](239-gemini-direct-provider.md) added a direct Gemini pathway as the second step of each model's chain, between Anthropic direct and OpenRouter. It is inert in production even once released, because Compose does not pass `GEMINI_API_KEY` to the gateway. The automatic release refuses any Compose change, so adding the line needs a reviewed operator script, as the Anthropic key needed in [journal 161](161-enabling-direct-anthropic.md).
+[Journal 239](239-gemini-direct-provider.md) added a direct Gemini pathway as the second step of each model's chain, between Anthropic direct and OpenRouter. It is inert in production even once released, because Compose does not pass `GEMINI_API_KEY` to the gateway. The automatic release refuses any Compose change, so adding the line needs a reviewed operator script, as the Anthropic key needed in [journal 161](161-enabling-direct-anthropic.md).
 
 ## Evidence
 

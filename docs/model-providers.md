@@ -328,7 +328,7 @@ Reported from the provider's documentation and the owner's AI Studio console on 
 
 `scripts/deploy-gemini-key.py` is the one-time reviewed operator rollout, modelled on the Anthropic [key rollout procedure](#key-rollout-procedure) (`scripts/deploy-anthropic-key.py`), with offline tests in `scripts/test-deploy-gemini-key.py`. Its `BASE` is the live release SHA, set in a reviewed commit before merging. The rollout is valid only while the host's `RELEASE` equals that SHA; the script refuses any other. If any other release lands before the rollout, `BASE` must be changed to that live SHA in a reviewed commit. The script refuses to run while `BASE` is unset, and the offline test fails if `compose.yaml` carries the line while `BASE` is unset.
 
-The release that `BASE` names must already contain the Gemini provider (journal 238). The Gemini route has not been verified against the real API ([limitations](#limitations-1)); that live check should come before the key reaches production.
+The release that `BASE` names must already contain the Gemini provider (journal 239). The Gemini route has not been verified against the real API ([limitations](#limitations-1)); that live check should come before the key reaches production.
 
 **What the script checks and does:**
 
