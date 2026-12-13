@@ -1,7 +1,7 @@
 # 239 — Can Gemini serve Chief directly, between Anthropic and OpenRouter?
 
 Work date: 13 December 2026. Written: 13 December 2026.
-Status: tested with mocked responses; not verified against the real API; not released. Inert in production even once released: Compose does not pass `GEMINI_API_KEY` yet, so every call keeps its present route until a separate, reviewed key rollout.
+Status: released 13 December 2026 in `f6023fe3` (PR 588), inert in production: Compose does not pass `GEMINI_API_KEY`, so every call keeps its present route until a separate, reviewed key rollout. Tested with mocked responses; not verified against the real API.
 
 ## User-visible problem and preceding iteration
 
@@ -65,6 +65,13 @@ Known limitations:
 - A Gemini call that fails and falls back leaves its spending estimate unsettled beside the next step's charge, as on the Anthropic route.
 - The computed cost does not model the cache-write charge Google announced for 12 January 2027.
 - Tool names with characters Gemini may reject are passed through unchanged.
+
+### Release closure — 2026-12-13
+
+[PR 588](https://github.com/akhilvuputuri/chief-agent/pull/588) merged as `f6023fe3` after the independent review approved head `59d4b83a` (it had approved `e480ce54` and `434dea5e` before two docs-only commits, the second renumbering this entry from 238 to 239 because an open pull request already held 238) and every check on that head passed. `checks` run 49067690367 and `release` run 49068088217 succeeded, and `kite run release:status` reported the exact commit deployed with startup health passing. An ordinary release: no database or Compose change.
+
+- **On the host (read 13 December):** the release file and the running gateway both name `f6023fe3`. The gateway's `model.routes` line at start shows `modelProvider: anthropic`, `anthropicKey: true`, `geminiKey: false`, the main, standard, fast, judge and media routes `anthropic-direct` and the second judge `openrouter`: the same routes as before the change.
+- **Not established by this release:** anything about the Gemini route itself. No Gemini call has been made, from production or from a development machine.
 
 ## Follow-up and next iteration
 

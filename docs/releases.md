@@ -1,3 +1,14 @@
+## Gemini direct provider and the provider chain (13 December 2026)
+
+- **Code.** `src/gemini.ts` is a direct adapter for the Gemini Developer API (`streamGenerateContent`, Google AI Studio key). `src/model-router.ts` gives each model an ordered chain, Anthropic direct, Gemini direct, OpenRouter; only a failure before any output moves on, and each direct provider has its own cooldown. `config/model-policy.json` maps `google/gemini-4-neon` under `providers.gemini` and names it as the stand-in for the three Claude slugs. `MODEL_PROVIDER` gains `gemini`, which starts the chain at Gemini.
+- **Why.** The owner asked on 13 December for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy switch. See [journal 239](journey/239-gemini-direct-provider.md) and [model providers](model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026).
+- **Review.** Independent review (Claude Opus 5.5) asked for one change at `64656f06` (the Gemini cooldown was keyed by the requested slug, not the model that serves the step) and approved heads `e480ce54`, `434dea5e` and `59d4b83a`.
+- **Release.** [PR 588](https://github.com/akhilvuputuri/chief-agent/pull/588) merged as `f6023fe3`; `checks` run 49067690367 and `release` run 49068088217 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file and the running gateway name `f6023fe3`; `model.routes` shows `geminiKey: false` and the same routes as before.
+- **Inert.** Compose does not pass `GEMINI_API_KEY`. Enabling needs one Compose line and the key in the host's `.env` through a reviewed operator rollout, which is prepared on branch `ops/gemini-key-rollout` and not merged.
+- **Not measured.** Any call to the real Gemini API. The adapter is tested with mocked responses only; the list of what a live check must confirm is in the journal.
+- **Known limits.** Pi coding jobs need a direct Anthropic route, so `MODEL_PROVIDER=gemini` stops Pi coding. Haiku 5.5's stand-in is Neon, about 30 times Haiku's list price. The computed cost does not model the cache-write charge Google announced for 12 January 2027.
+
 ## A routine's command may stop its own routine (13 December 2026)
 
 - **Code.** `RoutineTools.call` in `src/routines.ts` allows a `routine_update` from a routine's command on its own routine, and nothing else from a command with no turn. `RoutineScheduler` keeps a command's output when that command stopped its own routine. `src/runtime.ts` tells the model. `evals/replay/run.ts` reports a scenario stopped by its own spending ceiling as such.

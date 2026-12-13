@@ -5,6 +5,8 @@
 - **Next:** a live check with the owner's key (the list in the journal), the full local check, independent review and release; then the key rollout, one Compose line and a reviewed `scripts/deploy-gemini-key.py` (not written yet).
 - **Limitation:** Pi coding jobs need a direct Anthropic route, so `MODEL_PROVIDER=gemini` or losing the Anthropic key stops Pi coding until a Gemini path is built.
 
+> **Update, 13 December 2026 (released):** live in `f6023fe3` (PR 588) and inert: the host's `model.routes` shows `geminiKey: false` and unchanged routes. Still to do: a live check of the adapter with the owner's key, then the key rollout on branch `ops/gemini-key-rollout`.
+
 # Upgrade plan and Phase 0 — in progress, 2 December 2026
 
 - **Direction (owner, 30 November 2026):** Chief owns the always-on machine it runs on and should be able to run anything there; coding boxes are extra compute, not an isolation layer. [The upgrade plan](docs/chief-computer-plan.md) turns that into phases and lists the decisions that are the owner's. This supersedes "No automatic shell execution" further down this file for the shell described in the plan; self-deployment is unchanged. No shell is built yet.
