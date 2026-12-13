@@ -6,6 +6,7 @@ import { runAlignment } from "./alignment.js";
 import { randomUUID } from "node:crypto";
 import { runAgentType } from "./agents.js";
 import { resolveAgentModel } from "./model-policy.js";
+import { keepsTurnReasoning } from "./model-router.js";
 import { projectObservation } from "./observations.js";
 import { action } from "./protocol.js";
 import { modelInput, REPORT_OPERATIONS } from "./agent-schema.js";
@@ -439,7 +440,8 @@ export class CustomAgent implements Agent {
                 ...req,
                 ...(historyAllowance === undefined ? {} : { historyAllowance }),
                 // Anthropic caches by exact prefix; earlier steps keep their reasoning (journal 108).
-                keepTurnReasoning: (model.model ?? "").startsWith("anthropic/"),
+                // Gemini direct needs them too (keepsTurnReasoning).
+                keepTurnReasoning: keepsTurnReasoning(model),
                 runtime: {
                   context: req.runtime?.context ?? "",
                   tools: offered,

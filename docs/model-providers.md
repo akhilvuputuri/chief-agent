@@ -2,6 +2,8 @@
 
 Chief has two model pathways: OpenRouter, which every call used until November 2026, and the Anthropic Messages API called directly with a Claude Console key. Both stay supported. Which one serves a call is decided per model when the gateway starts, from reviewed configuration and the presence of a key. See [journal 160](journey/160-direct-anthropic-provider.md) for why and what is still unverified.
 
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** a third pathway exists: the Gemini Developer API called directly with a Google AI Studio key. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, and `MODEL_PROVIDER` chooses where it starts. Tested with mocked responses; not yet verified against the real API; not released. See [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026).
+
 **State (11 November 2026):** the adapter merged as `a7c1993` (PR #441), tested with mocked requests and verified live against the real API with a temporary key on 11 November 2026 ([live verification](#live-verification-11-november-2026)); it is inert in production. The owner decided on 11 November 2026 to switch to the direct route, and the enabling change is prepared ([journal 161](journey/161-enabling-direct-anthropic.md)): the two Compose lines, `BASE` set in the rollout script, Chief's 32,000-token output allowance (also for the nightly learner and the judge), and Opus 5.5 for every Pi coding role with a 64,000-token reviewer. Not merged or rolled out yet: production has no `ANTHROPIC_API_KEY`, so every call still goes through OpenRouter. The live runs used a stand-in for OpenRouter and no Docker sandbox, so the real OpenRouter fallback and the production role mix remain unverified.
 
 > **Update, 11 November 2026, live:** the direct route is on in production from `ef825c4` (PR 442), and a live Opus 5.5 call went direct with no fallback. Details in [journal 161](journey/161-enabling-direct-anthropic.md).
@@ -13,6 +15,8 @@ Chief has two model pathways: OpenRouter, which every call used until November 2
 Every model the gateway builds goes through `ModelRouter.modelFor(slug)` in [`src/model-router.ts`](../src/model-router.ts): the main model, the media model, agents and research specialists, the nightly learner and judge, and the coding controller's model factory. The coding factory is the whole coding pathway: Pi and the Python squad sandboxes never hold a provider key and send every model call to the host proxy, which uses that factory.
 
 > **Update, 13 November 2026 ([journal 190](journey/190-pi-native-anthropic-protocol.md)):** Pi coding jobs no longer go through `modelFor` or its OpenRouter fallback. The host relays Pi's own Anthropic Messages requests with the direct route's key and prices (`ModelRouter.anthropicRoute`), and a Pi job or coding model choice without a direct Anthropic route is refused. The legacy coding workers keep the routing described here.
+
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** there are three pathways, not two. After the Anthropic step a model may have a Gemini direct step (a mapped `google/` model, or a slug with a Gemini stand-in, with `GEMINI_API_KEY` set), then OpenRouter. `MODEL_PROVIDER` also accepts `gemini`. The conditions below still decide the Anthropic step; the Gemini step's are in [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026). Not released.
 
 A slug goes **direct** only when all of these hold:
 
@@ -50,6 +54,8 @@ The adapter keeps the OpenRouter slug as the model name, so journals, settings, 
 
 > **Update, 11 November 2026 ([journal 164](journey/164-claude-models-everywhere.md)):** a fallback is no longer silent. Each direct failure that falls back sends the owner a Telegram message naming the fault, the model and when Chief tries Claude directly again; at most one message per fault an hour, the next counting the fallbacks it held back. Calls skipped during a cooldown send nothing. A rate limit now cools only the model that hit it, since Anthropic limits each model separately; the table's "every model" for `rate_limit` is out of date. To fail instead of falling back, set `"fallback": false` under `providers.anthropic`. A gateway that starts with `MODEL_PROVIDER=anthropic` while the main model is not direct (no key, or a price above the ceilings) also tells the owner, once per start.
 
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** with a Gemini key the next step after a failed Anthropic call may be Gemini, serving the Claude slug through its stand-in, rather than OpenRouter. Gemini has its own cooldown, and the owner's notice names the failing provider and the next one. Not released.
+
 With `fallback: true` in the policy (the committed value), a direct failure classified **before any output** retries once on OpenRouter for the same slug. A failure after output has started, any other error, or a call the caller has aborted surfaces as the direct error, and the caller's normal retry rules apply. If `OPENROUTER_API_KEY` were empty there would be nothing to fall back to.
 
 | Fault         | Classified from                                                                                      | Cooldown                                             | Applies to      |
@@ -70,6 +76,8 @@ A 413 (`request_too_large`) is deliberately unclassified: OpenRouter would send 
 - **Startup:** `model.routes` (info) logs `modelProvider`, `anthropicKey` (presence only, never the key) and the route of each role: `mainRoute`, `standardRoute`, `fastRoute`, `judgeRoute`, `mediaRoute`.
 
 > **Update, 13 November 2026 ([journal 183](journey/183-can-the-judge-be-trusted.md)):** `model.routes` also logs `judgeSecondRoute`, the route of the model that cross-checks a nightly sample of the memory judge's verdicts. With `openai/gpt-6.1-sol` it is `openrouter`: a deliberate, logged use of OpenRouter, not a fallback, so no fallback alert is sent for it. That model is sent learned facts and the owner messages they cite, not tool calls or replies.
+
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `model.routes` also logs `geminiKey` (presence only), and any route may be `gemini-direct`; `model.provider_fallback` gains `from` and `to`; `gen_ai.provider.name` is `gcp.gemini` on the Gemini route; Gemini charges are labelled `gemini-main`. Not released.
 
 - **Failures:** direct `model.failed` lines carry `route`, `errorType` and `errorCode`, and, for a complete response refused after it was billed, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `reasoningTokens` and `costUsd` (numbers only). An aborted direct call logs the abort reason only, with no route: the adapter rethrows the caller's `signal.reason` unchanged, so the logging site cannot tell which pathway it was.
 - **Fallback:** `model.provider_fallback` (warn) with `model`, `reason` (the fault), `cooldownS`, `httpStatus`, and the API's `errorType` (one of its fixed error types, such as `invalid_request_error`) and `errorCode` (a stable snake_case code such as `organization_not_enrolled_in_beta`) when present. Never provider message text. It is logged only when a direct attempt fails, not for calls skipped during a cooldown. Direct `model.failed` lines carry `errorType` and `errorCode` too.
@@ -192,6 +200,8 @@ None of this has been verified on the enabled production gateway; the [live veri
 
 ## Switching back
 
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `MODEL_PROVIDER` can also be `gemini`, which skips direct Anthropic and starts at Gemini. Removing the Anthropic key with a Gemini key present sends the Claude slugs to their Gemini stand-in instead of OpenRouter. Either stops Pi coding, which needs a direct Anthropic route. See [switching](#switching-between-providers). Not released.
+
 - **Through a release (preferred):** set `"MODEL_PROVIDER": "openrouter"` in `config/runtime.json` in an ordinary reviewed PR. Compose does not pass `MODEL_PROVIDER`, so the file is authoritative and the next release applies it. A `MODEL_PROVIDER` line in the server `.env` has no effect for the same reason.
 - **Without a release:** remove `ANTHROPIC_API_KEY` from the server `.env` and recreate the gateway through the operator connection.
 - **One model only:** remove its entry from `providers.anthropic.models` in a reviewed PR.
@@ -232,3 +242,98 @@ Measured on 11 November 2026 with a temporary Claude Console key, running the co
 
 - **Decided 11 November 2026 ([journal 161](journey/161-enabling-direct-anthropic.md)):** switch to the direct route; Chief's output allowance 32,000 tokens (it was 8,000, which in the live runs failed 3 of 6 deliberately hard prompts as an empty response, every token spent thinking); the coding reviewer 64,000 (was 16,000); Opus 5.5 for the Pi planner and coder too (the coder's 128,000 allowance is unchanged; in the live runs one trivial call under it spent 91k output tokens, $1.82). Later that day the owner asked for 32,000 for the nightly learner's review pass (was 8,000), its procedure pass (was 16,000) and the judge (was 8,000) too; their 5-minute call limit is unchanged and may make the full allowance unreachable. The Python squad profile is unchanged.
 - **Pending: two cache-cost behaviours in the runtime, found during the live run and deferred** (they predate the direct route and affect OpenRouter too): a host notice appended to the turn as a user message invalidates the cache from that point; and a child's final call, which offers only its report tool, changes the tool list and so misses the cache (and drops every thinking block) on that call.
+
+## Gemini direct and the provider chain (13 December 2026)
+
+Added in this change (not yet merged); see [journal 239](journey/239-gemini-direct-provider.md). The owner asked on 13 December 2026 for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy way to switch. **State:** tested with mocked responses; not yet verified against the real API; not released. Inert in production even once released, because Compose does not pass `GEMINI_API_KEY` ([enabling](#enabling-gemini)).
+
+### The chain
+
+`ModelRouter.modelFor(slug)` in [`src/model-router.ts`](../src/model-router.ts) builds an ordered list of steps for each model when the gateway starts:
+
+1. **Anthropic direct**, under the conditions in [How a model is routed](#how-a-model-is-routed).
+2. **Gemini direct**, when `MODEL_PROVIDER` is `anthropic` or `gemini`, `GEMINI_API_KEY` is set, the slug is mapped under `providers.gemini.models` or has a stand-in under `providers.gemini.standIns`, and the Gemini model's list prices fit the price ceilings.
+3. **OpenRouter**, for the slug the policy names (never the stand-in), when the previous step's provider section has `"fallback": true` and `OPENROUTER_API_KEY` is set.
+
+Each step is tried once. Only a failure before any model output (a classified provider fault) moves the call to the next step, and never once the caller has aborted, so no output is repeated. A refusal, a failure after output started, or any other error surfaces from the step that produced it. A provider section with `"fallback": false` ends the chain at that provider: with it under `providers.anthropic`, the Gemini and OpenRouter steps are left out. A model with no direct step is the plain OpenRouter adapter, as before; a model with one step and nothing after it is that step's adapter alone.
+
+A generation served by a later step carries in its usage `fallback_from` (the first step that failed or was skipped during a cooldown), `fallback_reason`, `fallback_cooldown: true` when a cooldown caused it, and `fallback_chain` (the steps passed over) when there were two.
+
+### Switching between providers
+
+`MODEL_PROVIDER` names where the fixed order starts:
+
+| Value                 | Steps                                         |
+| --------------------- | --------------------------------------------- |
+| `anthropic` (default) | Anthropic direct, Gemini direct, OpenRouter   |
+| `gemini`              | Gemini direct, OpenRouter (Anthropic skipped) |
+| `openrouter`          | OpenRouter only                               |
+
+A direct step is inert without its key and its policy entry. With `anthropic` and a Gemini key but no Anthropic key, the Claude slugs are served by their Gemini stand-in.
+
+To switch, change one line in `config/runtime.json` (`"MODEL_PROVIDER": "gemini"`, for example) through an ordinary reviewed release. Compose does not pass `MODEL_PROVIDER`, so the file is authoritative and a server `.env` line has no effect. Starting with `MODEL_PROVIDER=gemini` while the main model has no Gemini route (no key, or a price above the ceilings) tells the owner once per start, as the Anthropic case does. Pi coding needs a direct Anthropic route ([journal 190](journey/190-pi-native-anthropic-protocol.md)), so `gemini`, `openrouter` or a missing Anthropic key stops Pi coding jobs.
+
+### Policy and stand-ins
+
+`providers.gemini` in [`config/model-policy.json`](../config/model-policy.json):
+
+- `fallback`: whether a Gemini failure before output moves on to OpenRouter (`true` as committed).
+- `models`: a `google/` slug mapped to the native `id` and the list prices in $ per million tokens. Today `google/gemini-4-neon` → `gemini-4-neon`, $3 input, $15 output, $0.15 cached read. There is no cache-write price, because implicit caching has none today.
+- `standIns`: the Gemini model that serves another vendor's slug when Gemini is a step in its chain. Today the three Claude slugs (`anthropic/claude-opus-5.5`, `-sonnet-5.5`, `-haiku-5.5`) → `google/gemini-4-neon`. Every stand-in must be a mapped model; the policy refuses one that is not.
+
+A slug with neither a mapping nor a stand-in never goes to Gemini: the second judge (`openai/gpt-6.1-sol`) stays on OpenRouter. The price ceilings ($4/$20) are checked against the Gemini model's list price, not the requested slug's. A stand-in serves a different model under the requested slug: `Generation.model` is the Gemini slug and `usage.route` is `gemini-direct`, while journals and settings keep the requested slug.
+
+### The Gemini adapter
+
+`GeminiDirect` in [`src/gemini.ts`](../src/gemini.ts) uses plain `fetch` (no new dependency) against `https://generativelanguage.googleapis.com/v1beta/models/<id>:streamGenerateContent?alt=sse`, with the key only in the `x-goog-api-key` header.
+
+- **Request:** leading system messages become `systemInstruction`; consecutive same-role turns merge, because roles must alternate; assistant tool calls become `functionCall` parts (with their ids) and tool results `functionResponse` parts, grouped at the front of their user turn in call order; images in `data:` URLs become `inlineData` (any other image form becomes a short text note); a mid-conversation system message becomes a `<system-reminder>` text in a user turn. Tools are sent as `functionDeclarations` with `parametersJsonSchema`, names unchanged. Effort low, medium and high maps to `thinkingLevel` LOW, MEDIUM and HIGH, with `includeThoughts: false`. Nothing is sent for caching: `cacheBreaks`, `sessionId` and `cacheKey` are ignored, and Gemini's implicit caching applies on its own.
+- **Thought signatures:** Gemini 4 returns signatures on parts and expects them back. They are stored in `reasoning_details` as `gemini.thought_signature` entries, format `gemini-direct-v1`, with a `position` in Chief's stored order (`[text when non-empty, tool_calls…]`, as on the Anthropic route), and replayed on the same parts. The first function call of a model turn that has no signature, such as one another provider produced before a fallback, gets Google's documented placeholder. Gemini's entries are removed before every OpenRouter request, as Anthropic's are; the Anthropic adapter ignores them.
+- **Usage and cost:** OpenRouter-shaped. Prompt tokens are `promptTokenCount` plus `toolUsePromptTokenCount`; cached tokens are `cachedContentTokenCount`, counted inside the prompt; completion tokens are `candidatesTokenCount` plus `thoughtsTokenCount`. `cost` is computed from the policy's prices (uncached input, cached reads, output), and `route` is `gemini-direct`. It is a priced estimate, not a provider-reported amount. Spending is recorded under `gemini-main` ([cost controls](cost-controls.md#direct-anthropic-route)).
+- **Refusals:** a blocked prompt (`promptFeedback.blockReason`) or a finish reason of `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `LANGUAGE`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT` or `IMAGE_RECITATION` fails the call as non-transient `refusal`, discarding partial output. It is not a provider fault, so it never falls back.
+- **Other outcomes:** `MAX_TOKENS` is `length` (rejected under `requireComplete`); a stream that ends with no finish reason fails as transient `disconnected`; other finish reasons (such as `MALFORMED_FUNCTION_CALL`) fail as transient `malformed`, which the agent loop retries once; none of these falls back. A response that was billed is settled even when it fails.
+- **Errors:** status codes and the API's enum values (`errorType` from `error.status`, `errorCode` from a detail's `reason`, lower-cased) only; never provider message text or the key. Before any output a failure is classified as follows; an error event inside the stream is classified the same way by its code.
+
+| Fault         | Classified from                                         | Cooldown (Gemini's own)                                                                             | Applies to      |
+| ------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------- |
+| `auth`        | HTTP 401, or HTTP 400 with reason `API_KEY_INVALID`     | 600 s                                                                                               | every model     |
+| `billing`     | HTTP 402, or HTTP 400 with status `FAILED_PRECONDITION` | 600 s                                                                                               | every model     |
+| `permission`  | HTTP 403                                                | 600 s                                                                                               | that model only |
+| `not_found`   | HTTP 404                                                | 600 s                                                                                               | that model only |
+| `rate_limit`  | HTTP 429                                                | `retry-after`, else the `retryDelay` in the error details, clamped to 5–120 s (30 s without either) | that model only |
+| `unavailable` | HTTP 5xx, or a transport failure with nothing emitted   | none: each failing call moves on by itself                                                          | that call       |
+| `rejected`    | any other HTTP 400                                      | none: each failing call moves on by itself                                                          | that call       |
+
+### Cooldowns
+
+Each direct provider has its own per-process cooldown, with the rules in [Fallback and cooldowns](#fallback-and-cooldowns) and the journal 164 update there. An Anthropic key or billing fault never cools Gemini, and the reverse. A model-only fault on the Gemini step (a rate limit, an unknown or refused model) is recorded against the Gemini model that served it, not the requested slug: every Claude slug with the same stand-in shares that model's limits, so one fault makes them all skip Gemini for the window. During a cooldown that step is skipped and the call goes to the next step; skipped calls log nothing and send no notice. The owner's Telegram notice names the failing provider and the next one (for example "retrying it on Gemini (google/gemini-4-neon)"), at most once an hour per fault, serving model and failing provider.
+
+### Observability
+
+- **Startup:** `model.routes` adds `geminiKey` (presence only); each role's route may be `gemini-direct`.
+- **Fallback:** `model.provider_fallback` adds `from` and `to`, the step that failed and the step that serves the retry.
+- **Each call:** `model.completed` carries `route: "gemini-direct"` on Gemini calls and `fallbackFrom` with the first step that failed; `provider` is `Google AI Studio`.
+- **Traces:** `gen_ai.provider.name` is `gcp.gemini` on the Gemini route, completed or failed.
+- **Context:** earlier in-turn steps keep their reasoning for any model Gemini direct may serve (`keepsTurnReasoning`), because Gemini checks the signatures of the current turn's function calls.
+
+### Enabling Gemini
+
+Not yet possible in production. Like the Anthropic key ([Enabling it](#enabling-it)), it needs one Compose line in the gateway's environment, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`, and the key in the host's private `.env`. The automatic release refuses Compose changes, so this needs its own PR and a reviewed operator rollout script (`scripts/deploy-gemini-key.py`, not written yet). For local runs, set `GEMINI_API_KEY` in `.env`.
+
+Reported from the provider's documentation and the owner's AI Studio console on 13 December 2026, not measured: the project is on Tier 1 prepay, where Neon's limits are 1,000 requests and 2 million tokens a minute.
+
+### Adding another Gemini model
+
+1. Add the `google/` slug under `providers.gemini.models` with its native `id` (`gemini-…`) and list prices `input`, `output` and `cacheRead`, written out from Google's price list.
+2. To make it serve another vendor's slug, point that slug at it in `standIns`.
+3. A model priced above the ceilings is valid but never goes to Gemini. Do not raise the ceilings without an explicit owner request.
+4. Run `tests/model-policy.test.ts`, which pins the bundled map, and release through the normal reviewed path.
+
+### Limitations
+
+- Not verified against the real API. A live check is needed for: the SSE framing; `parametersJsonSchema` accepting Chief's tool schemas; `thinkingLevel: "MEDIUM"` being accepted by Neon; a user turn mixing tool results with a following text part; replayed call ids from other providers; the placeholder signature being accepted; signature replay positions; the usage field meanings (cached tokens inside `promptTokenCount`, thinking excluded from `candidatesTokenCount`); and the error body shapes for a bad key, a billing problem and a rate limit's retry delay.
+- Pi coding has no Gemini path (above).
+- A Gemini call that fails and moves on leaves its spending estimate unsettled beside the next step's charge, as on the Anthropic route.
+- Google says cache writes on Gemini 4 will cost 1.25 times the input rate from 12 January 2027 (reported); the computed cost does not model it.
+- Tool names with characters Gemini may reject are passed through unchanged.
+- Google recommends its newer Interactions API for new projects (reported); `generateContent` was chosen because Chief keeps its own history and the Interactions API stores conversations by default.

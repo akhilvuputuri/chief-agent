@@ -41,7 +41,7 @@ import {
   type ModelPolicy,
   type ModelTier,
 } from "./model-policy.js";
-import { ModelRouter } from "./model-router.js";
+import { keepsTurnReasoning, ModelRouter } from "./model-router.js";
 import { projectObservation } from "./observations.js";
 import { plugins } from "./plugin-registry.js";
 import type { PluginRegistry } from "./plugins.js";
@@ -539,9 +539,7 @@ export async function runTask(
               ? context(
                   {
                     ...turn,
-                    keepTurnReasoning: (o.model.model ?? "").startsWith(
-                      "anthropic/",
-                    ),
+                    keepTurnReasoning: keepsTurnReasoning(o.model),
                     runtime: { context: o.coordinator.context, tools: offered },
                   },
                   // Only text content is ever added to this transcript.
@@ -1020,6 +1018,7 @@ async function main() {
     openRouterKey: c.OPENROUTER_API_KEY,
     anthropicKey: c.ANTHROPIC_API_KEY,
     anthropicWorkspaceId: c.ANTHROPIC_WORKSPACE_ID,
+    geminiKey: c.GEMINI_API_KEY,
     ceilings: resolvePriceCeilings({
       input: c.OPENROUTER_MAX_INPUT_PRICE,
       output: c.OPENROUTER_MAX_OUTPUT_PRICE,

@@ -80,10 +80,16 @@ const schema = z.object({
   ANTHROPIC_WORKSPACE_ID: z
     .union([z.literal(""), z.string().regex(/^wrkspc_[A-Za-z0-9]+$/)])
     .default(""),
-  // "anthropic" sends models mapped in config/model-policy.json providers.anthropic direct
-  // to Anthropic when ANTHROPIC_API_KEY is set, and is inert without it; "openrouter" keeps
-  // every call on OpenRouter.
-  MODEL_PROVIDER: z.enum(["openrouter", "anthropic"]).default("anthropic"),
+  // Optional Google AI Studio key (src/model-router.ts). Set, models mapped or given a stand-in
+  // in config/model-policy.json providers.gemini can go direct to Gemini. Secret: environment
+  // only, never config/runtime.json.
+  GEMINI_API_KEY: z.string().default(""),
+  // Where the fixed order Anthropic direct, Gemini direct, OpenRouter starts (src/model-router.ts).
+  // "anthropic" uses all three, "gemini" skips Anthropic, "openrouter" keeps every call on
+  // OpenRouter. A direct step is inert without its key and its policy mapping.
+  MODEL_PROVIDER: z
+    .enum(["openrouter", "anthropic", "gemini"])
+    .default("anthropic"),
   AGENT_MODEL: z.string().default("openai/gpt-5.6-sol"),
   // Jev picks the tool domains per message; "off" uses the deterministic cues; "all" offers
   // every available domain on every call, so the cached tool list never changes (journal 107).

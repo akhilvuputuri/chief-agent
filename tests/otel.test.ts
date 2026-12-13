@@ -883,6 +883,25 @@ test("the provider name follows the pathway that served the call", () => {
     "anthropic",
   );
   assert.equal(span({ diagnostics: { httpStatus: 500 } }, true), "openrouter");
+  // Gemini direct, served or failed, is OpenTelemetry's Gemini Developer API name.
+  assert.equal(
+    span({ usage: { route: "gemini-direct", cost: 0.1 } }),
+    "gcp.gemini",
+  );
+  assert.equal(
+    span({
+      usage: {
+        route: "gemini-direct",
+        cost: 0.1,
+        fallback_from: "anthropic-direct",
+      },
+    }),
+    "gcp.gemini",
+  );
+  assert.equal(
+    span({ diagnostics: { route: "gemini-direct" } }, true),
+    "gcp.gemini",
+  );
   // AnthropicDirect's failure diagnostics carry both its route and its provider name.
   const failed = modelSpan({
     traceId: "0".repeat(32),

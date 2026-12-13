@@ -1,3 +1,9 @@
+# Gemini direct provider — tested, not yet released, 13 December 2026
+
+Branch `feat/gemini-provider` ([journal 239](journey/239-gemini-direct-provider.md)). The owner asked for Gemini as a third model pathway, because the Anthropic account stops being funded in mid January 2027. `src/gemini.ts` calls the Gemini Developer API with a Google AI Studio key, using Gemini 4 Neon. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, moving on only on a failure before any output; the Claude slugs are served on the Gemini step by a stand-in from `providers.gemini` in `config/model-policy.json`. `MODEL_PROVIDER` in `config/runtime.json` chooses where the chain starts (`anthropic`, `gemini` or `openrouter`). Tested with mocked responses; not yet verified against the real API. Inert in production even once released: Compose does not pass `GEMINI_API_KEY`. No database change.
+
+Next: a live check with the owner's key, the full local check, independent review and release; then the key rollout (one Compose line and a `scripts/deploy-gemini-key.py`, not written yet). Pi coding needs a direct Anthropic route, so `MODEL_PROVIDER=gemini` or losing the Anthropic key stops it until a Gemini path is built.
+
 # A scheduled script can switch itself off — released, 13 December 2026
 
 Live in `f6eca1bd` (PR 585, [journal 237](journey/237-a-command-stops-its-own-routine.md)). A routine's command may change or cancel its own routine, and what it printed is still acted on when it stops itself. No routine in production has done so yet.

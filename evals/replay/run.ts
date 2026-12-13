@@ -38,13 +38,18 @@ const maxDollars = Number(flag("max-dollars") ?? 5);
 if (!(maxDollars > 0)) throw new Error("--max-dollars must be positive");
 
 // The models and price ceilings the gateway would use (config/model-policy.json), reached
-// through the same router. Without ANTHROPIC_API_KEY every call goes through OpenRouter.
+// through the same router. Without ANTHROPIC_API_KEY or GEMINI_API_KEY every call goes
+// through OpenRouter; "anthropic" with only the Gemini key starts the chain at Gemini.
 const mainModel = resolveMainModel(process.env.AGENT_MODEL ?? "");
 const ceilings = resolvePriceCeilings({ input: 4, output: 20 });
 const router = new ModelRouter({
-  provider: process.env.ANTHROPIC_API_KEY ? "anthropic" : "openrouter",
+  provider:
+    process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY
+      ? "anthropic"
+      : "openrouter",
   openRouterKey: key,
   anthropicKey: process.env.ANTHROPIC_API_KEY ?? "",
+  geminiKey: process.env.GEMINI_API_KEY ?? "",
   ceilings,
 });
 
