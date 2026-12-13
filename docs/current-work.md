@@ -1,3 +1,11 @@
+# Gemini key rollout — prepared, not merged, 13 December 2026
+
+Branch `ops/gemini-key-rollout` ([journal 240](journey/240-enabling-the-gemini-route.md)). One Compose line, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`, and the reviewed operator rollout `scripts/deploy-gemini-key.py`, modelled on the Anthropic key rollout ([procedure](model-providers.md#gemini-key-rollout-procedure)). Offline tests only; not merged, not rolled out. Once merged, no other release can land until the rollout runs.
+
+Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
+
+> **Update, 13 December 2026:** the live check is done ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. What remains before merging: the owner's key in the host `.env`, `BASE` set to the live release, and independent review.
+
 # Gemini direct provider — verified against the real API, 13 December 2026
 
 The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.

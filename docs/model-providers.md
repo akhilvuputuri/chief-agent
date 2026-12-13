@@ -326,6 +326,101 @@ Not yet possible in production. Like the Anthropic key ([Enabling it](#enabling-
 
 Reported from the provider's documentation and the owner's AI Studio console on 13 December 2026, not measured: the project is on Tier 1 prepay, where Neon's limits are 1,000 requests and 2 million tokens a minute.
 
+> **Update, 13 December 2026 ([journal 240](journey/240-enabling-the-gemini-route.md)):** the enabling change is prepared on branch `ops/gemini-key-rollout`: the Compose line `GEMINI_API_KEY: ${GEMINI_API_KEY:-}` directly after the gateway's `ANTHROPIC_WORKSPACE_ID` line, and `scripts/deploy-gemini-key.py` with offline tests in `scripts/test-deploy-gemini-key.py`, following the [procedure below](#gemini-key-rollout-procedure). Prepared, not merged, not rolled out; `BASE` is still unset.
+
+### Gemini key rollout procedure
+
+`scripts/deploy-gemini-key.py` is the one-time reviewed operator rollout, modelled on the Anthropic [key rollout procedure](#key-rollout-procedure) (`scripts/deploy-anthropic-key.py`), with offline tests in `scripts/test-deploy-gemini-key.py`. Its `BASE` is the live release SHA, set in a reviewed commit before merging. The rollout is valid only while the host's `RELEASE` equals that SHA; the script refuses any other. If any other release lands before the rollout, `BASE` must be changed to that live SHA in a reviewed commit. The script refuses to run while `BASE` is unset, and the offline test fails if `compose.yaml` carries the line while `BASE` is unset.
+
+The release that `BASE` names must already contain the Gemini provider (journal 239). The Gemini route has not been verified against the real API ([limitations](#limitations-1)); that live check should come before the key reaches production.
+
+**What the script checks and does:**
+
+1. **Before anything changes:**
+   - `BASE` is set and the server's `RELEASE` matches it exactly;
+   - the private `.env` sets `GEMINI_API_KEY` to a non-empty value, using the last assignment as Compose does and counting `KEY=""` or a comment as empty. It checks presence only, with no format check; no value is ever printed, logged or written;
+   - the archive matches the exact requested commit and contains no unsafe entries (no `.env*` other than `.env.example`, `.git` or `RELEASE`);
+   - `db/` is unchanged, the trusted release handler (`scripts/cloud-release.py`) is unchanged, and `compose.yaml` differs from the live file only by the one line `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`, directly after the gateway's `ANTHROPIC_WORKSPACE_ID` line. The live file must contain that line exactly once and no `GEMINI_API_KEY`.
+2. **Then:**
+   - builds the candidate image first, and checks the baseline is healthy;
+   - refuses, without cancelling anything, while a run, pending conversation input, active coding job or pending coding cleanup exists; rerun it when idle;
+   - tags the previous image `:rollback`, stops the gateway, switches `compose.yaml` and the image, starts the gateway, checks health, then publishes the source and writes `RELEASE`.
+3. **On failure:** restores the previous application, source and Compose file and checks health; if that fails too, it stops and asks for operator inspection. It neither cancels nor replays owner work, and leaves the database alone.
+
+**Steps.** `HOST` is the pinned Lightsail operator SSH alias ([lightsail.md](lightsail.md)), `BASE_SHA` the live release SHA recorded in `BASE`, and `MERGE_SHA` the full merge commit of the enabling PR. Run from an up-to-date local checkout, except where marked "on the host".
+
+1. **Before merging the enabling PR,** confirm that the `BASE_SHA` release is live and healthy. Once the enabling PR is merged, no other release can land until the rollout has run, so a missing baseline cannot be fixed by an ordinary release afterwards.
+
+   ```sh
+   kite run release:status -- BASE_SHA
+   ssh HOST 'sudo cat /opt/hermes-companion/RELEASE'   # must print BASE_SHA
+   ```
+
+2. **Before merging,** the owner adds the key to `/opt/hermes-companion/.env` (root, mode 600) from a local private file holding `GEMINI_API_KEY=…`. The value travels over SSH standard input, never on a command line, in a log or in the chat. The leading newline guards against a `.env` without a final newline; Compose takes the last assignment, so remove any older `GEMINI_API_KEY` lines first if there are any. Until the rollout runs, the gateway does not receive it.
+
+   ```sh
+   { printf '\n'; cat ~/private/gemini.env; } | ssh HOST 'sudo sh -c "umask 077; cat >> /opt/hermes-companion/.env"'
+   ssh HOST 'sudo stat -c "%U %a" /opt/hermes-companion/.env'   # root 600
+   ```
+
+3. Run `python3 scripts/test-deploy-gemini-key.py`, get the PR independently approved, and merge it. Its automatic release refuses the Compose change; that is expected and changes nothing.
+4. Archive the exact merge commit and transfer it with the reviewed script:
+
+   ```sh
+   git fetch origin
+   git archive --format=tar -o /tmp/gemini-release.tar MERGE_SHA
+   git show MERGE_SHA:scripts/deploy-gemini-key.py > /tmp/deploy-gemini-key.py
+   scp /tmp/gemini-release.tar /tmp/deploy-gemini-key.py HOST:/tmp/
+   ```
+
+5. Check that the uploaded script is the merged file; the two digests must match:
+
+   ```sh
+   git show MERGE_SHA:scripts/deploy-gemini-key.py | shasum -a 256
+   ssh HOST 'sha256sum /tmp/deploy-gemini-key.py'
+   ```
+
+6. Run it when Chief is idle (it refuses, without cancelling anything, during a run, pending input or an active coding job; rerun it later):
+
+   ```sh
+   ssh HOST 'sudo python3 /tmp/deploy-gemini-key.py /tmp/gemini-release.tar MERGE_SHA'
+   ```
+
+   On success it prints `{"deployed": "<sha>", "healthy": true, "geminiKey": "configured"}`.
+
+7. Verify the exact `RELEASE`, health, and that the key reached the gateway, printing only the word "present". On the host (`ssh HOST`):
+
+   ```sh
+   sudo cat /opt/hermes-companion/RELEASE
+   curl -fsS http://127.0.0.1:3000/healthz
+   sudo docker compose --project-directory /opt/hermes-companion -p hermes-companion exec -T gateway sh -c 'test -n "$GEMINI_API_KEY" && echo present'
+   sudo rm /tmp/gemini-release.tar /tmp/deploy-gemini-key.py
+   ```
+
+   Then dispatch the normal release for the same commit, which should be a no-op redeploy. That confirms later automatic releases accept the installed Compose file.
+
+   ```sh
+   gh workflow run deploy.yml --ref main
+   kite run release:status -- MERGE_SHA
+   ```
+
+8. **First live checks:**
+   - **Startup:** `model.routes` shows `geminiKey: true`. With `MODEL_PROVIDER` `anthropic` and the Anthropic key present, every role's route stays `anthropic-direct` (`judgeSecondRoute` `openrouter`): a route names the first step of a model's chain, and Gemini is the second.
+   - **A Gemini-served call:** with that setting Gemini serves a call only after the Anthropic step fails before any output. It shows as `model.provider_fallback` with `from: anthropic-direct` and `to: gemini-direct`, followed by `model.completed` with `route: gemini-direct`, `fallbackFrom: anthropic-direct` and `provider` `Google AI Studio`, and a Telegram notice naming Gemini. The [observability](#observability) queries find them (fields in [Gemini observability](#observability-1)); the `models` query groups them under `Google AI Studio`:
+
+     ```sh
+     AWS_PROFILE=chief-logs kite run logs:cloudwatch -- event --event model.provider_fallback --since 1d
+     AWS_PROFILE=chief-logs kite run logs:cloudwatch -- models --since 2h
+     ```
+
+   - Every call on Gemini, rather than only fallbacks, needs `MODEL_PROVIDER` `gemini` in `config/runtime.json`, an ordinary reviewed release ([switching between providers](#switching-between-providers)); that stops Pi coding.
+
+**Until the script runs:** a merged `compose.yaml` change makes the automatic release refuse every later merge. Run it immediately after the merge.
+
+**Rollback:** the script's own failure path restores the previous state. To take Gemini out of every chain afterwards, remove `GEMINI_API_KEY` from the server `.env` and recreate the gateway through the operator connection, or, for the Claude slugs, remove their entries under `providers.gemini.standIns` in a reviewed PR. `MODEL_PROVIDER` `openrouter` also does it, but turns off direct Anthropic and Pi coding with it ([switching back](#switching-back)). The Compose line can stay, since an empty key keeps Gemini out of every chain.
+
+Never paste the key into a chat, a PR, a command line or a log. It belongs only in `/opt/hermes-companion/.env` on the host, as for every other secret ([configuration](configuration.md)).
+
 ### Adding another Gemini model
 
 1. Add the `google/` slug under `providers.gemini.models` with its native `id` (`gemini-…`) and list prices `input`, `output` and `cacheRead`, written out from Google's price list.
