@@ -1,3 +1,9 @@
+# Gemini stand-ins: Hydrogen for Haiku — released and inert, 13 December 2026
+
+Live in `1dfd6f6d` (PR 591, a dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)). On the Gemini step Opus and Sonnet are served by Neon and Haiku by Hydrogen. Production is unchanged: no Gemini key reaches the gateway.
+
+Still to do, with the owner: the live check of the adapter, the key in the host's `.env`, then the key rollout (draft PR 590). Pi coding on Gemini is unbuilt.
+
 # What a coding job could not say or do — tested, not yet released, 13 December 2026
 
 Branch `fix/coding-loop-retrospective` ([journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md)). A review of coding job cd6b97b4 (PR 584) found four things Chief's own harness got in the way of, and the owner asked for all four to be fixed:
