@@ -1,3 +1,9 @@
+# Gemini key rollout — prepared, not merged, 13 December 2026
+
+- **What ([journal 240](docs/journey/240-enabling-the-gemini-route.md), [procedure](docs/model-providers.md#gemini-key-rollout-procedure)):** one Compose line, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}` after the gateway's `ANTHROPIC_WORKSPACE_ID`, and the one-time reviewed operator rollout `scripts/deploy-gemini-key.py` (tests in `scripts/test-deploy-gemini-key.py`), a copy of the Anthropic key rollout with the names changed.
+- **State:** branch `ops/gemini-key-rollout`; offline tests only; not merged, not rolled out. `BASE` is unset, so the script refuses to run and one offline test fails until it is set.
+- **Preconditions before merging:** PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release SHA in a reviewed commit; independent review. Once merged, no other release can land until the rollout runs.
+
 # Gemini direct provider — tested, not yet released, 13 December 2026
 
 - **What ([journal 239](docs/journey/239-gemini-direct-provider.md), [model providers](docs/model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)):** a third model pathway, the Gemini Developer API with a Google AI Studio key (`GEMINI_API_KEY`), in `src/gemini.ts`. `ModelRouter` builds an ordered chain per model: Anthropic direct, Gemini direct, OpenRouter. Only a failure before any output moves on; `"fallback": false` ends the chain; each direct provider has its own cooldown. `providers.gemini` in `config/model-policy.json` maps `google/gemini-4-neon` and makes it the stand-in for the three Claude slugs. `MODEL_PROVIDER` (`config/runtime.json`) is `anthropic` (all three), `gemini` (skips Anthropic) or `openrouter`. The owner asked for this on 13 December because the Anthropic account stops being funded in mid January 2027.
