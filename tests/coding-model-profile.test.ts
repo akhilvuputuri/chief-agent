@@ -163,7 +163,7 @@ test("coding model-role commands snapshot new Pi jobs without changing existing 
       role: "coder",
       model: "openai/gpt-6.1-sol",
     }),
-    /not a Claude model Chief calls directly/,
+    /not a model Chief calls directly/,
   );
   assert.equal(f.creates(), 0);
   assert.equal(f.modelCalls(), 0);

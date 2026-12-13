@@ -1,3 +1,10 @@
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+- **What ([journal 241](docs/journey/241-pi-coding-on-gemini.md), [model providers](docs/model-providers.md#pi-coding-on-gemini-13-december-2026)):** a Pi coding job's model can be served by Gemini. The worker runs Pi's own Google client against `/coding/worker/:id/pi/{coder,reviewer}/v1beta/models/<id>:streamGenerateContent`; the host checks the request, sets the thinking level and output cap, adds `GEMINI_API_KEY` and relays the stream (`src/coding/pi-gemini.ts`, `piGenerate` in `src/coding/controller.ts`). A model uses Anthropic when that is its first direct step, else its Gemini mapping or stand-in; no fallback between them. The runtime pins Pi 1.10.0.
+- **State:** branch `feat/pi-coding-on-gemini`. Tested against stand-in servers; no coding request has reached the real Gemini API. Anthropic Pi jobs behave as before.
+- **Next:** review and release; build and pin the worker image; the key rollout (draft PR 590) and the journal's live checks; then `MODEL_PROVIDER` to `gemini`.
+- **Limitation:** a job on a worker image older than this change cannot run on Gemini until it is moved to the current image.
+
 # Gemini direct provider — tested, not yet released, 13 December 2026
 
 - **What ([journal 239](docs/journey/239-gemini-direct-provider.md), [model providers](docs/model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)):** a third model pathway, the Gemini Developer API with a Google AI Studio key (`GEMINI_API_KEY`), in `src/gemini.ts`. `ModelRouter` builds an ordered chain per model: Anthropic direct, Gemini direct, OpenRouter. Only a failure before any output moves on; `"fallback": false` ends the chain; each direct provider has its own cooldown. `providers.gemini` in `config/model-policy.json` maps `google/gemini-4-neon` and makes it the stand-in for the three Claude slugs. `MODEL_PROVIDER` (`config/runtime.json`) is `anthropic` (all three), `gemini` (skips Anthropic) or `openrouter`. The owner asked for this on 13 December because the Anthropic account stops being funded in mid January 2027.

@@ -474,3 +474,19 @@ Evidence boundary:
 - **Measured:** the timeline from GitHub's record of PR 584 and the code at `48ff5df0`.
 - **Tested:** the changed prompt, the report's answers, replies posted once, and the merge loop, with scripted models and a faked GitHub.
 - **Not measured:** a real job using any of the four; whether the GitHub App is allowed to resolve a thread; why the internal reviewer approved the first candidate.
+
+## A second provider for Pi jobs — 13 December 2026
+
+**What changed** ([journal 241](241-pi-coding-on-gemini.md)). A Pi job could reach its model only at Anthropic. It can now reach Gemini the same way: Pi's own Google client in the box, the host adding the key and relaying the stream. The runtime moved from Pi 1.5.2 to 1.10.0 for the catalogue entries.
+
+- **A second protocol showed which parts of the first were the protocol.** The queue for the job's model slot, the claim, cancellation, the deadline and the record did not depend on Anthropic. The request checks, the error shape, the stream reader and the pricing did. The split was found by adding the second route, not designed beforehand.
+- **Let the dependency say which client a model needs.** The worker is told the provider's own model id and looks it up in Pi's catalogue. A new assignment field would have had to stay readable by every pinned worker image.
+- **A model's limits come with the model.** The worker gave Pi the job's output allowance as the model's limit, which was right while every model allowed 128,000 tokens. Gemini 4 Neon allows 65,536, and Google refuses a request for more.
+- **The upgrade drifted a borrowed tool again.** Pi's `find` description now promises that `*.ts` matches at any depth; the worker's own `glob` did not do that. The same lesson as `grep` in Pi 1.5.2: after an upgrade, compare the text the model is sent.
+- **No fallback is a decision, with a cost.** A job stays on one provider because thinking and thought signatures do not cross providers (measured: Pi drops them). The cost is that a dead Anthropic key with `MODEL_PROVIDER=anthropic` stops Pi jobs until the provider is switched.
+
+Evidence boundary:
+
+- **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 17 refused request shapes; the Anthropic route's tests unchanged.
+- **Measured:** what Pi 1.10.0's Google client puts on the wire, and what it sends when a Claude session continues on Gemini.
+- **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.

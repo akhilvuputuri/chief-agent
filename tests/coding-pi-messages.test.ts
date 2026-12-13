@@ -720,7 +720,7 @@ test("Pi jobs and coding model choices must use a model Chief calls directly at 
   });
   await assert.rejects(
     f.start("unrouted"),
-    /Coding jobs call Claude directly at Anthropic, and unrouted\/model is not a Claude model Chief calls directly.*No job was started/,
+    /Coding jobs call their models directly at Anthropic or Gemini, and unrouted\/model is not a model Chief calls directly.*No job was started/,
   );
   const g = await fixture(t, {
     settings: { ...settings, limits: undefined, runtime: "pi" },
@@ -731,7 +731,7 @@ test("Pi jobs and coding model choices must use a model Chief calls directly at 
       role: "coder",
       model: "unrouted/model",
     }),
-    /unrouted\/model is not a Claude model Chief calls directly.*No setting was changed/,
+    /unrouted\/model is not a model Chief calls directly.*No setting was changed/,
   );
 });
 

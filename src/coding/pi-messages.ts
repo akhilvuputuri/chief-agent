@@ -92,12 +92,13 @@ export class MessagesRefusal extends Error {
 
 /**
  * The top-level fields Pi's Anthropic client sends for Claude Opus 5.5 and Sonnet 5.5
- * (pi-ai 1.5.2, `dist/api/anthropic-messages.js`, `buildParams`): model, messages, max_tokens,
+ * (pi-ai 1.10.0, `dist/api/anthropic-messages.js`, `buildParams`): model, messages, max_tokens,
  * stream, system, tools, thinking, output_config, and metadata or tool_choice only when its
  * caller sets them. `betas` is not a body field there: the SDK sends it as the anthropic-beta
  * header. `temperature` and `fallbacks` are never sent for these models, and `thread` (message
- * threads, pi-ai 1.5.1) only by the `anthropic` provider on api.anthropic.com or a model whose
- * compat asks for it; the worker's provider is neither. The box is untrusted,
+ * threads, pi-ai 1.5.1) only when the base URL is on api.anthropic.com (any provider, since
+ * pi-ai 1.6.0) or a model's compat asks for it; the worker's base URL is the host and its
+ * models' compat does not. The box is untrusted,
  * so anything else is refused: some fields (workspace_id, user_profile_id, betas) would be
  * lifted into headers by the SDK, and others turn on paid or server-side features.
  */
@@ -160,7 +161,7 @@ function assertClientTool(tool: unknown) {
 
 /**
  * The content blocks Pi's client builds (`convertMessages` and `convertContentBlocks` in
- * pi-ai 1.5.2 `dist/api/anthropic-messages.js`): user turns hold text, base64 images and
+ * pi-ai 1.10.0 `dist/api/anthropic-messages.js`): user turns hold text, base64 images and
  * tool results (whose content is a string or text and base64 image blocks; the images of a
  * failed tool's result follow the turn's tool results as text and image blocks); assistant turns
  * hold text, thinking, redacted thinking and tool calls; mid-conversation system messages hold
@@ -182,7 +183,7 @@ const MESSAGE_FIELDS: Record<string, Set<string>> = {
 
 /**
  * The keys Pi's client writes on each block (`convertMessages`, `convertToolResult`,
- * `convertContentBlocks` and the system prompt in `buildParams`, pi-ai 1.5.2): a block with
+ * `convertContentBlocks` and the system prompt in `buildParams`, pi-ai 1.10.0): a block with
  * any other key (`citations`, a `source` URL, `container`, server-tool fields) is refused, so
  * the untrusted box cannot turn on a feature by adding a key to a block of an allowed type.
  * `cache_control` is the breakpoint Pi puts on the last user or system block and on the

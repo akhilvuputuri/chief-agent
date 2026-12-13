@@ -230,7 +230,7 @@ function translate(messages: ModelMessage[]) {
   };
 }
 
-type UsageMetadata = {
+export type UsageMetadata = {
   promptTokenCount?: number;
   cachedContentTokenCount?: number;
   candidatesTokenCount?: number;
@@ -240,7 +240,7 @@ type UsageMetadata = {
 const count = (n: unknown) =>
   typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0;
 /** OpenRouter-shaped usage, priced from the configured per-million rates. */
-function geminiUsage(u: UsageMetadata, p: GeminiPrices) {
+export function geminiUsage(u: UsageMetadata, p: GeminiPrices) {
   // promptTokenCount already includes the cached tokens.
   const prompt = count(u.promptTokenCount) + count(u.toolUsePromptTokenCount);
   const cached = Math.min(count(u.cachedContentTokenCount), prompt);
@@ -341,6 +341,42 @@ type Mark =
   | { on: "text" }
   | { on: "call"; index: number }
   | { on: "empty"; textBefore: boolean; callsBefore: number };
+
+/**
+ * Sends one generateContent request exactly as given and returns Google's raw streamed
+ * response, for a caller that relays it unchanged (Pi coding workers,
+ * src/coding/pi-gemini.ts). The caller owns retries and reads the reply's status itself.
+ */
+export class GeminiGenerateGateway {
+  private readonly transport: typeof fetch;
+  private readonly baseURL: string;
+  constructor(
+    private key: string,
+    options: { transport?: typeof fetch; baseURL?: string } = {},
+  ) {
+    this.transport = options.transport ?? fetch;
+    this.baseURL =
+      options.baseURL ?? "https://generativelanguage.googleapis.com";
+  }
+  send(
+    nativeModel: string,
+    body: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    return this.transport(
+      `${this.baseURL}/v1beta/models/${nativeModel}:streamGenerateContent?alt=sse`,
+      {
+        method: "POST",
+        signal,
+        headers: {
+          "x-goog-api-key": this.key,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+}
 
 export class GeminiDirect implements ModelAdapter {
   readonly model: string;
