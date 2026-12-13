@@ -4,6 +4,8 @@
 - **State:** branch `ops/gemini-key-rollout`; offline tests only; not merged, not rolled out. `BASE` is unset, so the script refuses to run and one offline test fails until it is set.
 - **Preconditions before merging:** PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release SHA in a reviewed commit; independent review. Once merged, no other release can land until the rollout runs.
 
+  > **Update, 13 December 2026:** the live check is done ([journal 239](docs/journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); the key in the host `.env`, `BASE` and review remain.
+
 # Gemini direct provider — tested, not yet released, 13 December 2026
 
 - **What ([journal 239](docs/journey/239-gemini-direct-provider.md), [model providers](docs/model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)):** a third model pathway, the Gemini Developer API with a Google AI Studio key (`GEMINI_API_KEY`), in `src/gemini.ts`. `ModelRouter` builds an ordered chain per model: Anthropic direct, Gemini direct, OpenRouter. Only a failure before any output moves on; `"fallback": false` ends the chain; each direct provider has its own cooldown. `providers.gemini` in `config/model-policy.json` maps `google/gemini-4-neon` and makes it the stand-in for the three Claude slugs. `MODEL_PROVIDER` (`config/runtime.json`) is `anthropic` (all three), `gemini` (skips Anthropic) or `openrouter`. The owner asked for this on 13 December because the Anthropic account stops being funded in mid January 2027.
@@ -12,6 +14,8 @@
 - **Limitation:** Pi coding jobs need a direct Anthropic route, so `MODEL_PROVIDER=gemini` or losing the Anthropic key stops Pi coding until a Gemini path is built.
 
 > **Update, 13 December 2026 (released):** live in `f6023fe3` (PR 588) and inert: the host's `model.routes` shows `geminiKey: false` and unchanged routes. Still to do: a live check of the adapter with the owner's key, then the key rollout on branch `ops/gemini-key-rollout`.
+
+> **Update, 13 December 2026 (verified live):** the live check is done, from a development machine with the owner's key ([journal 239](docs/journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. Haiku's stand-in is now Hydrogen (PR 591). What remains is the key in the host's `.env` and the rollout in draft PR 590.
 
 # Upgrade plan and Phase 0 — in progress, 2 December 2026
 
@@ -91,6 +95,8 @@
 > **Update, 13 December 2026 (released):** live in `f6eca1bd` (PR 585). When running the replay suite, give `--max-dollars` 3 or more: a ceiling near 1 refuses a call by its worst case and the scenario stops (the runner now says so).
 
 > **Update, 13 December 2026 (coding loop, [journal 238](docs/journey/238-what-a-coding-job-could-not-say-or-do.md)):** on branch `fix/coding-loop-retrospective`, from a review of coding job cd6b97b4 (PR 584): a coder may show a plan when the owner asks for one, answers and resolves review threads through its report, and its summary reaches the owner whole; Devin's status is out of the merge gate by the owner's decision. Host and worker change together, so the release needs a worker image and pin with no coding job open. Still unread: that job's traces on the host.
+
+> **Update, 13 December 2026 (coding loop, released):** live in `e191b88e`: host change `8c519aad` (PR 586), worker image `sha256:5c55ed31…` pinned by `5f8fe019` (PR 592) with `537f6c79` and `90cb1dcc` both kept in `previousImages` (the earlier note to remove `90cb1dcc` still stands, once the host shows no open job on it). Not yet used by a real job, and the host was not read: check `coding.thread_answer_failed` in the logs after the first job that answers a review thread. Still unread: job cd6b97b4's traces.
 
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 

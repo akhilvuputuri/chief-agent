@@ -4,6 +4,22 @@ Branch `ops/gemini-key-rollout` ([journal 240](journey/240-enabling-the-gemini-r
 
 Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
 
+> **Update, 13 December 2026:** the live check is done ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. What remains before merging: the owner's key in the host `.env`, `BASE` set to the live release, and independent review.
+
+# Gemini direct provider — verified against the real API, 13 December 2026
+
+The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.
+
+Next, with the owner: the key in the host's `.env`, then the key rollout (draft PR 590: set `BASE`, review, merge, run). Pi coding on Gemini is unbuilt.
+
+# What a coding job could not say or do — released, 13 December 2026
+
+Live in `e191b88e`: the host change is `8c519aad` (PR 586) and the Pi worker image built from it, `sha256:5c55ed31…`, is pinned by `5f8fe019` (PR 592). See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md#release-closure--2026-12-13). A coder may show a plan when the owner asks for one, answers and resolves the review threads it dealt with, and its summary reaches the owner whole. Devin's status is out of the merge gate.
+
+Not yet used by a real job. The host was not read in the releasing session. `previousImages` keeps both `537f6c79` and `90cb1dcc`; drop `90cb1dcc` at a later pin once the host shows no open job on it.
+
+Next: watch the first job that answers a review thread; read job cd6b97b4's reviewer trace. With the owner: a second reviewer to replace Devin, and the all-day wording for `calendar_draft`.
+
 # Gemini stand-ins: Hydrogen for Haiku — released and inert, 13 December 2026
 
 Live in `1dfd6f6d` (PR 591, a dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)). On the Gemini step Opus and Sonnet are served by Neon and Haiku by Hydrogen. Production is unchanged: no Gemini key reaches the gateway.

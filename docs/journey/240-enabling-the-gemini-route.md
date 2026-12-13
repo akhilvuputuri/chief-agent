@@ -30,6 +30,8 @@ Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. I
 
 Offline tests only (above). Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API (the list in [journal 239](239-gemini-direct-provider.md#verification-and-outcome)); the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
 
+> **Update, 13 December 2026:** the live check is done ([journal 239](239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. What remains before merging: the owner's key in the host `.env`, `BASE` set to the live release, and independent review.
+
 ## Follow-up and next iteration
 
 After the rollout: the first live checks in the procedure (`model.routes` with `geminiKey: true`, and the first Gemini-served call in the logs). With `MODEL_PROVIDER` `anthropic`, Gemini serves only after an Anthropic fault, so the route may stay unused in production until one happens or the owner switches `MODEL_PROVIDER`.
