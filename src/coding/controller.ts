@@ -247,7 +247,7 @@ export class CodingController {
    * of every box started for it since then, from the boxes' own records (journal 193). The
    * owner asks by a Start, a resume (of a stopped job or a stopped PR), a reply that restarts
    * a stopped job, a fix request on its PR, or a message kept while it published; GitHub
-   * feedback from Devin or CI does not.
+   * feedback from reviewers or CI does not.
    */
   private async machineMs(job: CodingJob) {
     const used = await this.db.query(
@@ -1035,7 +1035,7 @@ export class CodingController {
               : job.stage === "manual_review" || job.stage === "merge_declined"
                 ? `This job's PR stopped for owner attention (${job.summary}). It will not continue automatically and Chief cannot merge it in this state; explain the reason, then the owner can act on GitHub or start a new job.`
                 : job.settings.prWorkflow === "owner_merge"
-                  ? "This job already has a PR and continues on its own: Chief handles Devin and MR feedback, runs review and CI again, then sends the owner a Merge / Keep open card. Main moving does not change it; a merge conflict is rebased onto main and reviewed again. Nothing to resume or revise; report its stage from coding_status."
+                  ? "This job already has a PR and continues on its own: Chief handles MR feedback, runs review and CI again, then sends the owner a Merge / Keep open card. Main moving does not change it; a merge conflict is rebased onto main and reviewed again. Nothing to resume or revise; report its stage from coding_status."
                   : job.settings.autoMerge
                     ? "This job already has a PR and continues through its automatic merge workflow; report its stage from coding_status."
                     : "This job already has a draft PR; it predates the owner-merge workflow, so it can only be merged on GitHub or replaced by a new job.",
@@ -3326,9 +3326,9 @@ export class CodingController {
             `${j.attempt_id}:pr`,
             published.tree ?? null,
             j.settings.autoMerge
-              ? "Draft PR prepared; checking CI, Devin and MR feedback before guarded merge."
+              ? "Draft PR prepared; checking CI and MR feedback before guarded merge."
               : j.settings.prWorkflow
-                ? "Draft PR prepared; collecting CI, Devin and MR feedback before asking the owner to merge."
+                ? "Draft PR prepared; collecting CI and MR feedback before asking the owner to merge."
                 : "Draft PR prepared; CI and independent review of its head remain required.",
             // The approved candidate's notice is folded into the status message, so the coder's
             // summary travels with the PR notice (journal 115).
@@ -3595,7 +3595,7 @@ export class CodingController {
           ? `${units(goal, 300)}\n\nCoder: ${id(j.settings.model)}. Reviewer: ${id(j.settings.reviewerModel)}.`
           : undefined;
         // Without the owner-merge workflow no Merge card repeats the coder's summary, so the
-        // first PR notice carries it (bounded like the Merge card).
+        // first PR notice carries it, whole like the Merge card.
         const coderSummary =
           !req &&
           !merge &&
@@ -3614,11 +3614,14 @@ export class CodingController {
           caption ??
             [
               `Coding job ${e.job_id}`,
+              // In full: the summary and the question are bounded where they are written
+              // (a report's summary is at most 4,000 characters), and a long message is
+              // sent in parts. A cut here once hid the coder's question (journal 238).
               typeof e.payload.summary === "string"
-                ? e.payload.summary.slice(0, 1500)
+                ? e.payload.summary
                 : undefined,
               typeof e.payload.question === "string"
-                ? e.payload.question.slice(0, 2000)
+                ? e.payload.question
                 : undefined,
               // The answers are listed in full too: a button may shorten its label.
               ask
@@ -3628,7 +3631,7 @@ export class CodingController {
                 : undefined,
               e.payload.url,
               typeof coderSummary === "string" && coderSummary
-                ? `Coder's own summary (not verified by Chief): ${Array.from(coderSummary).slice(0, 800).join("")}`
+                ? `Coder's own summary (not verified by Chief): ${coderSummary}`
                 : undefined,
             ]
               .filter(Boolean)

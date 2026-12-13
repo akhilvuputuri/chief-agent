@@ -89,6 +89,24 @@ export const codingAction = z.discriminatedUnion("operation", [
 ]);
 export type CodingAction = z.infer<typeof codingAction>;
 
+/** A coder's answer to one pull request review thread, as its report document holds it. */
+const threadAnswer = z
+  .object({
+    /** The id of a comment in the thread, as the review feedback gave it. */
+    comment: z.number().int().positive(),
+    reply: z.string().min(1).max(reportLimits.threadReply),
+    resolve: z.boolean(),
+  })
+  .strict();
+/**
+ * An answer as the job keeps it: with the hash of the done report it came from, so the host
+ * can tell an answer it already carried out from a later one, even with the same words.
+ */
+const savedThreadAnswer = threadAnswer
+  .extend({ report: z.string().regex(/^[a-f0-9]{64}$/) })
+  .strict();
+export type ThreadAnswer = z.infer<typeof savedThreadAnswer>;
+
 export const checkpoint = z
   .object({
     plan: z.string().max(reportLimits.document).default(""),
@@ -170,6 +188,9 @@ export const checkpoint = z
                 .regex(/^[^\n\r]*$/),
               { max: reportLimits.options },
             ).optional(),
+            threads: boundedArray(threadAnswer, {
+              max: reportLimits.threads,
+            }).optional(),
           })
           .strict()
           .refine((d) => {
@@ -180,6 +201,14 @@ export const checkpoint = z
             }
           }, "Report document identity/content invalid")
           .optional(),
+        /**
+         * The coder's answers to pull request review threads (journal 238), the latest for
+         * each comment and the latest answer last, kept across the review that replaces its
+         * report. The host carries them out once the candidate is published and CI has passed.
+         */
+        threads: boundedArray(savedThreadAnswer, {
+          max: reportLimits.threads,
+        }).optional(),
       })
       .strict()
       .optional(),
@@ -304,7 +333,7 @@ export const codingSettings = z
       .max(MAX_OUTPUT_TOKENS)
       .optional(),
     contextWindows: codingContextWindows.optional(),
-    /** Host-only: Pi PRs collect GitHub/Devin feedback, then merge only after the owner confirms. */
+    /** Host-only: Pi PRs collect GitHub review feedback, then merge only after the owner confirms. */
     prWorkflow: z.literal("owner_merge").optional(),
     /** Host-only: the sandbox commits, pushes its branch and opens the draft PR with a scoped agent token. */
     agentGit: z.boolean().optional(),

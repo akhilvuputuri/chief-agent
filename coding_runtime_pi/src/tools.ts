@@ -139,7 +139,7 @@ export function tools(
   list.push({
     name: "report",
     label: "Report",
-    description: `Hands your result to Chief and ends your turn. Use kind ${result}${role === "reviewer" ? " with verdict APPROVE or REQUEST_CHANGES" : ""} when finished: summary (at most ${reportLimits.summary} characters) and detail (the full ${role === "coder" ? "account of what you changed and how you tested it" : "findings"}, at most ${reportLimits.document} characters). Use kind ask only when you need the owner: ask is one short question of at most ${reportLimits.ask} characters, with up to ${reportLimits.options} options the owner can tap, each one line of at most ${reportLimits.option} characters; put any background in detail.`,
+    description: `Hands your result to Chief and ends your turn. Use kind ${result}${role === "reviewer" ? " with verdict APPROVE or REQUEST_CHANGES" : ""} when finished: summary (at most ${reportLimits.summary} characters) and detail (the full ${role === "coder" ? "account of what you changed and how you tested it" : "findings"}, at most ${reportLimits.document} characters). Use kind ask only when you need the owner: ask is one short question of at most ${reportLimits.ask} characters, with up to ${reportLimits.options} options the owner can tap, each one line of at most ${reportLimits.option} characters; put any background in detail.${role === "coder" ? ` With kind done, threads answers pull request review threads: for each, comment is the comment_id given in the review feedback, reply (at most ${reportLimits.threadReply} characters) is posted on that thread, and resolve true has Chief resolve it.` : ""}`,
     parameters: Type.Object({
       kind: Type.Union([Type.Literal(result), Type.Literal("ask")]),
       summary: Type.String({ minLength: 1 }),
@@ -156,6 +156,19 @@ export function tools(
         : {}),
       ask: Type.Optional(Type.String()),
       options: Type.Optional(Type.Array(Type.String())),
+      ...(role === "coder"
+        ? {
+            threads: Type.Optional(
+              Type.Array(
+                Type.Object({
+                  comment: Type.Integer({ minimum: 1 }),
+                  reply: Type.String({ minLength: 1 }),
+                  resolve: Type.Optional(Type.Boolean()),
+                }),
+              ),
+            ),
+          }
+        : {}),
     }),
     execute: async (_id, input) => {
       const r = input as Report;

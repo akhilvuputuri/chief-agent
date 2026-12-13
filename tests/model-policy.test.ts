@@ -243,7 +243,18 @@ test("the reviewed Gemini map names native IDs, prices and stand-ins, and reject
     ...neon,
     standIn: false,
   });
-  // Every Claude model the policy uses has a Gemini stand-in.
+  // Every Claude model the policy uses has a Gemini stand-in: Neon for Opus and Sonnet,
+  // the cheaper Hydrogen for Haiku (owner, 13 December 2026).
+  const hydrogen = {
+    servedModel: "google/gemini-4-hydrogen",
+    nativeModel: "gemini-4-hydrogen",
+    prices: { input: 1.5, output: 7.5, cacheRead: 0.075 },
+    fallback: true,
+  };
+  assert.deepEqual(resolveGeminiModel("google/gemini-4-hydrogen", bundled), {
+    ...hydrogen,
+    standIn: false,
+  });
   for (const slug of [
     bundled.main!,
     bundled.judge!,
@@ -252,9 +263,13 @@ test("the reviewed Gemini map names native IDs, prices and stand-ins, and reject
   ])
     assert.deepEqual(
       resolveGeminiModel(slug, bundled),
-      { ...neon, standIn: true },
+      {
+        ...(slug === "anthropic/claude-haiku-5.5" ? hydrogen : neon),
+        standIn: true,
+      },
       slug,
     );
+  assert.equal(bundled.agents!.tiers.fast, "anthropic/claude-haiku-5.5");
   // The second judge is another family on purpose: no stand-in, never Gemini.
   assert.equal(resolveGeminiModel(bundled.judgeSecond!, bundled), undefined);
   assert.equal(resolveGeminiModel("google/toString", bundled), undefined);

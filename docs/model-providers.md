@@ -283,6 +283,8 @@ To switch, change one line in `config/runtime.json` (`"MODEL_PROVIDER": "gemini"
 - `models`: a `google/` slug mapped to the native `id` and the list prices in $ per million tokens. Today `google/gemini-4-neon` → `gemini-4-neon`, $3 input, $15 output, $0.15 cached read. There is no cache-write price, because implicit caching has none today.
 - `standIns`: the Gemini model that serves another vendor's slug when Gemini is a step in its chain. Today the three Claude slugs (`anthropic/claude-opus-5.5`, `-sonnet-5.5`, `-haiku-5.5`) → `google/gemini-4-neon`. Every stand-in must be a mapped model; the policy refuses one that is not.
 
+  > **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)):** the owner chose Gemini 4 Hydrogen as Haiku 5.5's stand-in; Opus and Sonnet keep Neon. `models` now also maps `google/gemini-4-hydrogen` → `gemini-4-hydrogen` ($1.50 input, $7.50 output, $0.075 cached read per million tokens), so the `fast` tier's Gemini step is Hydrogen, with its own cooldown.
+
 A slug with neither a mapping nor a stand-in never goes to Gemini: the second judge (`openai/gpt-6.1-sol`) stays on OpenRouter. The price ceilings ($4/$20) are checked against the Gemini model's list price, not the requested slug's. A stand-in serves a different model under the requested slug: `Generation.model` is the Gemini slug and `usage.route` is `gemini-direct`, while journals and settings keep the requested slug.
 
 ### The Gemini adapter
