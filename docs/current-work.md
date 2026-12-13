@@ -1,6 +1,6 @@
 # Gemini direct provider — verified against the real API, 13 December 2026
 
-The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images and production. Production is still unchanged, with no Gemini key.
+The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.
 
 Next, with the owner: the key in the host's `.env`, then the key rollout (draft PR 590: set `BASE`, review, merge, run). Pi coding on Gemini is unbuilt.
 
