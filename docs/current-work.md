@@ -1,3 +1,11 @@
+# What a coding job could not say or do — released, 13 December 2026
+
+Live in `e191b88e`: the host change is `8c519aad` (PR 586) and the Pi worker image built from it, `sha256:5c55ed31…`, is pinned by `5f8fe019` (PR 592). See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md#release-closure--2026-12-13). A coder may show a plan when the owner asks for one, answers and resolves the review threads it dealt with, and its summary reaches the owner whole. Devin's status is out of the merge gate.
+
+Not yet used by a real job. The host was not read in the releasing session. `previousImages` keeps both `537f6c79` and `90cb1dcc`; drop `90cb1dcc` at a later pin once the host shows no open job on it.
+
+Next: watch the first job that answers a review thread; read job cd6b97b4's reviewer trace. With the owner: a second reviewer to replace Devin, and the all-day wording for `calendar_draft`.
+
 # Gemini stand-ins: Hydrogen for Haiku — released and inert, 13 December 2026
 
 Live in `1dfd6f6d` (PR 591, a dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)). On the Gemini step Opus and Sonnet are served by Neon and Haiku by Hydrogen. Production is unchanged: no Gemini key reaches the gateway.
