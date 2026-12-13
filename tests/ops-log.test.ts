@@ -357,13 +357,25 @@ test("model logs name the direct pathway, its fallbacks and the startup routes",
     const routes = sanitize("model.routes", "info", {
       modelProvider: "anthropic",
       anthropicKey: false,
-      mainRoute: "openrouter",
+      geminiKey: true,
+      mainRoute: "gemini-direct",
       fastRoute: "openrouter",
       judgeRoute: "anthropic-direct",
     })!;
     assert.equal(routes.anthropicKey, false);
+    assert.equal(routes.geminiKey, true);
+    assert.equal(routes.mainRoute, "gemini-direct");
     assert.equal(routes.judgeRoute, "anthropic-direct");
     assert.equal("dropped" in routes, false);
+    const moved = sanitize("model.provider_fallback", "warn", {
+      model: "anthropic/claude-opus-5.5",
+      reason: "billing",
+      from: "anthropic-direct",
+      to: "gemini-direct",
+    })!;
+    assert.equal(moved.from, "anthropic-direct");
+    assert.equal(moved.to, "gemini-direct");
+    assert.equal("dropped" in moved, false);
     assert.equal("dropped" in direct, false);
   } finally {
     log.restore();

@@ -11,6 +11,7 @@ import {
   resolveJudgeSecondModel,
   resolveMainModel,
   resolveAnthropicModel,
+  resolveGeminiModel,
   resolvePriceCeilings,
 } from "../src/model-policy.js";
 import { AnthropicDirect } from "../src/anthropic.js";
@@ -210,6 +211,7 @@ test("the reviewed Anthropic map lists native IDs and first-party prices, and no
         },
       },
       { anthropic: { fallback: "yes", models: {} } },
+      // A provider the policy does not know is refused.
       { openai: { fallback: true, models: {} } },
     ]) {
       writeFileSync(
@@ -222,6 +224,101 @@ test("the reviewed Anthropic map lists native IDs and first-party prices, and no
           message: "Invalid bundled model policy",
         },
         JSON.stringify(providers),
+      );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the reviewed Gemini map names native IDs, prices and stand-ins, and rejects anything else", () => {
+  const bundled = readModelPolicy();
+  const neon = {
+    servedModel: "google/gemini-4-neon",
+    nativeModel: "gemini-4-neon",
+    prices: { input: 3, output: 15, cacheRead: 0.15 },
+    fallback: true,
+  };
+  assert.deepEqual(resolveGeminiModel("google/gemini-4-neon", bundled), {
+    ...neon,
+    standIn: false,
+  });
+  // Every Claude model the policy uses has a Gemini stand-in.
+  for (const slug of [
+    bundled.main!,
+    bundled.judge!,
+    ...Object.values(bundled.agents!.tiers),
+    "anthropic/claude-sonnet-5.5",
+  ])
+    assert.deepEqual(
+      resolveGeminiModel(slug, bundled),
+      { ...neon, standIn: true },
+      slug,
+    );
+  // The second judge is another family on purpose: no stand-in, never Gemini.
+  assert.equal(resolveGeminiModel(bundled.judgeSecond!, bundled), undefined);
+  assert.equal(resolveGeminiModel("google/toString", bundled), undefined);
+  assert.equal(resolveGeminiModel("anthropic/toString", bundled), undefined);
+  assert.equal(
+    resolveGeminiModel("google/gemini-4-neon", {
+      schemaVersion: 1,
+      main: null,
+    }),
+    undefined,
+  );
+  // Its list price fits the reviewed ceilings, so it would actually route direct.
+  for (const entry of Object.values(bundled.providers!.gemini!.models)) {
+    assert.ok(entry.input <= bundled.priceCeilings!.input);
+    assert.ok(entry.output <= bundled.priceCeilings!.output);
+  }
+  const directory = mkdtempSync(join(tmpdir(), "chief-model-policy-"));
+  const file = join(directory, "model-policy.json");
+  const entry = { id: "gemini-4-neon", input: 3, output: 15, cacheRead: 0.15 };
+  const write = (gemini: unknown) =>
+    writeFileSync(
+      file,
+      JSON.stringify({ schemaVersion: 1, main: null, providers: { gemini } }),
+    );
+  try {
+    write({
+      fallback: false,
+      models: { "google/gemini-4-neon": entry },
+      standIns: { "anthropic/claude-opus-5.5": "google/gemini-4-neon" },
+    });
+    assert.equal(
+      resolveGeminiModel(
+        "anthropic/claude-opus-5.5",
+        readModelPolicy(pathToFileURL(file)),
+      )?.fallback,
+      false,
+    );
+    for (const gemini of [
+      { models: { "google/gemini-4-neon": entry } },
+      { fallback: true, models: { "anthropic/claude-opus-5.5": entry } },
+      {
+        fallback: true,
+        models: { "google/gemini-4-neon": { ...entry, id: "claude-opus-5-5" } },
+      },
+      {
+        fallback: true,
+        models: { "google/gemini-4-neon": { ...entry, id: "Gemini 4" } },
+      },
+      {
+        fallback: true,
+        models: { "google/gemini-4-neon": { ...entry, cacheWrite: 1 } },
+      },
+      {
+        fallback: true,
+        models: { "google/gemini-4-neon": entry },
+        standIns: { "anthropic/claude-opus-5.5": "google/gemini-9" },
+      },
+      { fallback: true, models: {}, extra: 1 },
+    ]) {
+      write(gemini);
+      assert.throws(
+        () => readModelPolicy(pathToFileURL(file)),
+        { message: "Invalid bundled model policy" },
+        JSON.stringify(gemini),
       );
     }
   } finally {

@@ -37,6 +37,22 @@
           "cacheWrite": 0.125
         }
       }
+    },
+    "gemini": {
+      "fallback": true,
+      "models": {
+        "google/gemini-4-neon": {
+          "id": "gemini-4-neon",
+          "input": 3,
+          "output": 15,
+          "cacheRead": 0.15
+        }
+      },
+      "standIns": {
+        "anthropic/claude-opus-5.5": "google/gemini-4-neon",
+        "anthropic/claude-sonnet-5.5": "google/gemini-4-neon",
+        "anthropic/claude-haiku-5.5": "google/gemini-4-neon"
+      }
     }
   }
 }

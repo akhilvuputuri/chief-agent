@@ -66,6 +66,7 @@ import {
   resolvePriceCeilings,
   readModelPolicy,
   resolveAnthropicModel,
+  resolveGeminiModel,
 } from "./model-policy.js";
 import { recoverRuntime } from "./execution.js";
 import { TelegramViews } from "./telegram-views.js";
@@ -176,9 +177,9 @@ const priceCeilings = resolvePriceCeilings({
   input: c.OPENROUTER_MAX_INPUT_PRICE,
   output: c.OPENROUTER_MAX_OUTPUT_PRICE,
 });
-// Every model call's provider: OpenRouter, or Anthropic direct for policy-mapped models
-// once ANTHROPIC_API_KEY is set (src/model-router.ts).
-// Tells the owner when a Claude call falls back to OpenRouter; Telegram is wired in below.
+// Every model call's providers: Anthropic direct and Gemini direct for policy-mapped models
+// once their keys are set, then OpenRouter (src/model-router.ts).
+// Tells the owner when a direct call falls back to the next provider; Telegram is wired in below.
 const fallbackAlerts = new FallbackAlerts();
 const models = new ModelRouter({
   onFallback: (notice) => fallbackAlerts.notice(notice),
@@ -186,6 +187,7 @@ const models = new ModelRouter({
   openRouterKey: c.OPENROUTER_API_KEY,
   anthropicKey: c.ANTHROPIC_API_KEY,
   anthropicWorkspaceId: c.ANTHROPIC_WORKSPACE_ID,
+  geminiKey: c.GEMINI_API_KEY,
   ceilings: priceCeilings,
 });
 const db = connect(c.DATABASE_URL);
@@ -1781,7 +1783,7 @@ opsLog("gateway.started", "info", { nodeVersion: process.version });
 opsLog("config.loaded", "info", {
   envSettings: c.overridden,
 });
-// The effective provider per model role, and whether an Anthropic key is present (never it).
+// The effective provider per model role, and whether each direct key is present (never it).
 const tierModel = (tier: "fast" | "standard") => {
   try {
     return resolveAgentModel(tier, mainModel).model;
@@ -1794,6 +1796,7 @@ const routeOf = (model: string | undefined) =>
 opsLog("model.routes", "info", {
   modelProvider: c.MODEL_PROVIDER,
   anthropicKey: !!c.ANTHROPIC_API_KEY,
+  geminiKey: !!c.GEMINI_API_KEY,
   mainRoute: routeOf(mainModel),
   standardRoute: routeOf(tierModel("standard")),
   fastRoute: routeOf(tierModel("fast")),
@@ -1801,15 +1804,29 @@ opsLog("model.routes", "info", {
   judgeSecondRoute: routeOf(judgeSecondModel),
   mediaRoute: routeOf(c.MEDIA_MODEL || mainModel),
 });
-// The direct route meant to be on but off for the main model is a silent switch to OpenRouter
-// (owner request, journal 164): say so once per start, without the key or its absence detail.
+// A direct route meant to be on but off for the main model is a silent switch to the next
+// provider (owner request, journal 164): say so once per start, without the key or its absence
+// detail.
+const mainRoute = routeOf(mainModel);
+const nextProvider =
+  mainRoute === "gemini-direct"
+    ? "Gemini, which uses your Gemini credit"
+    : "OpenRouter, which uses OpenRouter credit";
 if (
   c.MODEL_PROVIDER === "anthropic" &&
   resolveAnthropicModel(mainModel, readModelPolicy()) &&
-  routeOf(mainModel) !== "anthropic-direct"
+  mainRoute !== "anthropic-direct"
 )
   void notifyOwner(
-    `Chief started without the direct Claude route for ${mainModel}: ${c.ANTHROPIC_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Anthropic API key"}. Every Claude call is going through OpenRouter, which uses OpenRouter credit.`,
+    `Chief started without the direct Claude route for ${mainModel}: ${c.ANTHROPIC_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Anthropic API key"}. Every Claude call is going through ${nextProvider}.`,
+  );
+if (
+  c.MODEL_PROVIDER === "gemini" &&
+  resolveGeminiModel(mainModel, readModelPolicy()) &&
+  mainRoute !== "gemini-direct"
+)
+  void notifyOwner(
+    `Chief started without the direct Gemini route for ${mainModel}: ${c.GEMINI_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Gemini API key"}. Every call for it is going through ${nextProvider}.`,
   );
 // Low-rate liveness record: its absence in CloudWatch means the gateway or the
 // log path stopped, not that nothing happened.

@@ -981,12 +981,11 @@ export function modelSpan(s: ModelSpanInput): ExportSpan {
     error: failed,
     attributes: {
       "gen_ai.operation.name": "chat",
-      // The direct pathway marks its usage (src/model-router.ts); a fallback is OpenRouter's.
-      "gen_ai.provider.name":
-        usage?.route === "anthropic-direct" ||
-        (failed && diagnostics?.route === "anthropic-direct")
-          ? "anthropic"
-          : "openrouter",
+      // A direct pathway marks its usage (src/model-router.ts); a fallback names whichever
+      // step served it. gcp.gemini is OpenTelemetry's name for the Gemini Developer API.
+      "gen_ai.provider.name": routeProvider(
+        usage?.route ?? (failed ? diagnostics?.route : undefined),
+      ),
       "gen_ai.request.model": requested ?? served,
       "gen_ai.response.model": served,
       "gen_ai.usage.input_tokens": finiteCount(usage?.prompt_tokens),
@@ -1340,6 +1339,12 @@ const finiteCount = (v: unknown) => {
   const n = finiteNumber(v);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
 };
+const routeProvider = (route: unknown) =>
+  route === "anthropic-direct"
+    ? "anthropic"
+    : route === "gemini-direct"
+      ? "gcp.gemini"
+      : "openrouter";
 
 function failureType(data: Record<string, unknown>) {
   const diagnostics = data.diagnostics as Record<string, unknown> | undefined;

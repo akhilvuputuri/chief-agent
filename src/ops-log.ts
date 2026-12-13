@@ -75,10 +75,13 @@ const fields: Record<string, Shape> = {
   /** Prompt tokens written to the provider's cache (OpenRouter prompt_tokens_details). */
   cacheWriteTokens: "count",
   reasoningTokens: "count",
-  /** Which pathway served a call (src/model-router.ts): anthropic-direct or openrouter. */
+  /** Which pathway served a call (src/model-router.ts): anthropic-direct, gemini-direct or openrouter. */
   route: "code",
-  /** model.completed after a direct Anthropic failure: the pathway it fell back from. */
+  /** model.completed after a direct failure: the first pathway it fell back from. */
   fallbackFrom: "code",
+  /** model.provider_fallback: the pathway that failed and the one that serves the retry. */
+  from: "code",
+  to: "code",
   /** A direct call that retried once without its rejected thinking replay. */
   replayDropped: "bool",
   /** model.provider_fallback: seconds the direct pathway stays off. */
@@ -86,6 +89,7 @@ const fields: Record<string, Shape> = {
   /** model.routes at startup: MODEL_PROVIDER, key presence and each role's pathway. */
   modelProvider: "name",
   anthropicKey: "bool",
+  geminiKey: "bool",
   mainRoute: "code",
   standardRoute: "code",
   fastRoute: "code",

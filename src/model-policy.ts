@@ -69,6 +69,35 @@ const schema = z
             ),
           })
           .strict(),
+        // Gemini direct (Google AI Studio key), the step after Anthropic direct and before
+        // OpenRouter. `standIns` names the Gemini model that serves another vendor's slug when
+        // Gemini is a step in its chain; a slug with neither a mapping nor a stand-in never goes
+        // to Gemini (the different-family second judge stays on OpenRouter).
+        gemini: z
+          .object({
+            // Continue to the next step when the direct call fails before any output.
+            fallback: z.boolean(),
+            models: z.record(
+              modelId.refine((m) => m.startsWith("google/")),
+              z
+                .object({
+                  id: z.string().regex(/^gemini-[a-z0-9.-]{1,80}$/),
+                  input: listPrice,
+                  output: listPrice,
+                  cacheRead: listPrice,
+                })
+                .strict(),
+            ),
+            standIns: z.record(modelId, modelId).optional(),
+          })
+          .strict()
+          .refine(
+            (g) =>
+              Object.values(g.standIns ?? {}).every((m) =>
+                Object.hasOwn(g.models, m),
+              ),
+            "every stand-in must be a mapped Gemini model",
+          ),
       })
       .partial()
       .strict()
@@ -164,4 +193,38 @@ export function resolveAnthropicModel(
   if (!section || !Object.hasOwn(section.models, model)) return undefined;
   const { id, ...prices } = section.models[model]!;
   return { nativeModel: id, prices, fallback: section.fallback };
+}
+
+export type GeminiRoute = {
+  /** The google/ slug of the Gemini model that serves the call. */
+  servedModel: string;
+  nativeModel: string;
+  prices: { input: number; output: number; cacheRead: number };
+  fallback: boolean;
+  /** True when Gemini serves another vendor's slug. */
+  standIn: boolean;
+};
+
+/** The Gemini model that serves a slug: its own mapping, else its stand-in, else none. */
+export function resolveGeminiModel(
+  model: string,
+  policy: ModelPolicy = readModelPolicy(),
+): GeminiRoute | undefined {
+  const section = policy.providers?.gemini;
+  if (!section) return undefined;
+  const own = Object.hasOwn(section.models, model);
+  const served = own
+    ? model
+    : section.standIns && Object.hasOwn(section.standIns, model)
+      ? section.standIns[model]!
+      : undefined;
+  if (!served) return undefined;
+  const { id, ...prices } = section.models[served]!;
+  return {
+    servedModel: served,
+    nativeModel: id,
+    prices,
+    fallback: section.fallback,
+    standIn: !own,
+  };
 }
