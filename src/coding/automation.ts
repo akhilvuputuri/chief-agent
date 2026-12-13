@@ -324,6 +324,68 @@ export class CodingAutomation {
       owner: r.text,
     }));
   }
+  /**
+   * Carries out the coder's answers to review threads, each once (journal 238). What was done
+   * for an answer is Chief's own record (a `thread-answer:` event), never read back from the
+   * thread: a thread a person reopens stays open, and a later answer with the same words is
+   * still a new answer. Returns whether anything was written to GitHub.
+   */
+  private async answerThreads(j: CodingJob, target: MergeTarget) {
+    const r = this.repository;
+    const answers = j.checkpoint.piState?.threads ?? [];
+    if (
+      !answers.length ||
+      !r.openThreads ||
+      !r.replyToThread ||
+      !r.resolveThread
+    )
+      return false;
+    const key = (a: { report: string; comment: number }) =>
+      `thread-answer:${a.report.slice(0, 16)}:${a.comment}`;
+    const done = new Map<string, { replied?: boolean; done?: boolean }>(
+      (
+        await this.db.query(
+          "SELECT event_key,payload FROM coding_events WHERE job_id=$1 AND event_key LIKE 'thread-answer:%'",
+          [j.id],
+        )
+      ).rows.map((row: any) => [row.event_key, row.payload]),
+    );
+    const pending = answers.filter((a) => !done.get(key(a))?.done);
+    if (!pending.length) return false;
+    const record = (a: (typeof answers)[number], state: object) =>
+      this.db.query(
+        "INSERT INTO coding_events(job_id,event_key,payload,delivery) VALUES($1,$2,$3::jsonb,'suppressed') ON CONFLICT (job_id,event_key) DO UPDATE SET payload=EXCLUDED.payload",
+        [j.id, key(a), JSON.stringify(state)],
+      );
+    const open = await r.openThreads(target);
+    const taken = new Set<string>();
+    let wrote = false;
+    // The latest answer first: it is the one that speaks for its thread.
+    for (const a of [...pending].reverse()) {
+      const thread = open.find((t) => t.comments.includes(a.comment));
+      // Nothing to do for a thread that is resolved or not on this PR, or for an answer the
+      // coder has since replaced.
+      if (!thread || taken.has(thread.id)) {
+        await record(a, { done: true });
+        continue;
+      }
+      taken.add(thread.id);
+      // Recorded after the write, so a crash between the two posts the reply a second time
+      // instead of never; a reply that was recorded is never posted again.
+      if (!done.get(key(a))?.replied) {
+        await r.replyToThread(thread.id, a.reply);
+        await record(a, { replied: true, done: !a.resolve });
+        wrote = true;
+      }
+      if (a.resolve) {
+        if (!(await r.resolveThread(thread.id)))
+          throw new Error("GitHub did not confirm the thread resolved");
+        await record(a, { replied: true, done: true });
+        wrote = true;
+      }
+    }
+    return wrote;
+  }
   /** Keeps one answerable card for the current revision/head; lost or expired answers are re-offered. */
   private async offerMergeCard(j: CodingJob, d: Record) {
     const handledCount = (await this.handled(j, d)).size;
@@ -343,9 +405,9 @@ export class CodingAutomation {
             this.now().getTime()))
     )
       return;
-    const summary = Array.from(String(j.result?.summary ?? ""))
-      .slice(0, 800)
-      .join("");
+    // The coder's whole summary (at most 4,000 characters, the report's own bound): a cut
+    // once ended mid-word and hid what the coder had left for the owner (journal 238).
+    const summary = String(j.result?.summary ?? "");
     const paths = (j.result?.checkpoint.files ?? []).map((f) => f.path);
     const list = (found: string[]) =>
       `${found
@@ -378,7 +440,7 @@ export class CodingAutomation {
         `merge-approval:${j.revision}:${d.head}:${randomUUID()}`,
         JSON.stringify({
           summary: `**Ready to merge**\nCoder's own summary (not verified by Chief): ${summary}${warning}`,
-          question: `${cards.length ? "The PR state changed or the earlier card lapsed, so please confirm again. " : ""}Exact-head CI and Devin passed, ${handledCount} review comment(s) were handled, and the independent ${j.settings.reviewerModel} review approved the final candidate (coder: ${j.settings.model}). Merge this PR? Chief will merge only head ${d.head.slice(0, 12)} and then watch the release.`,
+          question: `${cards.length ? "The PR state changed or the earlier card lapsed, so please confirm again. " : ""}Exact-head CI passed, ${handledCount} review comment(s) were handled, and the independent ${j.settings.reviewerModel} review approved the final candidate (coder: ${j.settings.model}). Merge this PR? Chief will merge only head ${d.head.slice(0, 12)} and then watch the release.`,
           url: (j as any).pr_url,
           merge: { revision: j.revision, head: d.head, tree: d.tree },
         }),
@@ -549,20 +611,20 @@ export class CodingAutomation {
         await this.rebase(j, d, i.main);
         return;
       }
-      // Devin can start only after ready_for_review. Readiness is not merge approval.
+      // Outside reviewers see the PR only once it is ready. Readiness is not merge approval.
       if (i.draft) {
         await this.phase(
           j,
           d,
           "readying",
-          "Approved ordinary candidate is being marked ready for GitHub/Devin review.",
+          "Approved ordinary candidate is being marked ready for review on GitHub.",
         );
         await this.repository.ready(target);
         await this.phase(
           j,
           d,
           "awaiting_ci",
-          "PR ready; waiting for exact-head CI, Devin and MR feedback.",
+          "PR ready; waiting for exact-head CI and MR feedback.",
         );
         return;
       }
@@ -652,6 +714,16 @@ export class CodingAutomation {
                 },
               }))
           : [];
+        // An answer the coder wrote before a comment in this round existed no longer speaks
+        // for that comment's thread: it is dropped, and the coder answers the thread again
+        // with the new comment in front of it (journal 238).
+        if (pi && pi.threads) {
+          const reopened = new Set(
+            batch.flatMap((f) => ("thread" in f ? (f.thread ?? []) : [])),
+          );
+          pi.threads = pi.threads.filter((a) => !reopened.has(a.comment));
+          if (!pi.threads.length) delete pi.threads;
+        }
         const handled = [...done, ...batch.map((f) => f.id)];
         // An owner request is sent once: a retried or resumed round starts with no handled
         // list, and the request must not be fixed (and charged) again. It is marked in the
@@ -686,9 +758,33 @@ export class CodingAutomation {
         await this.manual(
           j,
           d,
-          "CI or Devin failed without readable actionable feedback; inspect the MR before continuing.",
+          "CI failed without readable actionable feedback; inspect the MR before continuing.",
         );
         return;
+      }
+      // The coder decided each review thread in its report (journal 238). Once the candidate
+      // that answers them is the PR's head and its CI has passed, its replies are posted and
+      // the threads it marked resolved are resolved. Nothing else in Chief closes a thread,
+      // so without this a fixed point left the PR waiting for someone to resolve it by hand.
+      let answersRefused = false;
+      if (i.checks === "passed" && (i.unresolvedThreads ?? 0) > 0) {
+        let wrote = false;
+        try {
+          wrote = await this.answerThreads(j, target);
+        } catch (error) {
+          // The thread stays open and the PR waits for it below, as it did before this
+          // existed, and the wait says so. A reply already recorded is not posted again.
+          answersRefused = true;
+          opsLog("coding.thread_answer_failed", "warn", {
+            ref: j.id,
+            ...errorFields(error),
+          });
+        }
+        if (wrote) {
+          // The next reading sees the threads as they now are.
+          await this.touch(j);
+          return;
+        }
       }
       if (
         i.checks !== "passed" ||
@@ -735,7 +831,7 @@ export class CodingAutomation {
                   summary:
                     (i.unresolvedThreads ?? 0) > 0
                       ? "This PR has waited an hour for review threads to be resolved; Chief keeps waiting."
-                      : "This PR has waited an hour for CI, Devin or mergeability; Chief keeps waiting.",
+                      : "This PR has waited an hour for CI or mergeability; Chief keeps waiting.",
                   url: (j as any).pr_url,
                 }),
               ],
@@ -747,8 +843,8 @@ export class CodingAutomation {
           d,
           "awaiting_ci",
           (i.unresolvedThreads ?? 0) > 0
-            ? "Waiting for the reviewer to resolve outstanding GitHub threads; merge remains blocked."
-            : "Waiting for exact-head CI, Devin and mergeability.",
+            ? `Waiting for ${i.unresolvedThreads} open review thread(s) on the PR to be resolved by whoever opened them; merge remains blocked.${answersRefused ? " Some of the coder's answers to them could not be carried out on GitHub; Chief will try again." : ""}`
+            : "Waiting for exact-head CI and mergeability.",
         );
         return;
       }
@@ -761,7 +857,7 @@ export class CodingAutomation {
         );
       }
       // A stop for operator work comes last, after review feedback and CI, so the owner's
-      // fixes and Devin's still reach the coder first.
+      // fixes and reviewers' comments still reach the coder first.
       if (paths.some(hardStopMergePath)) {
         await this.manual(
           j,
@@ -781,7 +877,7 @@ export class CodingAutomation {
           [
             j.id,
             j.lease,
-            "CI, Devin and the independent review passed with no open threads; waiting for the owner to merge.",
+            "CI and the independent review passed with no open threads; waiting for the owner to merge.",
             j.stage,
           ],
         );

@@ -17,6 +17,7 @@ import {
   Workspace as PiWorkspace,
   anthropicModel,
   localExecutor,
+  reportLimits,
   type Executor,
   type Task,
 } from "@chief-agent/pi-runtime";
@@ -478,6 +479,23 @@ export async function runPiWorker(
   ): NonNullable<Checkpoint["piState"]> => {
     const reviewed = extra.reviewed ?? saved.piState?.reviewed;
     const report = extra.report ?? saved.piState?.reportDocument;
+    // The coder's latest answer to each review thread (journal 238). The reviewer's report
+    // replaces the coder's in reportDocument, so the answers are kept here for the host.
+    const answers = new Map(
+      (saved.piState?.threads ?? []).map((t) => [t.comment, t]),
+    );
+    if (extra.report?.kind === "done")
+      for (const t of extra.report.threads ?? []) {
+        // Removed first, so a comment answered again moves to the end: the latest is last.
+        answers.delete(t.comment);
+        answers.set(t.comment, {
+          comment: t.comment,
+          reply: t.reply,
+          resolve: t.resolve === true,
+          report: extra.report.hash,
+        });
+      }
+    const threads = [...answers.values()].slice(-reportLimits.threads);
     // Conflicted files are kept until the coder has been told about them.
     const open = rebases().length
       ? (extra.conflicts ?? saved.piState?.conflicts)
@@ -492,6 +510,7 @@ export async function runPiWorker(
       ...(reviewed ? { reviewed } : {}),
       ...(extra.next ? { next: extra.next } : {}),
       ...(report ? { reportDocument: report } : {}),
+      ...(threads.length ? { threads } : {}),
     };
   };
   /** The coder's session first, then its work and what it has received, against the base. */

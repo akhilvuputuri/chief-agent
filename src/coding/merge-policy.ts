@@ -69,7 +69,8 @@ export type PrInspection = {
   draft: boolean;
   mergeable: boolean | null;
   checks: "pending" | "passed" | "failed";
-  feedback: { id: string; text: string }[];
+  /** `thread`: for an inline comment, the ids of every comment in its review thread. */
+  feedback: { id: string; text: string; thread?: number[] }[];
   unresolvedThreads?: number;
 };
 export type MergeTarget = {
@@ -80,7 +81,7 @@ export type MergeTarget = {
   tree: string;
   /**
    * A Pi owner-merge PR (journal 193): only the repository owner, its collaborators, Devin
-   * and CI drive its feedback rounds, and their text is delivered whole. Without it (the
+   * (if it comments; its status is no longer a gate, journal 238) and CI drive its feedback rounds, and their text is delivered whole. Without it (the
    * legacy squad) every commenter counts and an item over 7,000 characters stops the PR.
    */
   trustedFeedback?: boolean;
@@ -103,6 +104,17 @@ export interface PrAutomationRepository {
   ): Promise<void>;
   merge(target: MergeTarget): Promise<{ sha: string }>;
   release(sha: string): Promise<"pending" | "success" | "failure">;
+  /**
+   * What the host needs to carry out a coder's answers to review threads (journal 238): the
+   * PR's unresolved threads with the ids of their comments, a reply on one, and resolving
+   * one (true only when GitHub confirms it). Optional, so a repository without them leaves
+   * threads to people as before.
+   */
+  openThreads?(
+    target: MergeTarget,
+  ): Promise<{ id: string; comments: number[] }[]>;
+  replyToThread?(thread: string, reply: string): Promise<void>;
+  resolveThread?(thread: string): Promise<boolean>;
 }
 
 /** A definite GitHub refusal is distinct from an unknown merge outcome. */

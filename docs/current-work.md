@@ -1,3 +1,14 @@
+# What a coding job could not say or do — tested, not yet released, 13 December 2026
+
+Branch `fix/coding-loop-retrospective` ([journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md)). A review of coding job cd6b97b4 (PR 584) found four things Chief's own harness got in the way of, and the owner asked for all four to be fixed:
+
+- The coder may show a plan and wait when the owner's request asks for one.
+- The coder answers each review thread in its report; Chief posts the replies and resolves the threads the coder marked.
+- Cards show the coder's summary and question whole.
+- Devin's review status is no longer a merge gate (owner decision, 13 December 2026: its free review ended).
+
+Next: independent review, merge with no coding job open, gateway release, a new Pi worker image and its pin. Then read the job's reviewer trace from the host, which no session has done yet.
+
 # Gemini direct provider — released and inert, 13 December 2026
 
 Live in `f6023fe3` (PR 588, [journal 239](journey/239-gemini-direct-provider.md)). Production is unchanged: no Gemini key reaches the gateway, and `model.routes` shows the same routes as before with `geminiKey: false`.

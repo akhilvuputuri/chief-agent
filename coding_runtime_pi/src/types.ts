@@ -29,6 +29,17 @@ export type Report = {
   ask?: string;
   /** Up to three answers the owner can tap. */
   options?: string[];
+  /** A coder's answers to pull request review threads, by the id of a comment in each. */
+  threads?: ThreadAnswer[];
+};
+/**
+ * What the coder decided about one review thread: the reply Chief posts there, and whether
+ * Chief then resolves it.
+ */
+export type ThreadAnswer = {
+  comment: number;
+  reply: string;
+  resolve?: boolean;
 };
 /**
  * One role's Pi session in one workspace. A task is run many times; each run sends one
