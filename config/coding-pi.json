@@ -1,7 +1,7 @@
 {
   "repository": "akhilvuputuri/chief-agent",
   "branch": "main",
-  "image": "ghcr.io/akhilvuputuri/chief-agent-coding@sha256:537f6c79355dd170bac98720f1e92e3804dc2b9f9644041cdee18c3a3d342e47",
+  "image": "ghcr.io/akhilvuputuri/chief-agent-coding@sha256:5c55ed31644ae53d4fd8c310baa028406dace5cd5356ee22ba4d4bd97475ce97",
   "model": "anthropic/claude-sonnet-5.5",
   "reviewerModel": "anthropic/claude-opus-5.5",
   "effort": "medium",
