@@ -247,6 +247,8 @@ Measured on 11 November 2026 with a temporary Claude Console key, running the co
 
 Added in this change (not yet merged); see [journal 239](journey/239-gemini-direct-provider.md). The owner asked on 13 December 2026 for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy way to switch. **State:** tested with mocked responses; not yet verified against the real API; not released. Inert in production even once released, because Compose does not pass `GEMINI_API_KEY` ([enabling](#enabling-gemini)).
 
+> **Update, 13 December 2026, released:** merged as `f6023fe3` (PR 588) and live, inert: the host has no Gemini key, and `model.routes` there shows `geminiKey: false` with the routes unchanged. Still not verified against the real API.
+
 ### The chain
 
 `ModelRouter.modelFor(slug)` in [`src/model-router.ts`](../src/model-router.ts) builds an ordered list of steps for each model when the gateway starts:

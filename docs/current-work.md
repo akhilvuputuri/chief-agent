@@ -4,6 +4,12 @@ Branch `ops/gemini-key-rollout` ([journal 240](journey/240-enabling-the-gemini-r
 
 Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
 
+# Gemini direct provider — released and inert, 13 December 2026
+
+Live in `f6023fe3` (PR 588, [journal 239](journey/239-gemini-direct-provider.md)). Production is unchanged: no Gemini key reaches the gateway, and `model.routes` shows the same routes as before with `geminiKey: false`.
+
+Next, with the owner: a live check of the adapter against the real API with the owner's key; the key in the host's `.env`; then the key rollout (branch `ops/gemini-key-rollout`, journal 240 on that branch, not merged). Decisions for the owner: the `fast` tier's stand-in, and Pi coding without Anthropic.
+
 # Gemini direct provider — tested, not yet released, 13 December 2026
 
 Branch `feat/gemini-provider` ([journal 239](journey/239-gemini-direct-provider.md)). The owner asked for Gemini as a third model pathway, because the Anthropic account stops being funded in mid January 2027. `src/gemini.ts` calls the Gemini Developer API with a Google AI Studio key, using Gemini 4 Neon. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, moving on only on a failure before any output; the Claude slugs are served on the Gemini step by a stand-in from `providers.gemini` in `config/model-policy.json`. `MODEL_PROVIDER` in `config/runtime.json` chooses where the chain starts (`anthropic`, `gemini` or `openrouter`). Tested with mocked responses; not yet verified against the real API. Inert in production even once released: Compose does not pass `GEMINI_API_KEY`. No database change.
