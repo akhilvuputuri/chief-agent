@@ -115,3 +115,5 @@ Not built: a per-routine time limit, and pruning of occurrence rows.
 > **Update, 5 December 2026 (released):** live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Not yet seen in production: no occurrence was queued at that restart.
 
 > **Update, 13 December 2026 ([journal 237](journey/237-a-command-stops-its-own-routine.md)):** built and tested, not yet released, by the owner's decision of 13 December: a routine's command may change or cancel its own routine with `chief tool routine_update`, and no other routine. That is every field the tool takes, the command and the instruction included, as the routine's own background turn already may. A command that stops its own routine still has what it printed sent or passed to a run, so a check can report and switch itself off in one go. A routine stopped by the owner while its command runs still says nothing.
+
+> **Update, 13 December 2026 (released):** live in `f6eca1bd` (PR 585, [journal 237](journey/237-a-command-stops-its-own-routine.md)). Not yet seen in production.

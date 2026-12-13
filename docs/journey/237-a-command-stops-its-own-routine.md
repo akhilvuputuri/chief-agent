@@ -1,7 +1,7 @@
 # 237 — Why could a scheduled script not switch itself off?
 
 Work date(s): 2026-12-13. Written/revised: 2026-12-13.
-Status: implemented and tested, not yet released. A follow-up of [journal 236](236-a-stand-in-for-telegram.md), whose live run found it. Reference: [scheduled routines](../scheduled-routines.md).
+Status: released 13 December 2026 in `f6eca1bd` (PR 585); no routine in production has stopped itself yet. A follow-up of [journal 236](236-a-stand-in-for-telegram.md), whose live run found it. Reference: [scheduled routines](../scheduled-routines.md).
 
 ## User-visible problem and preceding iteration
 
@@ -66,6 +66,13 @@ The full local check passed on `68fcbff6`.
 - Live, 13 December, `flight-landing` through the stand-in for Telegram on `anthropic/claude-opus-5.5`: three runs for about $0.27 in all. The first was stopped by the ceiling (`--max-dollars=1`); the second, with the rule changed, lost the message; the third, with both changes, passed.
 
 **Not measured:** a routine in production stopping itself.
+
+### Release closure — 2026-12-13
+
+[PR 585](https://github.com/akhilvuputuri/chief-agent/pull/585) merged as `f6eca1bd` after the review approved head `bc8a9d3e` and every check on that head passed. `checks` run 49065140629 and `release` run 49065479527 succeeded.
+
+- **On the host:** the release file and the running gateway both name `f6eca1bd`, all seven containers are healthy, and the gateway logged no warning or error after it started.
+- **The new rule is in the running code:** the gateway's built `routines.js` has the new refusal message.
 
 ## Follow-up and next iteration
 
