@@ -1,3 +1,12 @@
+## Hydrogen stands in for Haiku on the Gemini step (13 December 2026)
+
+- **Config.** `config/model-policy.json` maps `google/gemini-4-hydrogen` → `gemini-4-hydrogen` ($1.50 input, $7.50 output, $0.075 cached read per million tokens, reported list prices) under `providers.gemini.models`, and Haiku 5.5's stand-in is now Hydrogen. Opus and Sonnet keep Neon.
+- **Why.** The owner decided it on 13 December: Neon is about 30 times Haiku's list price, and Haiku is the default tier for child agents. Hydrogen is about 15 times. See the dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration).
+- **Review.** Independent review (Claude Opus 5.5) approved head `bac3abb5`.
+- **Release.** [PR 591](https://github.com/akhilvuputuri/chief-agent/pull/591) merged as `1dfd6f6d`; `checks` run 49072961110 and `release` run 49073350903 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file names `1dfd6f6d`; the deployed policy has both Gemini models and the three stand-ins; `model.routes` shows `geminiKey: false` and every Claude role on `anthropic-direct`.
+- **Inert, and not measured.** No Gemini key reaches the gateway, and neither Neon nor Hydrogen has been called on the real API.
+
 ## Gemini direct provider and the provider chain (13 December 2026)
 
 - **Code.** `src/gemini.ts` is a direct adapter for the Gemini Developer API (`streamGenerateContent`, Google AI Studio key). `src/model-router.ts` gives each model an ordered chain, Anthropic direct, Gemini direct, OpenRouter; only a failure before any output moves on, and each direct provider has its own cooldown. `config/model-policy.json` maps `google/gemini-4-neon` under `providers.gemini` and names it as the stand-in for the three Claude slugs. `MODEL_PROVIDER` gains `gemini`, which starts the chain at Gemini.
