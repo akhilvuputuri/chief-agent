@@ -5,7 +5,7 @@ Status: tested with mocked responses; not verified against the real API; not rel
 
 ## User-visible problem and preceding iteration
 
-Since [journal 160](160-direct-anthropic-provider.md) Chief has had two pathways: the Anthropic Messages API directly, and OpenRouter. Since [journal 164](164-claude-models-everywhere.md) every model in the policy is a Claude model served directly, with a one-call OpenRouter fallback that tells the owner. The Anthropic account stops being funded in mid January 2027. On 13 December 2026 the owner asked for Gemini as a third pathway, with Gemini 4 Neon, in the order Anthropic, then Gemini, then OpenRouter as fallbacks, and an easy way to switch.
+Since [journal 160](160-direct-anthropic-provider.md) Chief has had two pathways: the Anthropic Messages API directly, and OpenRouter. Since [journal 164](164-claude-models-everywhere.md) every main, judge and tier model in the policy is a Claude model served directly, with a one-call OpenRouter fallback that tells the owner. The Anthropic account stops being funded in mid January 2027. On 13 December 2026 the owner asked for Gemini as a third pathway, with Gemini 4 Neon, in the order Anthropic, then Gemini, then OpenRouter as fallbacks, and an easy way to switch.
 
 What the earlier work established and this change keeps: a fallback happens only before any model output, so nothing is answered twice ([journal 160](160-direct-anthropic-provider.md)); a fallback is never silent ([journal 164](164-claude-models-everywhere.md)); the reviewed price ceilings stay in force; and Pi coding jobs speak Anthropic's own protocol through the host ([journal 190](190-pi-native-anthropic-protocol.md)).
 
