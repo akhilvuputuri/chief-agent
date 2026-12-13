@@ -409,6 +409,12 @@ test("the host refuses anything Pi's Google client does not send, before any cal
       "generate_request_invalid",
     ],
     [
+      "no output limit",
+      request({ generationConfig: { thinkingConfig: {} } }),
+      /Invalid generateContent request/,
+      "generate_request_invalid",
+    ],
+    [
       "no contents",
       { generationConfig: {} },
       /Invalid generateContent request/,

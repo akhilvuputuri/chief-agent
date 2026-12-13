@@ -487,6 +487,6 @@ Evidence boundary:
 
 Evidence boundary:
 
-- **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 17 refused request shapes; the Anthropic route's tests unchanged.
-- **Measured:** what Pi 1.10.0's Google client puts on the wire, and what it sends when a Claude session continues on Gemini.
+- **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 18 refused request shapes; the Anthropic route's tests unchanged.
+- **Measured:** what Pi 1.10.0's Google client puts on the wire, what it sends when a Claude session continues on Gemini, and a session started on Pi 1.5.2 continuing on 1.10.0 through the host's Anthropic checks.
 - **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.

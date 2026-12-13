@@ -15,6 +15,7 @@ The same day's work also moves the runtime from Pi 1.5.2 ([journal 203](203-pi-1
 - **Measured, 13 December, a Mac on Node 22.23.4, against a local stand-in:** with a base URL of `{gateway}/v1beta`, Pi posts to `{gateway}/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse`, sends its API key as `x-goog-api-key`, and passes caller headers through. The body of a real coder session holds exactly `contents`, `systemInstruction`, `tools` (one entry of `functionDeclarations`, each with `name`, `description` and `parametersJsonSchema`), `toolConfig` (`functionCallingConfig.mode` of `AUTO` or `VALIDATED`) and `generationConfig` (`maxOutputTokens` and `thinkingConfig`). This is now a permanent test (`coding_runtime_pi/tests/native-protocol.test.ts`).
 - **Read in the catalogues:** Pi 1.5.2 lists `gemini-4-argon` alone under `google`; 1.10.0 adds Neon, Hydrogen and Carbon. Neon and Hydrogen have a 1,048,576-token window, a 65,536-token output limit and levels low to xhigh. Their prices there ($3/$15/$0.15 and $1.50/$7.50/$0.075) equal the policy's.
 - **Measured, same day: a session begun on Claude and continued on Gemini.** Pi leaves the Claude turn's thinking out, and sends its tool call without a signature and its text as text. Whether Google accepts that request is not known (see the live list).
+- **Measured, same day: a session started on Pi 1.5.2 continues on 1.10.0.** A coder ran one turn on the runtime built from main (a read, a grep and a find, then an ask), and the same stored task was continued by this branch's runtime, both against a stand-in for the Messages API. It finished `completed`. Both continuation requests passed the host's `messagesRequest` and `piBetas` checks and replayed the two earlier thinking signatures and all four tool results. Pi announced what had changed in one mid-conversation system message: the `docs` and `model` sections of its prompt, and `grep` and `find` defined again. Run once; the scripts are not committed, because they need both versions installed side by side.
 - **Read: the release notes of every Pi version from 1.6.0 to 1.10.0** (`pi-coding-agent` from the package, `pi-ai` and `pi-agent-core` from the upstream repository), by a subagent whose two flagged items and the Anthropic client's diff were then checked by hand. The table is under [Pi 1.10.0](#pi-1100).
 - **Not run:** any call to the real Gemini API through the Pi route. The stand-ins return what Google's documentation and Pi's own parser say a response looks like.
 - **Measured elsewhere, the same day (journal 239's [live verification](239-gemini-direct-provider.md#live-verification--2026-12-13), with the owner's key from a development machine):** on the adapter Chief's other calls use, Neon accepted `thinkingLevel` `LOW`, `MEDIUM` and `HIGH`, tool schemas through `parametersJsonSchema`, and tool results under their call ids; `promptTokenCount` included the cached tokens and thinking was reported apart from `candidatesTokenCount`, which is what `geminiUsage` assumes when it prices a Pi call too. A step made by another provider in the current turn was accepted with Google's placeholder signature, which that adapter adds and Pi's client does not. That run asked for no thought summaries, did not use `VALIDATED` function calling and sent Chief's tool schemas, not Pi's.
@@ -52,12 +53,20 @@ Host:
 Tests:
 
 - `coding_runtime_pi/tests/native-protocol.test.ts`: a real Pi session against a Gemini stand-in (URL, key header, body fields, the 65,536 cap under a 128,000 allowance, the first response replayed with its thought summary and signature); the catalogue choosing the client; a Claude session continued on Gemini. `tests/gemini-sse.ts` is the stand-in's stream. `tests/runtime.test.ts`: `find`'s contract.
-- `tests/coding-pi-gemini.test.ts` (new, 10 tests): the relay byte for byte with only the two pinned values changed, and the record with its cost; 17 refused request shapes, a wrong model in the URL and a cache-warming purpose; each route refusing the other's models; a job accepted with only a Gemini route and refused with none; a relayed 429 with `retry-after`, a 503 and a failed connection; a cut stream and an error inside a stream; the stream reader on split frames; a reviewer approval from Gemini as proof for its candidate only; a real Pi session through the real route and `GeminiGenerateGateway` to a stand-in (the host's key upstream, never the capability); and Pi's own compaction call.
+- `tests/coding-pi-gemini.test.ts` (new, 10 tests): the relay byte for byte with only the two pinned values changed, and the record with its cost; 18 refused request shapes, a wrong model in the URL and a cache-warming purpose; each route refusing the other's models; a job accepted with only a Gemini route and refused with none; a relayed 429 with `retry-after`, a 503 and a failed connection; a cut stream and an error inside a stream; the stream reader on split frames; a reviewer approval from Gemini as proof for its candidate only; a real Pi session through the real route and `GeminiGenerateGateway` to a stand-in (the host's key upstream, never the capability); and Pi's own compaction call.
 - `tests/model-router.test.ts`: `geminiRoute`. The three assertions on the refusal text were updated.
 
 No database, Compose or configuration change.
 
-**Independent review.** Recorded on the pull request, with the verdict on its final head copied here at release closure.
+**Independent review (Claude Opus 5.5, 13 December 2026).** The first head, `0d8411d9`, was approved with no required fix. The reviewer read the diff and Pi 1.10.0's source, compared the old and new call paths line by line and both lockfiles entry by entry, and ran no test suite. Its optional notes, and what was done with each:
+
+- **A request with no `maxOutputTokens` was given the role's allowance**, which can be more than the model allows. Pi always sends the field, so the host now refuses a request without it. Done, with a test.
+- **The profile script's limitation was understated** in this entry. Corrected under the known limitations.
+- **Google's error bodies are relayed as they are**, and Google's error details can name the project number, though never the key. Accepted, as Anthropic's error bodies are (journal 190): Pi reads the error text. Added to the known limitations.
+- **The worker's `find` differs from stock in two more ways** (dotfiles and letter case). They predate this change; added to the follow-ups.
+- **The live list lacked the way back**, a session begun on Gemini and continued on Claude, and a long silent thinking phase under the gateway's default fetch timeouts. Added.
+
+The verdict on the corrected head is recorded on the pull request and copied here at release closure.
 
 ## Pi 1.10.0
 
@@ -95,7 +104,9 @@ Run on 13 December 2026 on a Mac with Node 22.23.4, before the branch was rebase
 - The real stream through the relay: its framing, where thought signatures arrive, whether a function call carries an id, and the last frame's usage. The host's reader and Pi's must both finish it.
 - Thought-signature replay over several tool turns, and after Pi compacts a session.
 - A session begun on Claude and continued on Gemini. Pi sends the earlier calls without signatures and without the placeholder that Chief's adapter adds. Google checks the signatures of the current turn's calls, so a job that changes provider in the middle of a tool loop may be refused; one that changes between turns should not be. Neither is known.
+- The way back: a session begun on Gemini and continued on Claude. Not measured even against a stand-in.
 - Real error replies through the relay and Pi's retry of them: a 429 and its delay, a 503, a bad key, an unfunded account.
+- A long thinking phase. `GeminiGenerateGateway` uses Node's built-in fetch, which gives up after 300 seconds without a byte ([journal 190](190-pi-native-anthropic-protocol.md)). Anthropic sends pings while it thinks; whether Google sends anything during a long silent phase is not known.
 - One whole coding job on Neon: its quality, time and cost are unmeasured.
 - A reviewer on Neon is the same model as the coder. The owner chose the stand-ins in journal 239 for Chief's own calls; whether a Neon coder reviewed by Neon is acceptable for owner-merge jobs is a decision this change does not make.
 
@@ -103,7 +114,8 @@ Known limitations:
 
 - A job opened on a worker image built before this change cannot run on Gemini: its worker knows only the Anthropic client and stops with "Pi's catalogue has no Anthropic model gemini-4-neon". Such a job must be moved to the new image (`upgradeWorker`, or by dropping the old image from `previousImages`, [boxes](../boxes.md#phase-6-codebuild-removed)) before the provider changes.
 - A release that changes `MODEL_PROVIDER` while a Pi job is running ends that attempt's model calls: the worker keeps calling the route it started on and the host now refuses it (`model_not_direct`). The job's next attempt gets the new route.
-- `scripts/coding-job-profile.sql` reads tool calls from Anthropic's `tool_use` blocks, so its tool sections show nothing for calls Gemini served. Its cost section reads `model_usage`, which has the same shape on both routes.
+- `scripts/coding-job-profile.sql` reads Anthropic's shapes, so for calls Gemini served it shows nothing or the wrong thing in its tool sections (`tool_use` blocks), its per-call context and 1-hour cache-write columns (Anthropic `usage` fields in the stored response), the cache-warming `shape` flag and the inbox ids it finds in `request.messages`. Its cost and token section reads `model_usage`, which has the same shape on both routes.
+- Google's error replies reach the box as Google sent them, because Pi reads the error text to decide what to do. Google's error details can name the project number; they do not carry the key.
 - The computed cost does not model the cache-write charge Google announced for 12 January 2027 (journal 239).
 
 ## Deployment status
@@ -123,7 +135,7 @@ Recorded in [coding-agent lessons](coding-agent-lessons.md) under "A second prov
 
 - Steps 1 to 4 above, and the live list.
 - An owner decision before the switch: the reviewer's model when the coder is Neon.
-- `scripts/coding-job-profile.sql`: read `functionCall` parts as well as `tool_use` blocks.
+- `scripts/coding-job-profile.sql`: read Google's response shape as well as Anthropic's (tool calls, usage columns, inbox ids).
 - ws 8.22.0 in the gateway's lockfile is flagged by GHSA-37g9-w4hg-h9qr; whether the gateway's WebSocket use is reachable by it has not been checked. Not part of this change.
 - Upgrade Pi again when a release pins minimatch 11.0.10 or later.
-- The worker's `find` and `grep` are copies of part of stock Pi and will drift again (journal 203's follow-up stands).
+- The worker's `find` and `grep` are copies of part of stock Pi and will drift again (journal 203's follow-up stands). Two differences in `find` found in review and left: stock matches dotfiles with `*` and matches an all-lowercase pattern without regard to case; the worker's does neither, so `*rc` misses `.npmrc`.

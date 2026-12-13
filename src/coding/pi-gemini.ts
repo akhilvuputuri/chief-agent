@@ -250,21 +250,18 @@ export function generateRequest(
     typeof thinking.includeThoughts !== "boolean"
   )
     invalid();
+  // Pi always sends its output limit, which is at most the model's own.
   const requested = generation.maxOutputTokens;
   if (
-    requested !== undefined &&
-    (typeof requested !== "number" ||
-      !Number.isSafeInteger(requested) ||
-      requested < 1)
+    typeof requested !== "number" ||
+    !Number.isSafeInteger(requested) ||
+    requested < 1
   )
     invalid();
   return {
     ...raw,
     generationConfig: {
-      maxOutputTokens: Math.min(
-        requested ?? pinned.maxTokens,
-        pinned.maxTokens,
-      ),
+      maxOutputTokens: Math.min(requested, pinned.maxTokens),
       // Pi sends its session's level here (and the lowest level for a call it wants made
       // without thinking); the job's effort decides, as on the Anthropic route.
       thinkingConfig: { ...thinking, thinkingLevel: LEVEL[pinned.effort] },
