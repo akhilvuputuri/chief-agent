@@ -155,5 +155,6 @@
   "tests/uncertain-cli.test.ts": 3,
   "tests/work-selection.test.ts": 3.6,
   "tests/work.test.ts": 9.3,
-  "tests/coding-one-session.test.ts": 12
+  "tests/coding-one-session.test.ts": 12,
+  "tests/coding-pi-gemini.test.ts": 2.6
 }

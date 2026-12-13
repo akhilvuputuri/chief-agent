@@ -61,6 +61,9 @@ Implemented and tested with mocked responses only (above). Not verified against 
 Known limitations:
 
 - Pi coding jobs relay Anthropic's own protocol and are refused without a direct Anthropic route, so `MODEL_PROVIDER=gemini`, or losing the Anthropic key, stops Pi coding until a Gemini path for it is built.
+
+  > **Update, 13 December 2026 ([journal 241](241-pi-coding-on-gemini.md)):** a Gemini path for Pi jobs is built and tested against stand-in servers; not released.
+
 - A stand-in serves a different model under the requested slug. `Generation.model` and `usage.route` show what served it; journals keep the requested slug.
 - A Gemini call that fails and falls back leaves its spending estimate unsettled beside the next step's charge, as on the Anthropic route.
 - The computed cost does not model the cache-write charge Google announced for 12 January 2027.
@@ -118,6 +121,9 @@ What this supports: on a later owner message, more than 80% of the prompt was re
 
 - The key rollout: the Compose line and `scripts/deploy-gemini-key.py`, through the reviewed operator procedure.
 - Pi coding without Anthropic.
+
+  > **Update, 13 December 2026:** [journal 241](241-pi-coding-on-gemini.md).
+
 - The cache-write price from 12 January 2027: revisit the computed cost then.
 - The `fast` tier's stand-in, an owner decision before `MODEL_PROVIDER=gemini`: Neon costs about 30 times Haiku 5.5's list price ($3/$15 against $0.10/$0.50). Gemini 4 Hydrogen ($1.50/$7.50, reported list price) is cheaper, and leaving Haiku without a stand-in keeps it on OpenRouter.
 

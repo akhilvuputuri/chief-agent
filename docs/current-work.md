@@ -1,3 +1,9 @@
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
+
+Tested against stand-in servers only; the live verification of journal 239 covered Chief's own adapter, not this route. Next: independent review and release; a worker image built from the release and pinned; then the Gemini key rollout (draft PR 590), the live checks listed in the journal, and `MODEL_PROVIDER` to `gemini` when the owner switches. An owner decision before the switch: the reviewer's model when the coder is Neon.
+
 # Gemini direct provider — verified against the real API, 13 December 2026
 
 The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.

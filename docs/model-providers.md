@@ -16,6 +16,8 @@ Every model the gateway builds goes through `ModelRouter.modelFor(slug)` in [`sr
 
 > **Update, 13 November 2026 ([journal 190](journey/190-pi-native-anthropic-protocol.md)):** Pi coding jobs no longer go through `modelFor` or its OpenRouter fallback. The host relays Pi's own Anthropic Messages requests with the direct route's key and prices (`ModelRouter.anthropicRoute`), and a Pi job or coding model choice without a direct Anthropic route is refused. The legacy coding workers keep the routing described here.
 
+> **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** a Pi coding job's model may also be served by Gemini. The host relays Pi's own Google `generateContent` requests with the Gemini key when Gemini is the first direct step for the job's model, still without `modelFor` and without a fallback. See [Pi coding on Gemini](#pi-coding-on-gemini-13-december-2026). Tested against stand-in servers; not released and not verified against the real API.
+
 > **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** there are three pathways, not two. After the Anthropic step a model may have a Gemini direct step (a mapped `google/` model, or a slug with a Gemini stand-in, with `GEMINI_API_KEY` set), then OpenRouter. `MODEL_PROVIDER` also accepts `gemini`. The conditions below still decide the Anthropic step; the Gemini step's are in [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026). Not released.
 
 A slug goes **direct** only when all of these hold:
@@ -275,6 +277,8 @@ A direct step is inert without its key and its policy entry. With `anthropic` an
 
 To switch, change one line in `config/runtime.json` (`"MODEL_PROVIDER": "gemini"`, for example) through an ordinary reviewed release. Compose does not pass `MODEL_PROVIDER`, so the file is authoritative and a server `.env` line has no effect. Starting with `MODEL_PROVIDER=gemini` while the main model has no Gemini route (no key, or a price above the ceilings) tells the owner once per start, as the Anthropic case does. Pi coding needs a direct Anthropic route ([journal 190](journey/190-pi-native-anthropic-protocol.md)), so `gemini`, `openrouter` or a missing Anthropic key stops Pi coding jobs.
 
+> **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** the last sentence no longer holds once that change is released and its worker image pinned. With `gemini`, or without an Anthropic key, a Pi job's Claude slugs are served by their Gemini stand-ins ([Pi coding on Gemini](#pi-coding-on-gemini-13-december-2026)). `openrouter`, or neither key, still stops Pi coding.
+
 ### Policy and stand-ins
 
 `providers.gemini` in [`config/model-policy.json`](../config/model-policy.json):
@@ -333,6 +337,16 @@ Reported from the provider's documentation and the owner's AI Studio console on 
 3. A model priced above the ceilings is valid but never goes to Gemini. Do not raise the ceilings without an explicit owner request.
 4. Run `tests/model-policy.test.ts`, which pins the bundled map, and release through the normal reviewed path.
 
+### Pi coding on Gemini (13 December 2026)
+
+Built in [journal 241](journey/241-pi-coding-on-gemini.md); tested against stand-in servers, not released, and this route is not verified against the real API ([journal 239's live verification](journey/239-gemini-direct-provider.md#live-verification--2026-12-13) covered the adapter, not Pi's client).
+
+- **Route.** Each role's model is called through the first direct step the router gives its slug: Anthropic direct (`anthropicRoute`), else Gemini direct (`geminiRoute`: the slug's own mapping or its stand-in, with the same conditions as step 2 of [the chain](#the-chain)). With the committed policy and no Anthropic step, the coder (`anthropic/claude-sonnet-5.5`) and the reviewer (`anthropic/claude-opus-5.5`) are both Neon. A slug with neither route is refused when the job is created or its model is set.
+- **No fallback.** A Pi job stays on the provider that route names. It does not move to the next step when a call fails; Pi's own retry repeats a transient failure on the same provider. With `MODEL_PROVIDER=anthropic` and an Anthropic key that no longer works, Pi jobs fail with Anthropic's error until `MODEL_PROVIDER` is `gemini`.
+- **Protocol.** The worker runs Pi's own Google client against `/coding/worker/:id/pi/{coder,reviewer}/v1beta/models/<id>:streamGenerateContent` on the host, with its attempt capability as the API key (`x-goog-api-key`). The host checks the request against what Pi sends, caps `maxOutputTokens` at the role's allowance, sets `thinkingLevel` to the job's effort, sends it with `GEMINI_API_KEY` through `GeminiGenerateGateway` in [`src/gemini.ts`](../src/gemini.ts) and relays Google's stream unchanged ([`src/coding/pi-gemini.ts`](../src/coding/pi-gemini.ts)). The worker learns which client to run from the provider's own id in its assignment, looked up in Pi's catalogue (`gemini-4-neon` and `gemini-4-hydrogen` are listed from Pi 1.10.0).
+- **Record.** `coding_model_calls` keeps the request and Google's response; `model_usage` carries `provider: "Gemini"`, the requested slug as `model`, the Gemini slug as `servedModel`, and usage priced from `providers.gemini.models` with `route: "gemini-direct"`, computed by the same `geminiUsage` as the adapter above. It is a priced estimate. These calls are not part of the router's cooldowns, fallback notices or the `gemini-main` spending record.
+- **Switching with jobs open.** A job keeps the route its attempt started with. A release that changes `MODEL_PROVIDER` during an attempt makes the host refuse that attempt's remaining calls; the next attempt uses the new route. A job on a worker image older than this change cannot run on Gemini until it is moved to the current image.
+
 ### Limitations
 
 - Not verified against the real API. A live check is needed for: the SSE framing; `parametersJsonSchema` accepting Chief's tool schemas; `thinkingLevel: "MEDIUM"` being accepted by Neon; a user turn mixing tool results with a following text part; replayed call ids from other providers; the placeholder signature being accepted; signature replay positions; the usage field meanings (cached tokens inside `promptTokenCount`, thinking excluded from `candidatesTokenCount`); and the error body shapes for a bad key, a billing problem and a rate limit's retry delay.
@@ -340,6 +354,9 @@ Reported from the provider's documentation and the owner's AI Studio console on 
   > **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)):** verified against the real API from a development machine with the owner's key. The framing, Chief's tool schemas, the three thinking levels, tool results followed by text in one user turn, other providers' call ids, the placeholder signature, signature replay, the usage fields and the bad-key and unknown-model errors all behaved as built, and two replay scenarios passed with Gemini as the only working provider. Not checked: a rate limit's retry delay, the billing errors, refusals, failed finish reasons, images, a real fallback between steps of the chain, and production. Implicit caching read more than 80% of the prompt on a later owner message in Chief's own request shape; it missed when only the system text was shared and the first message differed. The journal has the table.
 
 - Pi coding has no Gemini path (above).
+
+  > **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** built, with its own list of what needs a live check; see [Pi coding on Gemini](#pi-coding-on-gemini-13-december-2026).
+
 - A Gemini call that fails and moves on leaves its spending estimate unsettled beside the next step's charge, as on the Anthropic route.
 - Google says cache writes on Gemini 4 will cost 1.25 times the input rate from 12 January 2027 (reported); the computed cost does not model it.
 - Tool names with characters Gemini may reject are passed through unchanged.
