@@ -1,3 +1,9 @@
+# Gemini direct provider — verified against the real API, 13 December 2026
+
+The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.
+
+Next, with the owner: the key in the host's `.env`, then the key rollout (draft PR 590: set `BASE`, review, merge, run). Pi coding on Gemini is unbuilt.
+
 # What a coding job could not say or do — released, 13 December 2026
 
 Live in `e191b88e`: the host change is `8c519aad` (PR 586) and the Pi worker image built from it, `sha256:5c55ed31…`, is pinned by `5f8fe019` (PR 592). See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md#release-closure--2026-12-13). A coder may show a plan when the owner asks for one, answers and resolves the review threads it dealt with, and its summary reaches the owner whole. Devin's status is out of the merge gate.

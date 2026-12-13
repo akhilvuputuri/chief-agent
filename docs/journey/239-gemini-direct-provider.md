@@ -1,7 +1,7 @@
 # 239 — Can Gemini serve Chief directly, between Anthropic and OpenRouter?
 
 Work date: 13 December 2026. Written: 13 December 2026.
-Status: released 13 December 2026 in `f6023fe3` (PR 588), inert in production: Compose does not pass `GEMINI_API_KEY`, so every call keeps its present route until a separate, reviewed key rollout. Tested with mocked responses; not verified against the real API.
+Status: released 13 December 2026 in `f6023fe3` (PR 588), inert in production: Compose does not pass `GEMINI_API_KEY`, so every call keeps its present route until a separate, reviewed key rollout. Tested with mocked responses. Verified against the real API on 13 December 2026 with the owner's key, from a development machine (local runs, not production); what was and was not checked is under [Live verification](#live-verification--2026-12-13).
 
 ## User-visible problem and preceding iteration
 
@@ -73,9 +73,49 @@ Known limitations:
 - **On the host (read 13 December):** the release file and the running gateway both name `f6023fe3`. The gateway's `model.routes` line at start shows `modelProvider: anthropic`, `anthropicKey: true`, `geminiKey: false`, the main, standard, fast, judge and media routes `anthropic-direct` and the second judge `openrouter`: the same routes as before the change.
 - **Not established by this release:** anything about the Gemini route itself. No Gemini call has been made, from production or from a development machine.
 
+### Live verification — 2026-12-13
+
+Run from a development machine with the owner's Google AI Studio key (Tier 1 prepay project) in an ignored, owner-only `.env`; local runs, not production. The source was `e191b88e` (main with the Hydrogen stand-in). Costs below are computed from list prices by the adapter; the billed amount was not read from the console.
+
+**Adapter against the real API (measured, one run each unless stated; about $0.13):**
+
+- Plain text at low, medium and high effort: HTTP 200 each, so Neon accepts `thinkingLevel` `LOW`, `MEDIUM` and `HIGH`. Every text-only response carried a thought signature after its text.
+- A tool call, then its result followed by a per-call state message in the same user turn: accepted, and the model answered from the result.
+- Two parallel calls in one step: both returned with ids, one signature on the first; the grouped results were accepted.
+- A step produced by another provider in the current turn (ids `functions.weather_lookup:0` and `toolu_01ABCdef|x`, no signature, an Anthropic reasoning entry, an empty tool result): accepted with the placeholder signature.
+- Tool schemas with `additionalProperties`, `enum`, `minLength` and `maxLength` through `parametersJsonSchema`: accepted.
+- A wrong key: HTTP 400, status `INVALID_ARGUMENT`, reason `API_KEY_INVALID`, classified `auth`. An unknown model: HTTP 404 `NOT_FOUND`, classified `not_found`. A 64-token allowance: finish `MAX_TOKENS` with no visible output, failed as `empty` and not transient, with its usage.
+- Usage: `promptTokenCount` includes the cached tokens and thinking is reported apart from `candidatesTokenCount`, as the adapter assumes (the cached counts below never exceeded the prompt).
+
+**Through the router and the bundled policy, Gemini key only (measured, one run each, under one cent):** `anthropic/claude-haiku-5.5` was served by `google/gemini-4-hydrogen`, `anthropic/claude-sonnet-5.5` by `google/gemini-4-neon`, and `google/gemini-4-hydrogen` by itself, each through a tool call and its result.
+
+**Chief end to end (replay suite, `--live`, Gemini the only working provider, `--max-dollars=3`):** `file-undo` passed (6 model calls, $0.13) and `earlier-conversation` passed (1 live call, $0.07). Every live call went `gemini-direct` on Neon standing in for the main model, with Chief's own tool list offered, no fallback and no failed call. On the `model.completed` log line `model` is the serving model (`google/gemini-4-neon`) and `requestedModel` keeps the slug. One run each: not a rate.
+
+**Implicit caching (measured; two small experiments with unique prefixes, about $0.37, and the replay run above):**
+
+| Request                                                                | Prompt tokens | Read from cache        |
+| ---------------------------------------------------------------------- | ------------- | ---------------------- |
+| Identical request, at once, after 10 s and after 40 s                  | 6,067         | 3,998 each (3 of 3)    |
+| Same system text, different first user message                         | 6,063–12,051  | 0 (4 of 4)             |
+| Same start through the first exchange, new last message                | 6,077         | 4,028                  |
+| A conversation extended exactly, twice                                 | 6,110; 6,153  | 3,998; 4,061           |
+| A larger conversation extended exactly                                 | 24,077        | 21,998                 |
+| The same larger request repeated 15 s after it was first sent          | 24,063        | 0                      |
+| Chief's in-turn shape: results, then a state message rebuilt each call | 6,236         | 4,145                  |
+| The same with the earlier state message kept in place                  | 6,267         | 4,145                  |
+| `file-undo`, the two calls of the first request                        | 13,407–13,846 | 0                      |
+| `file-undo`, the four calls of the next two requests                   | 13,849–15,056 | 11,797–12,446 (82–85%) |
+
+What this supports: on a later owner message, more than 80% of the prompt was read from cache in Chief's own request shape, without sending anything for caching. The counts do not separate the earlier conversation from the stable start of the prompt (system text and tools): in the synthetic cases they barely passed the system-sized prefix. Within a turn the evidence is mixed: in a synthetic turn with steps 15 s apart, the second step read the turn's prefix; in the replay, steps about 3 s apart read little or nothing beyond what the turn's first call read (0 in the first request; 11,800 against 11,797 in the second; 381 tokens more in the third). Keeping an earlier state message in place, as the Anthropic route does for thinking, bought nothing here, so the adapter does not do it. Hypotheses, not established: the cache is found by the start of the conversation and not by the system text alone, and it covers the shared prefix in blocks of about 2,000 tokens, one block behind. Reads were not reliable from one request to the next: an identical request sent at once hit, an identical larger one sent 15 s later missed, and its extension sent right after that hit, which fits Google's "no guaranteed retention".
+
+**Not checked live:** a rate limit and its retry delay, exhausted credit (402) and the `FAILED_PRECONDITION` billing case; a safety block or refusal; `MALFORMED_FUNCTION_CALL` and the other failed finish reasons; an image part; a failure in the middle of a stream; a turn that really starts on Claude and continues on Gemini (the foreign step above was hand-built); a real fallback between steps of the chain, its cooldown and the owner's notice (with only a Gemini key, no step ever failed over); and anything in production, where no key is installed.
+
 ## Follow-up and next iteration
 
 - Live verification with the owner's key against the list above, recorded here with dated evidence.
+
+  > **Update, 13 December 2026:** done the same day; see [Live verification](#live-verification--2026-12-13). No code change was needed.
+
 - The key rollout: the Compose line and `scripts/deploy-gemini-key.py`, through the reviewed operator procedure.
 - Pi coding without Anthropic.
 - The cache-write price from 12 January 2027: revisit the computed cost then.

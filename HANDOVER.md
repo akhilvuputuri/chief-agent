@@ -7,6 +7,8 @@
 
 > **Update, 13 December 2026 (released):** live in `f6023fe3` (PR 588) and inert: the host's `model.routes` shows `geminiKey: false` and unchanged routes. Still to do: a live check of the adapter with the owner's key, then the key rollout on branch `ops/gemini-key-rollout`.
 
+> **Update, 13 December 2026 (verified live):** the live check is done, from a development machine with the owner's key ([journal 239](docs/journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. Haiku's stand-in is now Hydrogen (PR 591). What remains is the key in the host's `.env` and the rollout in draft PR 590.
+
 # Upgrade plan and Phase 0 — in progress, 2 December 2026
 
 - **Direction (owner, 30 November 2026):** Chief owns the always-on machine it runs on and should be able to run anything there; coding boxes are extra compute, not an isolation layer. [The upgrade plan](docs/chief-computer-plan.md) turns that into phases and lists the decisions that are the owner's. This supersedes "No automatic shell execution" further down this file for the shell described in the plan; self-deployment is unchanged. No shell is built yet.
