@@ -2,7 +2,7 @@
 
 Chief has two model pathways: OpenRouter, which every call used until November 2026, and the Anthropic Messages API called directly with a Claude Console key. Both stay supported. Which one serves a call is decided per model when the gateway starts, from reviewed configuration and the presence of a key. See [journal 160](journey/160-direct-anthropic-provider.md) for why and what is still unverified.
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** a third pathway exists: the Gemini Developer API called directly with a Google AI Studio key. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, and `MODEL_PROVIDER` chooses where it starts. Tested with mocked responses; not yet verified against the real API; not released. See [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026).
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** a third pathway exists: the Gemini Developer API called directly with a Google AI Studio key. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, and `MODEL_PROVIDER` chooses where it starts. Tested with mocked responses; not yet verified against the real API; not released. See [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026).
 
 **State (11 November 2026):** the adapter merged as `a7c1993` (PR #441), tested with mocked requests and verified live against the real API with a temporary key on 11 November 2026 ([live verification](#live-verification-11-november-2026)); it is inert in production. The owner decided on 11 November 2026 to switch to the direct route, and the enabling change is prepared ([journal 161](journey/161-enabling-direct-anthropic.md)): the two Compose lines, `BASE` set in the rollout script, Chief's 32,000-token output allowance (also for the nightly learner and the judge), and Opus 5.5 for every Pi coding role with a 64,000-token reviewer. Not merged or rolled out yet: production has no `ANTHROPIC_API_KEY`, so every call still goes through OpenRouter. The live runs used a stand-in for OpenRouter and no Docker sandbox, so the real OpenRouter fallback and the production role mix remain unverified.
 
@@ -16,7 +16,7 @@ Every model the gateway builds goes through `ModelRouter.modelFor(slug)` in [`sr
 
 > **Update, 13 November 2026 ([journal 190](journey/190-pi-native-anthropic-protocol.md)):** Pi coding jobs no longer go through `modelFor` or its OpenRouter fallback. The host relays Pi's own Anthropic Messages requests with the direct route's key and prices (`ModelRouter.anthropicRoute`), and a Pi job or coding model choice without a direct Anthropic route is refused. The legacy coding workers keep the routing described here.
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** there are three pathways, not two. After the Anthropic step a model may have a Gemini direct step (a mapped `google/` model, or a slug with a Gemini stand-in, with `GEMINI_API_KEY` set), then OpenRouter. `MODEL_PROVIDER` also accepts `gemini`. The conditions below still decide the Anthropic step; the Gemini step's are in [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026). Not released.
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** there are three pathways, not two. After the Anthropic step a model may have a Gemini direct step (a mapped `google/` model, or a slug with a Gemini stand-in, with `GEMINI_API_KEY` set), then OpenRouter. `MODEL_PROVIDER` also accepts `gemini`. The conditions below still decide the Anthropic step; the Gemini step's are in [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026). Not released.
 
 A slug goes **direct** only when all of these hold:
 
@@ -54,7 +54,7 @@ The adapter keeps the OpenRouter slug as the model name, so journals, settings, 
 
 > **Update, 11 November 2026 ([journal 164](journey/164-claude-models-everywhere.md)):** a fallback is no longer silent. Each direct failure that falls back sends the owner a Telegram message naming the fault, the model and when Chief tries Claude directly again; at most one message per fault an hour, the next counting the fallbacks it held back. Calls skipped during a cooldown send nothing. A rate limit now cools only the model that hit it, since Anthropic limits each model separately; the table's "every model" for `rate_limit` is out of date. To fail instead of falling back, set `"fallback": false` under `providers.anthropic`. A gateway that starts with `MODEL_PROVIDER=anthropic` while the main model is not direct (no key, or a price above the ceilings) also tells the owner, once per start.
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** with a Gemini key the next step after a failed Anthropic call may be Gemini, serving the Claude slug through its stand-in, rather than OpenRouter. Gemini has its own cooldown, and the owner's notice names the failing provider and the next one. Not released.
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** with a Gemini key the next step after a failed Anthropic call may be Gemini, serving the Claude slug through its stand-in, rather than OpenRouter. Gemini has its own cooldown, and the owner's notice names the failing provider and the next one. Not released.
 
 With `fallback: true` in the policy (the committed value), a direct failure classified **before any output** retries once on OpenRouter for the same slug. A failure after output has started, any other error, or a call the caller has aborted surfaces as the direct error, and the caller's normal retry rules apply. If `OPENROUTER_API_KEY` were empty there would be nothing to fall back to.
 
@@ -77,7 +77,7 @@ A 413 (`request_too_large`) is deliberately unclassified: OpenRouter would send 
 
 > **Update, 13 November 2026 ([journal 183](journey/183-can-the-judge-be-trusted.md)):** `model.routes` also logs `judgeSecondRoute`, the route of the model that cross-checks a nightly sample of the memory judge's verdicts. With `openai/gpt-6.1-sol` it is `openrouter`: a deliberate, logged use of OpenRouter, not a fallback, so no fallback alert is sent for it. That model is sent learned facts and the owner messages they cite, not tool calls or replies.
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** `model.routes` also logs `geminiKey` (presence only), and any route may be `gemini-direct`; `model.provider_fallback` gains `from` and `to`; `gen_ai.provider.name` is `gcp.gemini` on the Gemini route; Gemini charges are labelled `gemini-main`. Not released.
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `model.routes` also logs `geminiKey` (presence only), and any route may be `gemini-direct`; `model.provider_fallback` gains `from` and `to`; `gen_ai.provider.name` is `gcp.gemini` on the Gemini route; Gemini charges are labelled `gemini-main`. Not released.
 
 - **Failures:** direct `model.failed` lines carry `route`, `errorType` and `errorCode`, and, for a complete response refused after it was billed, `inputTokens`, `outputTokens`, `cachedTokens`, `cacheWriteTokens`, `reasoningTokens` and `costUsd` (numbers only). An aborted direct call logs the abort reason only, with no route: the adapter rethrows the caller's `signal.reason` unchanged, so the logging site cannot tell which pathway it was.
 - **Fallback:** `model.provider_fallback` (warn) with `model`, `reason` (the fault), `cooldownS`, `httpStatus`, and the API's `errorType` (one of its fixed error types, such as `invalid_request_error`) and `errorCode` (a stable snake_case code such as `organization_not_enrolled_in_beta`) when present. Never provider message text. It is logged only when a direct attempt fails, not for calls skipped during a cooldown. Direct `model.failed` lines carry `errorType` and `errorCode` too.
@@ -200,7 +200,7 @@ None of this has been verified on the enabled production gateway; the [live veri
 
 ## Switching back
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** `MODEL_PROVIDER` can also be `gemini`, which skips direct Anthropic and starts at Gemini. Removing the Anthropic key with a Gemini key present sends the Claude slugs to their Gemini stand-in instead of OpenRouter. Either stops Pi coding, which needs a direct Anthropic route. See [switching](#switching-between-providers). Not released.
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `MODEL_PROVIDER` can also be `gemini`, which skips direct Anthropic and starts at Gemini. Removing the Anthropic key with a Gemini key present sends the Claude slugs to their Gemini stand-in instead of OpenRouter. Either stops Pi coding, which needs a direct Anthropic route. See [switching](#switching-between-providers). Not released.
 
 - **Through a release (preferred):** set `"MODEL_PROVIDER": "openrouter"` in `config/runtime.json` in an ordinary reviewed PR. Compose does not pass `MODEL_PROVIDER`, so the file is authoritative and the next release applies it. A `MODEL_PROVIDER` line in the server `.env` has no effect for the same reason.
 - **Without a release:** remove `ANTHROPIC_API_KEY` from the server `.env` and recreate the gateway through the operator connection.
@@ -245,7 +245,7 @@ Measured on 11 November 2026 with a temporary Claude Console key, running the co
 
 ## Gemini direct and the provider chain (13 December 2026)
 
-Added in this change (not yet merged); see [journal 238](journey/238-gemini-direct-provider.md). The owner asked on 13 December 2026 for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy way to switch. **State:** tested with mocked responses; not yet verified against the real API; not released. Inert in production even once released, because Compose does not pass `GEMINI_API_KEY` ([enabling](#enabling-gemini)).
+Added in this change (not yet merged); see [journal 239](journey/239-gemini-direct-provider.md). The owner asked on 13 December 2026 for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy way to switch. **State:** tested with mocked responses; not yet verified against the real API; not released. Inert in production even once released, because Compose does not pass `GEMINI_API_KEY` ([enabling](#enabling-gemini)).
 
 ### The chain
 

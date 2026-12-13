@@ -30,7 +30,7 @@ One Node application owns the Telegram gateway, the coordinator runtime, tools, 
 | `attachments.ts`                                           | File classification and limits, PDF text extraction (unpdf), attachment notes for history                                                                                                         |
 | `ops-log.ts`                                               | Sanitized operational log lines                                                                                                                                                                   |
 
-> **Update, 13 December 2026 ([journal 238](journey/238-gemini-direct-provider.md)):** `gemini.ts` is a second direct adapter, for the Gemini Developer API. `model-router.ts` now gives each model an ordered chain, Anthropic direct, Gemini direct, OpenRouter, moving on only on a failure before any output ([model providers](model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)). Tested with mocked responses; not released.
+> **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `gemini.ts` is a second direct adapter, for the Gemini Developer API. `model-router.ts` now gives each model an ordered chain, Anthropic direct, Gemini direct, OpenRouter, moving on only on a failure before any output ([model providers](model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)). Tested with mocked responses; not released.
 
 ## Coordinator and agents
 

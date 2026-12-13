@@ -1,4 +1,4 @@
-# 238 — Can Gemini serve Chief directly, between Anthropic and OpenRouter?
+# 239 — Can Gemini serve Chief directly, between Anthropic and OpenRouter?
 
 Work date: 13 December 2026. Written: 13 December 2026.
 Status: tested with mocked responses; not verified against the real API; not released. Inert in production even once released: Compose does not pass `GEMINI_API_KEY` yet, so every call keeps its present route until a separate, reviewed key rollout.
