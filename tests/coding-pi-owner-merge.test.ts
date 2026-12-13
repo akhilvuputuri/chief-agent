@@ -115,6 +115,15 @@ async function fixture(
     readies = 0,
     release: "pending" | "success" | "failure" = "pending";
   let onInspect: (() => Promise<void>) | undefined;
+  /** The PR's open review threads as GitHub holds them, and what Chief wrote to them. */
+  let openThreads: { id: string; comments: number[] }[] = [];
+  const threadWrites: any[] = [];
+  let refuseReply = false;
+  let confirmResolve = true;
+  const setThreads = (list: typeof openThreads) => {
+    openThreads = list;
+    inspection = { ...inspection, unresolvedThreads: list.length };
+  };
   const repository = {
     outcome: async () => inspection,
     inspect: async () => {
@@ -128,6 +137,17 @@ async function fixture(
       inspection = { ...inspection, draft: false };
     },
     attest: async () => {},
+    openThreads: async () => openThreads.map((t) => ({ ...t })),
+    replyToThread: async (thread: string, reply: string) => {
+      if (refuseReply) throw new Error("GitHub refused");
+      threadWrites.push({ reply: thread, text: reply });
+    },
+    resolveThread: async (thread: string) => {
+      if (!confirmResolve) return false;
+      threadWrites.push({ resolve: thread });
+      setThreads(openThreads.filter((t) => t.id !== thread));
+      return true;
+    },
     merge: async () => {
       merges++;
       return { sha: merged };
@@ -192,6 +212,12 @@ async function fixture(
     onNextInspect: (hook: () => Promise<void>) => (onInspect = hook),
     setInspection: (i: Partial<PrInspection>) =>
       (inspection = { ...inspection, ...i }),
+    threads: {
+      set: setThreads,
+      writes: threadWrites,
+      refuseReply: (v: boolean) => (refuseReply = v),
+      confirmResolve: (v: boolean) => (confirmResolve = v),
+    },
     setRelease: (v: typeof release) => (release = v),
     advance: (ms: number) => (now = new Date(now.getTime() + ms)),
     /** The job no longer has the owner's Start of its current request. */
@@ -951,7 +977,7 @@ test("a PR waiting days for CI keeps waiting; it is never parked for the wait (j
   await f.auto.tick();
   const job = await f.job();
   assert.equal(job.stage, "awaiting_ci");
-  assert.match(job.summary, /resolve outstanding GitHub threads/);
+  assert.match(job.summary, /1 open review thread\(s\) on the PR/);
 });
 
 test("an owner continue re-runs the gates with fresh waits and a hold that applies again is a new notice", async (t) => {
@@ -1393,4 +1419,212 @@ test("each wait for CI in one revision gets its own hour and its own notice (jou
   const sent = await notices();
   assert.equal(sent.length, 2);
   assert(sent.some((n: any) => /review threads/.test(n.payload.summary)));
+});
+
+const reportA = "a".repeat(64),
+  reportB = "b".repeat(64);
+const answers = (...list: any[]) => ({
+  version: 1,
+  delivered: [],
+  threads: list,
+});
+const setAnswers = (f: { db: Database; id: string }, list: any[]) =>
+  f.db.query(
+    "UPDATE coding_jobs SET checkpoint=jsonb_set(checkpoint,'{piState,threads}',$2::jsonb) WHERE id=$1",
+    [f.id, JSON.stringify(list)],
+  );
+
+test("the coder's answers close the review threads it dealt with, and the Merge card follows (journal 238)", async (t) => {
+  // PR 584: two inline comments were fixed and re-approved, and the PR then waited eleven
+  // hours for someone to resolve the two threads, because nothing in Chief could.
+  const f = await fixture(
+    t,
+    answers(
+      {
+        comment: 11,
+        reply: "Fixed: stops at expiry",
+        resolve: true,
+        report: reportA,
+      },
+      { comment: 12, reply: "Removed for now", resolve: true, report: reportA },
+    ),
+  );
+  f.threads.set([
+    { id: "T1", comments: [11] },
+    { id: "T2", comments: [12, 13] },
+  ]);
+  // Marked ready first, and nothing is answered while CI has not passed.
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, []);
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, [
+    { reply: "T2", text: "Removed for now" },
+    { resolve: "T2" },
+    { reply: "T1", text: "Fixed: stops at expiry" },
+    { resolve: "T1" },
+  ]);
+  assert.equal((await f.job()).stage, "awaiting_ci");
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  assert.equal(f.threads.writes.length, 4);
+});
+
+test("a thread a person reopens stays open: an answer is carried out once, from Chief's own record", async (t) => {
+  const f = await fixture(
+    t,
+    answers({ comment: 11, reply: "Done", resolve: true, report: reportA }),
+  );
+  f.setInspection({ checks: "passed" });
+  f.threads.set([{ id: "T1", comments: [11] }]);
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.equal(f.threads.writes.length, 2);
+  // The owner presses Unresolve and writes nothing; Chief's own reply is comment 50.
+  f.threads.set([{ id: "T1", comments: [11, 50] }]);
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.equal(f.threads.writes.length, 2);
+  const job = await f.job();
+  assert.equal(job.stage, "awaiting_ci");
+  assert.match(job.summary, /1 open review thread\(s\) on the PR/);
+  assert.equal(f.counts().merges, 0);
+  // The coder answers again in a later report, in the same words: that is a new answer.
+  await setAnswers(f, [
+    { comment: 11, reply: "Done", resolve: true, report: reportB },
+  ]);
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes.slice(2), [
+    { reply: "T1", text: "Done" },
+    { resolve: "T1" },
+  ]);
+});
+
+test("the latest answer speaks for a thread, and a thread the coder left open waits for a person", async (t) => {
+  const f = await fixture(
+    t,
+    answers(
+      // An earlier answer on the thread, then a later one naming another of its comments.
+      { comment: 13, reply: "An older answer", resolve: true, report: reportA },
+      {
+        comment: 12,
+        reply: "Left: outside the request",
+        resolve: false,
+        report: reportB,
+      },
+      // A comment that is on no open thread of this PR.
+      { comment: 99, reply: "Fixed", resolve: true, report: reportB },
+    ),
+  );
+  f.setInspection({ checks: "passed" });
+  f.threads.set([{ id: "T2", comments: [12, 13] }]);
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, [
+    { reply: "T2", text: "Left: outside the request" },
+  ]);
+  // Nothing more is written on later ticks, and the PR says what it waits for.
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.equal(f.threads.writes.length, 1);
+  const job = await f.job();
+  assert.equal(job.stage, "awaiting_ci");
+  assert.match(job.summary, /1 open review thread\(s\) on the PR/);
+});
+
+test("a refused reply or an unconfirmed resolve keeps the PR waiting, and the reply is not posted twice", async (t) => {
+  const f = await fixture(
+    t,
+    answers({ comment: 11, reply: "Fixed", resolve: true, report: reportA }),
+  );
+  f.setInspection({ checks: "passed" });
+  f.threads.set([{ id: "T1", comments: [11] }]);
+  f.threads.refuseReply(true);
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, []);
+  assert.equal((await f.job()).stage, "awaiting_ci");
+  // The reply lands; GitHub accepts the resolve without resolving the thread.
+  f.threads.refuseReply(false);
+  f.threads.confirmResolve(false);
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, [{ reply: "T1", text: "Fixed" }]);
+  assert.equal((await f.job()).stage, "awaiting_ci");
+  assert.equal(f.counts().merges, 0);
+  // Only the resolve is tried again.
+  f.threads.confirmResolve(true);
+  await f.auto.tick();
+  assert.deepEqual(f.threads.writes, [
+    { reply: "T1", text: "Fixed" },
+    { resolve: "T1" },
+  ]);
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  // A job with no answers never reads or writes threads.
+  const g = await fixture(t);
+  g.setInspection({ checks: "passed" });
+  g.threads.set([{ id: "T9", comments: [1] }]);
+  await g.auto.tick();
+  await g.auto.tick();
+  assert.deepEqual(g.threads.writes, []);
+  assert.equal((await g.job()).stage, "awaiting_ci");
+});
+
+test("the Merge card shows the coder's summary whole and makes no claim about Devin (journal 238)", async (t) => {
+  // PR 584's card ended mid-word at 800 characters, before the coder's question.
+  const f = await fixture(t);
+  const summary = `${"Withdrew the card. ".repeat(60)}Open question for the owner: inclusive or exclusive end?`;
+  assert(summary.length > 1100);
+  await f.db.query(
+    "UPDATE coding_jobs SET result=jsonb_set(result,'{summary}',to_jsonb($2::text)) WHERE id=$1",
+    [f.id, summary],
+  );
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  await f.auto.tick();
+  const card = (
+    await f.db.query(
+      "SELECT payload FROM coding_events WHERE job_id=$1 AND payload ? 'merge'",
+      [f.id],
+    )
+  ).rows[0].payload;
+  assert(card.summary.includes(summary));
+  assert.match(card.question, /Exact-head CI passed/);
+  assert.doesNotMatch(card.question, /Devin/);
+});
+
+test("an answer written before a newer comment in its thread is dropped when that comment goes to the coder", async (t) => {
+  // The reviewer writes "still broken" on a thread while CI runs. The coder's earlier
+  // answer to that thread was never posted, and must not close the thread later.
+  const other = {
+    comment: 30,
+    reply: "Fixed elsewhere",
+    resolve: true,
+    report: reportA,
+  };
+  const f = await fixture(
+    t,
+    answers(
+      { comment: 11, reply: "Fixed", resolve: true, report: reportA },
+      other,
+    ),
+  );
+  f.threads.set([
+    { id: "T1", comments: [11, 20] },
+    { id: "T3", comments: [30] },
+  ]);
+  f.setInspection({
+    draft: false,
+    feedback: [
+      { id: "late-1", text: "Still broken", thread: [11, 20] },
+      { id: "general-1", text: "A general comment" },
+    ],
+  });
+  await f.auto.tick();
+  const queued = await f.job();
+  assert.equal(queued.state, "queued");
+  // The other thread's answer is kept; the coder answers the first thread again.
+  assert.deepEqual(queued.checkpoint.piState.threads, [other]);
+  assert.deepEqual(f.threads.writes, []);
 });

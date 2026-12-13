@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Report } from "./types.js";
+import type { Report, ThreadAnswer } from "./types.js";
 
 /**
  * One transport and storage contract: the host stores reports in fixed-size fields. An ask is
@@ -16,9 +16,14 @@ export const reportLimits = Object.freeze({
    * on a phone, so the owner taps what they read (journal 192).
    */
   option: 40,
+  /** A coder's answers to review threads: GitHub returns at most 100 threads to the host. */
+  threads: 100,
+  threadReply: 2000,
 });
-export type ReportDocument = Omit<Report, "detail"> & {
+export type ReportDocument = Omit<Report, "detail" | "threads"> & {
   detail: string;
+  /** As stored, every answer says whether to resolve. */
+  threads?: Required<ThreadAnswer>[];
   version: 1;
   hash: string;
 };
@@ -36,11 +41,37 @@ export function reportDocument(report: Report): ReportDocument {
       "Use kind done (coder) or review with verdict APPROVE or REQUEST_CHANGES (reviewer), or kind ask to ask the owner",
     );
   const detail = report.detail ?? "";
+  if (report.threads !== undefined) {
+    if (report.kind !== "done") throw new Error("threads belong to kind done");
+    if (
+      !Array.isArray(report.threads) ||
+      report.threads.length > reportLimits.threads ||
+      report.threads.some(
+        (t) =>
+          !t ||
+          !Number.isSafeInteger(t.comment) ||
+          t.comment < 1 ||
+          typeof t.reply !== "string" ||
+          !t.reply.trim() ||
+          t.reply.length > reportLimits.threadReply ||
+          (t.resolve !== undefined && typeof t.resolve !== "boolean"),
+      )
+    )
+      throw new Error(
+        `threads must be at most ${reportLimits.threads} answers, each with comment (the comment_id from the review feedback), a reply of at most ${reportLimits.threadReply} characters and an optional resolve true or false`,
+      );
+  }
+  const threads = (report.threads ?? []).map((t) => ({
+    comment: t.comment,
+    reply: t.reply,
+    resolve: t.resolve === true,
+  }));
   const texts = [
     report.summary,
     detail,
     report.ask ?? "",
     ...(report.options ?? []),
+    ...threads.map((t) => t.reply),
   ];
   // The host stores reports in Postgres, which refuses NUL and lone surrogates (journal 155).
   if (
@@ -91,6 +122,7 @@ export function reportDocument(report: Report): ReportDocument {
     ...(report.verdict ? { verdict: report.verdict } : {}),
     ...(report.kind === "ask" ? { ask: report.ask } : {}),
     ...(report.options?.length ? { options: report.options } : {}),
+    ...(threads.length ? { threads } : {}),
   };
   return {
     ...body,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { GitHubAutomation } from "../src/coding/github-automation.js";
 import type { MergeTarget } from "../src/coding/merge-policy.js";
 const repo = "akhilvuputuri/chief-agent",
@@ -92,7 +92,20 @@ function fixture() {
     throw Error("Unexpected fixture request " + path);
   };
   let threadNodes: any[] = [];
-  const graph = async (query: string) => {
+  let refuseGraph = false;
+  let confirmResolve = true;
+  const graph = async (query: string, variables?: any) => {
+    if (query.includes("addPullRequestReviewThreadReply")) {
+      if (refuseGraph) throw new Error("GitHub refused");
+      writes.push({ reply: variables.thread, body: variables.body });
+      return { addPullRequestReviewThreadReply: { comment: { id: "C" } } };
+    }
+    if (query.includes("resolveReviewThread")) {
+      if (confirmResolve) writes.push({ resolve: variables.thread });
+      return {
+        resolveReviewThread: { thread: { isResolved: confirmResolve } },
+      };
+    }
     if (query.startsWith("query"))
       return {
         repository: {
@@ -123,11 +136,13 @@ function fixture() {
     writes,
     gh,
     setThreads: (nodes: any[]) => (threadNodes = nodes),
+    refuseGraph: () => (refuseGraph = true),
+    confirmResolve: (v: boolean) => (confirmResolve = v),
     setStatuses: (s: any[]) => (statuses = s),
     setRuns: (r: any[]) => (runs = r),
   };
 }
-test("only exact trusted CI and Devin status pass, and unresolved MR feedback is collected privately", async () => {
+test("only the repository's own CI on the exact head passes, and unresolved MR feedback is collected privately", async () => {
   const f = fixture();
   f.inline.push({
     id: 1,
@@ -146,23 +161,127 @@ test("only exact trusted CI and Devin status pass, and unresolved MR feedback is
   ]);
   assert(!JSON.stringify(f.writes).includes("PRIVATE"));
 });
-test("missing Devin and newer failed attempts cannot fall back to old successes", async () => {
+test("Devin's status is not a gate: missing, skipped, failed or forged, CI alone decides (journal 238)", async () => {
+  // PR 584: Devin's status was "success" with the text "Full review skipped: trial expired",
+  // and the Merge card said Devin passed. The owner took Devin out of the gate.
   const f = fixture();
-  f.setStatuses([]);
-  assert.equal((await f.gh.inspect(f.t)).checks, "pending");
-  f.setStatuses([{ ...f.devin, state: "failure" }, f.devin]);
-  assert.equal((await f.gh.inspect(f.t)).checks, "failed");
-  f.setStatuses([f.devin]);
+  for (const statuses of [
+    [],
+    [{ ...f.devin, description: "Full review skipped: trial expired" }],
+    [{ ...f.devin, state: "failure" }],
+    [{ ...f.devin, creator: { login: "owner", type: "User" } }],
+  ]) {
+    f.setStatuses(statuses);
+    assert.equal((await f.gh.inspect(f.t)).checks, "passed");
+  }
+});
+test("a newer failed CI attempt cannot fall back to an old success, and a wrong workflow cannot authorize merge", async () => {
+  const f = fixture();
   f.setRuns([{ ...f.ci, id: 11, conclusion: "failure" }, f.ci]);
   assert.equal((await f.gh.inspect(f.t)).checks, "failed");
-});
-test("forged status publisher or wrong repository workflow cannot authorize merge", async () => {
-  const f = fixture();
-  f.setStatuses([{ ...f.devin, creator: { login: "owner", type: "User" } }]);
-  await assert.rejects(f.gh.inspect(f.t), /Untrusted/);
-  f.setStatuses([f.devin]);
+  f.setRuns([{ ...f.ci, status: "in_progress", conclusion: null }]);
+  assert.equal((await f.gh.inspect(f.t)).checks, "pending");
   f.setRuns([{ ...f.ci, path: ".github/workflows/not-ci.yml" }]);
   assert.equal((await f.gh.inspect(f.t)).checks, "pending");
+});
+test("an inline comment's feedback names its comment id without changing its identity (journal 238)", async () => {
+  const f = fixture();
+  f.inline.push({
+    id: 41,
+    updated_at: "x",
+    user: { login: "owner" },
+    body: "Stop retrying after expiry",
+    path: "src/fixture.ts",
+    line: 3,
+  });
+  f.comments.push({
+    id: 42,
+    updated_at: "y",
+    user: { login: "owner" },
+    body: "A general comment",
+  });
+  f.setThreads([
+    {
+      id: "T1",
+      isResolved: false,
+      comments: {
+        pageInfo: { hasNextPage: false },
+        nodes: [{ databaseId: 41 }, { databaseId: 43 }],
+      },
+    },
+  ]);
+  const { feedback } = await f.gh.inspect(f.t);
+  const inline = feedback.find((i: any) => /Stop retrying/.test(i.text))!;
+  const general = feedback.find((i: any) => /general/.test(i.text))!;
+  assert.equal(JSON.parse(inline.text).comment_id, 41);
+  assert.equal("comment_id" in JSON.parse(general.text), false);
+  // The item names every comment of its review thread; a general comment has none.
+  assert.deepEqual(inline.thread, [41, 43]);
+  assert.equal("thread" in general, false);
+  // The identity is the one the comment had before the id was added to its text, so a job
+  // open across the release is not sent its handled comments again.
+  const before = JSON.stringify({
+    author: "owner",
+    path: "src/fixture.ts",
+    line: 3,
+    comment: "Stop retrying after expiry",
+  });
+  assert.equal(
+    inline.id,
+    createHash("sha256").update(`41:x:${before}`).digest("hex"),
+  );
+});
+test("review threads can be listed, answered and resolved, and Chief's own reply is not feedback (journal 238)", async () => {
+  const f = fixture();
+  const node = (id: string, ids: number[], isResolved = false) => ({
+    id,
+    isResolved,
+    comments: {
+      pageInfo: { hasNextPage: false },
+      nodes: ids.map((databaseId) => ({ databaseId })),
+    },
+  });
+  f.setThreads([node("T1", [1]), node("T2", [2, 3]), node("T3", [4], true)]);
+  // Only unresolved threads, each with the ids of its comments.
+  assert.deepEqual(await f.gh.openThreads(f.t), [
+    { id: "T1", comments: [1] },
+    { id: "T2", comments: [2, 3] },
+  ]);
+  await f.gh.replyToThread("T1", "Fixed in src/a.ts with a test");
+  assert.equal(await f.gh.resolveThread("T1"), true);
+  assert.deepEqual(f.writes, [
+    {
+      reply: "T1",
+      body: "Chief feedback response: Fixed in src/a.ts with a test",
+    },
+    { resolve: "T1" },
+  ]);
+  // Only GitHub's own confirmation counts as resolved.
+  f.confirmResolve(false);
+  assert.equal(await f.gh.resolveThread("T2"), false);
+  // Chief's reply on a thread that stays open is not feedback for the coder.
+  f.inline.push({
+    id: 5,
+    in_reply_to_id: 2,
+    path: "src/a.ts",
+    user: { login: "chief-coding-publisher[bot]" },
+    body: "Chief feedback response: Left as is: the request excludes it",
+  });
+  f.setThreads([node("T2", [2, 5])]);
+  assert.equal((await f.gh.inspect(f.t)).feedback.length, 0);
+  // A refused write is an error for the caller, and a moved head is never read for answers.
+  f.refuseGraph();
+  await assert.rejects(f.gh.replyToThread("T2", "Fixed"), /refused/);
+  // A thread list that is cut off is refused: an answer's thread would look closed.
+  f.setThreads([
+    {
+      ...node("T2", [2]),
+      comments: { pageInfo: { hasNextPage: true }, nodes: [{ databaseId: 2 }] },
+    },
+  ]);
+  await assert.rejects(f.gh.openThreads(f.t), /exceeds bounds/);
+  f.pr.head.sha = "e".repeat(40);
+  await assert.rejects(f.gh.openThreads(f.t), /target changed/);
 });
 test("comments edited after a prior review get a new feedback identity; oversized comments are not silently discarded", async () => {
   const f = fixture();

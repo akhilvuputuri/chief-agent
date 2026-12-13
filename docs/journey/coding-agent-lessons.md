@@ -459,3 +459,18 @@ Evidence boundary:
 - **Tested locally:** the new `grep` test fails on the old function and passes on the new; the runtime's and the host's Pi tests pass on 1.5.2.
 - **Measured locally, against a stand-in server:** the request comparison, and a 1.1.0 session continued on 1.5.2 whose requests pass the host's allowlist.
 - **Not measured:** a real coding job on 1.5.2; the effect of Pi's shorter system prompt on a job.
+
+## A job must be able to ask, answer and finish — 13 December 2026
+
+**What a review of one job found** ([journal 238](238-what-a-coding-job-could-not-say-or-do.md)). Coding job cd6b97b4 shipped its feature, and needed the owner four times because of things the harness did:
+
+- **An instruction written to stop one behaviour forbade another.** "Never ask the owner to approve a plan" was added after a job asked for approval nobody wanted. It then stopped a coder from showing a plan the owner had asked for. An instruction about the owner should say what happens when the owner asks for the opposite.
+- **A summary is not a question.** The coder left a question in a done report and a card cut it off. Cuts on text that is already bounded where it is written hide things; a question goes in an ask.
+- **A gate that reads a state, not a result, can pass on nothing.** Devin's status was `success` with the text "review skipped". The owner removed the gate.
+- **A gate needs someone who can open it.** The merge waited on review threads, and neither the coder (no GitHub access) nor the server (reads only) could close one. The coder now decides each thread in its report and the server carries it out.
+
+Evidence boundary:
+
+- **Measured:** the timeline from GitHub's record of PR 584 and the code at `48ff5df0`.
+- **Tested:** the changed prompt, the report's answers, replies posted once, and the merge loop, with scripted models and a faked GitHub.
+- **Not measured:** a real job using any of the four; whether the GitHub App is allowed to resolve a thread; why the internal reviewer approved the first candidate.

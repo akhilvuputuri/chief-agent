@@ -1945,3 +1945,82 @@ test("each kind of conflict is named with what git left, including those with no
   );
   assert.match(told, /<path>~<commit>/);
 });
+
+test("the coder's answers to review threads are kept across the review that follows, the latest per comment (journal 238)", async (t) => {
+  const j = await piJob(t, {
+    coder: (_input, turn) =>
+      [
+        edit("a - b", "a * b"),
+        report("done", "Changed the operator.", {
+          threads: [
+            { comment: 7, reply: "Fixed: it multiplies now", resolve: true },
+            { comment: 8, reply: "Left: outside the request" },
+          ],
+        }),
+        edit("a * b", "a + b"),
+        // The second report answers one thread again and says nothing about the other.
+        report("done", "Fixed after review.", {
+          threads: [{ comment: 7, reply: "Fixed: it adds now", resolve: true }],
+        }),
+      ][turn]!,
+    reviewer: (_input, turn) =>
+      [
+        report("review", "[blocking] sum.js multiplies; use addition.", {
+          verdict: "REQUEST_CHANGES",
+        }),
+        report("review", "Addition is correct.", { verdict: "APPROVE" }),
+      ][turn]!,
+  });
+  await j.run();
+  const job = await j.row();
+  assert.equal(job.state, "publishing", job.summary);
+  // The reviewer's report replaced the coder's; the answers are still there for the host.
+  assert.equal(job.checkpoint.piState.reportDocument.kind, "review");
+  // The latest answer is last, and each names the report it came from.
+  const kept = job.checkpoint.piState.threads;
+  assert.deepEqual(
+    kept.map(({ report: _report, ...answer }: any) => answer),
+    [
+      { comment: 8, reply: "Left: outside the request", resolve: false },
+      { comment: 7, reply: "Fixed: it adds now", resolve: true },
+    ],
+  );
+  assert.match(kept[0].report, /^[a-f0-9]{64}$/);
+  assert.notEqual(kept[0].report, kept[1].report);
+  // The coder was told how to answer a thread.
+  assert.match(
+    String(j.inputs.coder[0].messages[0].content),
+    /list it in threads with a reply/,
+  );
+});
+
+test("a plan the owner asked to see reaches the owner whole, as a question with buttons (journal 238)", async (t) => {
+  // The card once cut a summary at 1,500 characters.
+  const plan = `Plan:\n${Array.from({ length: 60 }, (_, i) => `${i + 1}. Change part ${i + 1} of the withdrawal flow and test it.`).join("\n")}\nEnd of plan.`;
+  assert(plan.length > 3000 && plan.length <= 4000);
+  const j = await piJob(t, {
+    coder: (_input, turn) =>
+      turn === 0
+        ? {
+            name: "report",
+            arguments: {
+              kind: "ask",
+              summary: plan,
+              ask: "Go ahead with this plan?",
+              options: ["Go ahead", "Change it"],
+            },
+          }
+        : new ModelError("Stop here", false, { httpStatus: 400 }),
+    reviewer: () => "",
+  });
+  await j.run();
+  assert.equal((await j.row()).state, "awaiting_input");
+  let body = "";
+  for (let i = 0; i < 6 && !body; i++)
+    await j.f.c.deliver(async (_u, _target, message, approval) => {
+      if (approval?.kind === "ask") body = message;
+      return { message_id: 800 + i };
+    });
+  assert(body.includes(plan));
+  assert.match(body, /Go ahead with this plan\?/);
+});
