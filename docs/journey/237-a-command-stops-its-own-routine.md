@@ -22,6 +22,8 @@ A routine can carry a command: a script the host runs on a schedule with no mode
 
 **A routine's command may change or cancel its own routine.** A `routine_update` is allowed when the calling run is an occurrence of that same routine, the routine has a command, and the owner is the same. Nothing else is allowed from a command with no turn: not another routine, and not a new one.
 
+- **It is the whole of `routine_update`, on its own routine.** The question put to the owner named switching off and changing the schedule. The tool also changes the routine's name, instruction, missed-run policy, what happens to output, and the command itself, and a command may now change any of these on its own routine. That is what the routine's own background turn may already change. It is not narrowed to the two things the question named, since a narrower rule for the command than for the turn it can wake would only add a detour.
+
 - **Why this adds no authority.** The tool bridge gives a command a signed token naming its run, so only that occurrence's command can call under that id. A turn the command woke could already make the same change.
 
 **A command that stops its own routine still has its output acted on.** The rule that a stopped routine says nothing more was written for the owner cancelling while a command runs. It also caught the script that reports and switches itself off in one run, which is the natural way to write it. The output is now dropped only when someone else stopped the routine. The scheduler tells the two apart by whether this occurrence made a successful `routine_update`.
@@ -38,11 +40,22 @@ A routine can carry a command: a script the host runs on a schedule with no mode
 - **`src/runtime.ts`**: the routine tool's description tells the model a command may change or cancel its own routine.
 - **`evals/replay/run.ts`**: see below.
 
-**The unexplained failure of 5 December is explained.** [Journal 233](233-a-replay-suite.md) recorded one `file-undo` run that stopped on an error with no cause captured. The same happened on 13 December, and the operational log the runner now keeps shows why: the model call failed in 6 ms, before any request was sent. The runner's own spending ceiling refused it. A call is admitted only if its worst case fits under the ceiling. That worst case is about a dollar (every input byte counted as a token, and the whole 32,000-token output allowance), so with `--max-dollars=1` a call is refused once a few cents have been spent. Chief sees a failed model call and reports an error. Both failed runs used `--max-dollars=1`.
+**The unexplained failure of 5 December very likely has this cause.** [Journal 233](233-a-replay-suite.md) recorded one `file-undo` run that stopped on an error with no cause captured. The same happened on 13 December, and the operational log the runner now keeps shows why for that run: the model call failed in 6 ms, before any request was sent. The runner's own spending ceiling refused it. A call is admitted only if its worst case fits under the ceiling. That worst case is about a dollar (every input byte counted as a token, and the whole 32,000-token output allowance), so with `--max-dollars=1` a call is refused once a few cents have been spent. Chief sees a failed model call and reports an error. The 5 December run kept no log, so its cause is inferred, not shown: it had the same ceiling (`--max-dollars=1`) and the same symptom.
 
 - **Changed:** the runner counts the calls its ceiling refused and, when there are any, reports the scenario as stopped by the ceiling and not by Chief.
 
 No database, Compose or image-layout change. An ordinary release.
+
+### Review — 2026-12-13
+
+An independent review (Claude Opus 5.5) of head `68fcbff6` found both code changes correct and their tests sufficient, and asked for two corrections to this journal:
+
+- **Fixed: the cause of the 5 December failure was stated as shown.** It is shown for the 13 December run only. The text above now says it is inferred for 5 December.
+- **Fixed: the allowance is wider than the question the owner was asked.** The paragraph above now says it is the whole of `routine_update` on the routine's own routine, the command included. The reviewer did not ask for the code to be narrowed.
+- **Checked:** only an occurrence's own command can present that occurrence's id with no turn, since the gateway signs the token and gives that id only to the command it runs; a model turn always has a turn row.
+- **Noted, left as it is:** if a command makes any successful change to its routine and the owner then stops the routine during the same run, the command's output is still acted on once.
+
+The full local check passed on `68fcbff6`.
 
 ## Verification and outcome
 

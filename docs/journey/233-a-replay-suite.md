@@ -110,4 +110,4 @@ An independent review (Claude Opus 5.5) of head `dea5ec08` compared the world wi
 - **The unexplained `file-undo` failure.** The runner now keeps the operational log, so the next failure of this kind can be explained.
 - **More scenarios** when a real request fails: add it here in synthetic form before fixing it.
 
-> **Update, 13 December 2026:** the `file-undo` failure recorded above as unexplained is explained. The runner's own spending ceiling refused a model call (`--max-dollars=1`), and Chief reported the failed call as an error. The runner now reports such a scenario as stopped by the ceiling. See [journal 237](237-a-command-stops-its-own-routine.md).
+> **Update, 13 December 2026:** the `file-undo` failure recorded above as unexplained very likely has a cause. On 13 December a run with the same ceiling (`--max-dollars=1`) failed the same way, and its log shows the runner's own spending ceiling refused a model call, which Chief reported as an error. The 5 December run kept no log, so this is inferred for it. The runner now reports such a scenario as stopped by the ceiling. See [journal 237](237-a-command-stops-its-own-routine.md).
