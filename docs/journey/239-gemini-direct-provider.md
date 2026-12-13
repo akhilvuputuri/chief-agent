@@ -80,3 +80,5 @@ Known limitations:
 - Pi coding without Anthropic.
 - The cache-write price from 12 January 2027: revisit the computed cost then.
 - The `fast` tier's stand-in, an owner decision before `MODEL_PROVIDER=gemini`: Neon costs about 30 times Haiku 5.5's list price ($3/$15 against $0.10/$0.50). Gemini 4 Hydrogen ($1.50/$7.50, reported list price) is cheaper, and leaving Haiku without a stand-in keeps it on OpenRouter.
+
+  > **Update, 13 December 2026:** the owner decided the same day: Haiku 5.5's stand-in is Gemini 4 Hydrogen (`google/gemini-4-hydrogen` → `gemini-4-hydrogen`, $1.50 input, $7.50 output and $0.075 cached read per million tokens, reported list prices), and Opus and Sonnet keep Neon. `config/model-policy.json` maps Hydrogen under `providers.gemini.models` and `tests/model-policy.test.ts` asserts the three stand-ins. Hydrogen is still about 15 times Haiku's list price. Because a Gemini cooldown is keyed by the serving model, a Neon rate limit no longer makes Haiku's calls skip Gemini, and the reverse. Hydrogen has not been called on the real API either.
