@@ -44,6 +44,7 @@ One report also cited an approval ID as a ref "not found". The review took it fo
 
 - **Remove the age limit from the shared condition.** Rejected. `CODING_WAITS_ON_OWNER` also decides what every conversation turn is shown and whether a short reply keeps the coding tools loaded; there an old job would be carried on every turn. The condition is split: the tool uses it without ages, and the other two uses select the same jobs as before.
 - **Decide in the host whether a question was answered.** Not possible from saved state. A later message in the thread may answer it or be about something else. The tool gives the model the owner's next message and lets it judge.
+- **List every followed question for ever.** Built first, then dropped. On the export it gave 36 entries, most of the 17,000 characters: 23 were over 30 days old and one was under three days. Nothing ever closes one, so the list only grows. The tool will run twice a day, so a three-day window (the one conversations already use) gives the model about six chances to see that the next message did not answer it. A question nothing has followed is certainly unanswered and is still listed at any age.
 - **A store for Chief's offers.** Out of scope; letting Chief schedule its own follow-ups addresses that.
 
 ## Implementation and review
@@ -54,8 +55,8 @@ One report also cited an approval ID as a ref "not found". The review took it fo
   - `expiredCards`: monitoring proposals never confirmed, until their own end date passes.
   - `questions`: the owner has not written in that thread since.
   - `todos`: the owner's open saved to-dos.
-  - `followedQuestions`: the owner has written since; `ownerSaidNext` is that message. Outside `count`, because most were answered.
-- **Blocked watches** are not listed yet. A marked place in `openItems` is where they go, once the watches code records them truthfully. Watch checks are left out of `pausedTasks` so they are not listed twice.
+  - `followedQuestions`: the owner has written since; `ownerSaidNext` is that message. Outside `count`, because most were answered, and only from the last three days (below).
+- **`blockedWatches`.** A watch that checks nothing because one of its tasks is paused, read with `blockedWatches` from `src/responsibilities.ts`. The watch and its task are one item; the task is not repeated in `pausedTasks`.
 - **`openLoops`**, what a conversation turn is shown, is unchanged.
 - **`src/agents.ts`, `checkReport`.** A call may be named by its ID or its receipt ID, in either field. A quote is checked against its source, then the cited call, then the helper's other calls, and gets the ID of the call that returned it. JSON inside a string is decoded. Refs may name IDs from the host's own state. A quote in none of them is refused, and the message says so. A `public_browser` page still needs its `sourceId`.
 - **`src/agent-schema.ts`.** An ID with words around it is read as that ID when there is exactly one. `findings` may be left out.
@@ -65,12 +66,11 @@ One report also cited an approval ID as a ref "not found". The review took it fo
 - **Tested** (PGlite, invented content): `tests/open-loops.test.ts` and `tests/agents.test.ts`, with new cases for each fault and for invented quotes and sources still being refused.
 - **Measured offline**, on the private export:
   - The new check accepts 7 of the 8 refused reports. The eighth, whose quote is in no result, is still refused.
-  - `openItems` returns four coding jobs, two paused tasks, two to-dos and one question nothing has followed: a count of 9, plus the 36 followed questions, about 17,000 characters. Of the review's nine rows it covers the coding jobs, paused collections and saved to-dos. It does not cover the blocked watch, to-dos kept in a script's own file, or calendar events with placeholder times.
+  - `openItems` returns four coding jobs, two paused tasks, the blocked watch, two to-dos and one question nothing has followed: a count of 10. With one recent followed question the result is about 4,600 characters. Of the review's nine rows it does not cover to-dos kept in a script's own file or calendar events with placeholder times.
 - **Not measured:** a production turn calling the tool, or refusals after release.
 
 ## Follow-up and next iteration
 
-- Add blocked watches at the marked place.
 - After release, count failed `agent_report` calls per helper in `runtime_calls` (8 across 14 helpers before), and compare what `open_loops` returns with what the owner is told in the morning and evening turns.
-- `followedQuestions` grows by roughly ten a month. If it crowds out the rest in real use, that is the evidence for a way to mark a question closed.
+- If a question asked and overtaken more than three days ago turns out to matter in real use, the fix is a way to mark a question closed, not a longer window.
 - `public-research/v1` reports still require the right `sourceId`; no refusal there was seen in this review.

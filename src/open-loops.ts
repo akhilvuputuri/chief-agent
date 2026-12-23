@@ -1,4 +1,5 @@
 import type { Database } from "./db.js";
+import { blockedWatches } from "./responsibilities.js";
 
 /** A coding job (alias j) that waits on its owner, however long it has waited. */
 const CODING_OPEN = `(j.state IN ('plan_ready','awaiting_input','paused','failed')
@@ -48,7 +49,10 @@ const MAX_DAYS = 30;
 /** A monitoring card's spec end (expiresAt) as a timestamp, or NULL when it has none. */
 const specEnd = (alias: string) =>
   `(CASE WHEN ${alias}.payload->'spec'->>'expiresAt' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (${alias}.payload->'spec'->>'expiresAt')::timestamptz END)`;
-/** How long an unanswered question of Chief's stays listed. */
+/**
+ * How long a question of Chief's stays listed: any question in a conversation, and in the
+ * open_loops tool one the owner has written after, which is usually answered or overtaken.
+ */
 const QUESTION_DAYS = 3;
 
 /**
@@ -182,8 +186,9 @@ async function questionItems(db: Database, user: string, all: boolean) {
       // Chief's own replies that ended its turn waiting on the owner (finish_turn awaiting_user; the
       // conversation state keeps the reply). A conversation drops one once a later owner message in
       // the same thread has been handled by a completed turn; the message being handled now never
-      // counts. The host cannot tell whether that message answered the question, so with `all` the
-      // question stays and carries it, for the model to judge.
+      // counts. The host cannot tell whether that message answered the question, so with `all` a
+      // recent question stays and carries it, for the model to judge; one nothing followed stays
+      // whatever its age.
       `SELECT x.created_at,x.pending_reply->>'question' AS question,
          COALESCE((x.pending_reply->>'askedIn')::bigint,0) AS thread,
          (SELECT m.id FROM conversation_messages m JOIN message_contents c USING(user_id,hash)
@@ -193,7 +198,7 @@ async function questionItems(db: Database, user: string, all: boolean) {
          (SELECT left(i.message,200) ${LATER_INPUT} ORDER BY i.received_at,i.ordinal LIMIT 1) AS owner_said_next
        FROM conversation_contexts x
        WHERE x.user_id=$1 AND x.pending_reply->>'reason'='awaiting_user'
-         ${all ? "" : `AND x.created_at > now() - interval '${QUESTION_DAYS} days'`}
+         AND ${all ? `(NOT EXISTS(SELECT 1 ${LATER_INPUT}) OR ` : "("}x.created_at > now() - interval '${QUESTION_DAYS} days')
          AND NOT EXISTS(SELECT 1 FROM conversation_messages m WHERE m.user_id=x.user_id AND m.run_id=x.run_id
            AND m.delivery_state='pending')
          ${all ? "" : `AND NOT EXISTS(SELECT 1 ${LATER_INPUT})`}
@@ -222,7 +227,7 @@ const pausedAwaiting = (reason: string | null, id: string) =>
       ? "owner to decide the approval it asked for; work_cancel ends it"
       : `${reason === "awaiting_user" ? "owner to give what it asked for" : "owner to say whether to continue"}; /continue ${id} continues it, work_cancel ends it`;
 
-/** Every task that stopped before it finished, oldest first. Watch checks belong to their watch. */
+/** Every task that stopped before it finished, oldest first. A watch's own is shown with the watch. */
 async function pausedTaskItems(db: Database, user: string) {
   return (
     await db.query(
@@ -246,6 +251,20 @@ async function pausedTaskItems(db: Database, user: string) {
   }));
 }
 
+/** Watches that check nothing until a paused task of theirs is dealt with: one item for both. */
+async function blockedWatchItems(db: Database, user: string) {
+  return (await blockedWatches(db, user))
+    .map(({ id, title, blockedBy }) => ({
+      id,
+      title,
+      since: blockedBy.startedAt,
+      pausedTaskId: blockedBy.taskId,
+      pauseReason: blockedBy.pauseReason,
+      awaiting: `the watch checks nothing while its task is paused: ${pausedAwaiting(blockedBy.pauseReason, blockedBy.taskId)}; or cancel the watch (responsibility_update)`,
+    }))
+    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+}
+
 /** The owner's saved to-dos still open, oldest first. */
 async function todoItems(db: Database, user: string) {
   return (
@@ -267,12 +286,12 @@ async function todoItems(db: Database, user: string) {
  * Everything open, for the open_loops tool: what waits on the owner or on Chief and has not been
  * finished, cancelled or answered. Age never hides an item; each list is oldest first and whole.
  * The host cannot tell whether a later message answered a question, so those questions are a list
- * of their own, outside `count`, for the model to judge.
+ * of their own, outside `count`, for the model to judge while they are recent (QUESTION_DAYS).
  */
 export async function openItems(
   db: Database,
   user: string,
-  options: { coding: boolean },
+  options: { coding: boolean; watches: boolean },
 ) {
   const coding = options.coding
     ? (await codingItems(db, user, true)).map(({ updatedAt, ...j }) => ({
@@ -295,18 +314,18 @@ export async function openItems(
   const questions = asked.filter((q) => !q.ownerSaidNext);
   const followedQuestions = asked.filter((q) => q.ownerSaidNext);
   const todos = await todoItems(db, user);
-  // BLOCKED WATCHES GO HERE: a watch that stopped checking is open too. Read them with the watches
-  // code's own function (src/responsibilities.ts), add the list below and to `count`, and name it
-  // in the tool's note (src/tools.ts). Their paused checks are left out of pausedTasks above.
+  const watches = options.watches ? await blockedWatchItems(db, user) : [];
   return {
     count:
       coding.length +
       pausedTasks.length +
+      watches.length +
       expiredCards.length +
       questions.length +
       todos.length,
     coding,
     pausedTasks,
+    blockedWatches: watches,
     expiredCards,
     questions,
     todos,

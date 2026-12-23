@@ -673,7 +673,7 @@ test("only a job that actually waits on its owner keeps coding tools offered", a
 
 test("open_loops lists everything open, however old, oldest first, with since and what closes it", async () => {
   const f = await fixture();
-  const open = () => openItems(f.db, "123", { coding: true });
+  const open = () => openItems(f.db, "123", { coding: true, watches: true });
   const merge = await f.job({
     state: "pr_ready",
     stage: "manual_review",
@@ -764,15 +764,72 @@ test("open_loops lists everything open, however old, oldest first, with since an
     assert.ok(item.since && item.awaiting, JSON.stringify(item));
 });
 
+test("open_loops shows a blocked watch and the paused task that blocks it as one item", async () => {
+  const f = await fixture();
+  const watch = async (user: string, title: string, age: string) => {
+    const [id, approval, task] = [randomUUID(), randomUUID(), randomUUID()];
+    await f.db.query(
+      "INSERT INTO approvals(id,user_id,run_id,operation,payload,status,expires_at) VALUES($1,$2,$3,'responsibility_confirm','{}','approved',now())",
+      [approval, user, randomUUID()],
+    );
+    await f.db.query("INSERT INTO responsibilities(id,user_id) VALUES($1,$2)", [
+      id,
+      user,
+    ]);
+    await f.db.query(
+      "INSERT INTO responsibility_revisions(responsibility_id,revision,user_id,spec,approval_id) VALUES($1,1,$2,$3::jsonb,$4)",
+      [id, user, JSON.stringify({ title }), approval],
+    );
+    await f.db.query(
+      "INSERT INTO work_tasks(id,user_id,objective,request,status,pause_reason) VALUES($1,$2,'Monitoring','x','paused','finding_missing')",
+      [task, user],
+    );
+    await f.db.query(
+      "INSERT INTO responsibility_investigations(task_id,user_id,responsibility_id,revision,created_at) VALUES($1,$2,$3,1,now()-$4::interval)",
+      [task, user, id, age],
+    );
+    return { id, task };
+  };
+  const newer = await watch("123", "Garden sensor", "2 days");
+  const older = await watch("123", "Library notice", "42 days");
+  await watch("456", "Someone else's watch", "1 day");
+  const open = (watches: boolean) =>
+    openItems(f.db, "123", { coding: true, watches });
+  const all = await open(true);
+  assert.deepEqual(
+    all.blockedWatches.map((w) => [w.id, w.title, w.pausedTaskId]),
+    [
+      [older.id, "Library notice", older.task],
+      [newer.id, "Garden sensor", newer.task],
+    ],
+  );
+  assert.deepEqual(all.pausedTasks, []);
+  assert.equal(all.count, 2);
+  const [first] = all.blockedWatches;
+  assert.ok(first!.since);
+  assert.match(
+    first!.awaiting,
+    new RegExp(`/continue ${older.task} .*work_cancel.*cancel the watch`),
+  );
+  // Cancelling the task closes the item. With watches off there is nothing to continue.
+  await f.db.query("UPDATE work_tasks SET status='cancelled' WHERE id=$1", [
+    older.task,
+  ]);
+  assert.equal((await open(true)).count, 1);
+  assert.equal((await open(false)).count, 0);
+});
+
 test("open_loops keeps a question after a later message, with what the owner said next", async () => {
   const f = await fixture();
   await f.asked({ reply: "Is it still on?", age: "20 days", thread: 7 });
+  // Followed by conversation and older than three days: no longer listed.
   await f.asked({ reply: "Window or aisle?", age: "5 days" });
   await f.asked({ reply: "Which date?", age: "2 days" });
   await f.asked({ reply: "Which branch?", age: "1 hour" });
   await f.said();
   const { questions, followedQuestions, count } = await openItems(f.db, "123", {
     coding: true,
+    watches: true,
   });
   // Nothing has been said in the other thread, so that question certainly waits.
   assert.deepEqual(
@@ -784,7 +841,6 @@ test("open_loops keeps a question after a later message, with what the owner sai
     followedQuestions.map((q) => [q.excerpt, q.ownerSaidNext]),
     [
       // The next request, not an answer: the model is shown it and can tell.
-      ["Window or aisle?", "Track a family member's flight"],
       ["Which date?", "Track a family member's flight"],
       ["Which branch?", "yes"],
     ],
@@ -814,11 +870,12 @@ test("open_loops gives a run with no conversation what is open, scoped to its ow
       none.count,
       none.coding,
       none.pausedTasks,
+      none.blockedWatches,
       none.expiredCards,
       none.questions,
       none.todos,
     ],
-    [0, [], [], [], [], []],
+    [0, [], [], [], [], [], []],
   );
   assert.match(none.note, /empty list means nothing of that kind is waiting/);
 
