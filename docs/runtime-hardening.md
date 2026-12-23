@@ -45,6 +45,8 @@ Model settings remain Sol through OpenRouter, medium reasoning, price-first rout
 
 `runtime_calls` retains full tool results. `projectObservation` gives the model a smaller representation. Work updates omit accumulated receipts and evidence; role previews shorten large descriptions. Source identifiers and retrieval pointers remain available when content is shortened. `observation_read` retrieves an 8,000-character page from a successful call belonging to the authenticated owner. A page is not itself a new source or target assessment.
 
+> **Update, 23 December 2026 ([journal 254](journey/254-web-results-cut-twice.md)):** `web_read`, `source_read` and `web_search` results are no longer shortened by the projection. `web_read` and `source_read` each return one 24,000-character page of the stored source (`source_read` returned 8,000), and that is the only cut: when more is stored, `nextOffset` is where the shown text ended. A search returns every result its provider sent. `observation_read` still returns 8,000 characters.
+
 These identifiers have different meanings:
 
 | Identifier      | Meaning                          | Used by                                               |

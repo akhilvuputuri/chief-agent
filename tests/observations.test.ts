@@ -33,7 +33,7 @@ test("collection projections retain identities while omitting long descriptions"
 
 test("large source bodies preserve source identifiers and retrieval pointers", () => {
   const projected = projectObservation(
-    "web_read",
+    "canvas_read",
     {
       result: {
         content: "x".repeat(50000),

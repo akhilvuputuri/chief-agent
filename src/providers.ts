@@ -149,6 +149,8 @@ export function botCheckPage(text: string) {
     )
   );
 }
+/** Characters of a stored page that one web_read or source_read call returns. */
+export const SOURCE_PAGE_CHARS = 24_000;
 export class WebTools {
   get usesModelSearch() {
     return !this.key && !!this.openrouterKey && !!this.model;
@@ -200,14 +202,14 @@ export class WebTools {
           throw new Error("No public page content returned");
         return {
           untrusted: true,
-          content: data.data.content.slice(0, 24000),
+          content: data.data.content.slice(0, SOURCE_PAGE_CHARS),
           sourceUrl: url,
           retrievedAt: new Date().toISOString(),
-          truncated: data.data.content.length > 24000,
+          truncated: data.data.content.length > SOURCE_PAGE_CHARS,
           provider: "jina",
           // The whole page, for the caller to store: the tool keeps it as the source, so
-          // what the first 24,000 characters leave out can be read with source_read.
-          ...(data.data.content.length > 24000
+          // what the first SOURCE_PAGE_CHARS leave out can be read with source_read.
+          ...(data.data.content.length > SOURCE_PAGE_CHARS
             ? { full: data.data.content as string }
             : {}),
         };
@@ -254,7 +256,7 @@ export class WebTools {
         );
       return {
         untrusted: true,
-        content: JSON.stringify(citations).slice(0, 24000),
+        content: JSON.stringify(citations),
         provider: "openrouter-exa",
         instruction:
           "Search excerpts only. Read the original page before recording exact requirements.",
@@ -282,10 +284,11 @@ export class WebTools {
       new TextDecoder().decode(await boundedBytes(res, 500000)),
     );
     const text = JSON.stringify(data);
+    if (operation === "web_search") return { untrusted: true, content: text };
     return {
       untrusted: true,
-      content: text.slice(0, 24000),
-      ...(operation === "web_read" && text.length > 24000
+      content: text.slice(0, SOURCE_PAGE_CHARS),
+      ...(text.length > SOURCE_PAGE_CHARS
         ? { truncated: true, full: text }
         : {}),
     };

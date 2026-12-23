@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { JobTools } from "../src/tools.js";
-import { botCheckPage } from "../src/providers.js";
+import { projectObservation } from "../src/observations.js";
+import { botCheckPage, WebTools } from "../src/providers.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { Assistant, type Agent } from "../src/agent.js";
 import { server } from "../src/server.js";
@@ -515,6 +516,117 @@ test("a long page is stored whole: web_read shows its first part and source_read
   assert.equal(short.content, "test");
   assert.ok(!("nextOffset" in short));
   assert.ok(!("totalCharacters" in short));
+});
+test("the model receives a page whole, or a pointer to exactly where it stopped", async () => {
+  // Journal 254: a page was cut to 24,000 characters, then to 8,000 by the projection, with
+  // nextOffset from the first cut or none. This reads what the model is given, not what the
+  // tool returned.
+  const lines = (chars: number) => {
+    let text = "";
+    for (let n = 1; text.length < chars; n++)
+      text += `Line ${n}: "quoted" \\ text\n`;
+    return text.slice(0, chars);
+  };
+  const original = globalThis.fetch;
+  try {
+    for (const key of ["", "tavily-key"])
+      for (const chars of [7000, 9000, 24000, 24001, 55000]) {
+        const page = lines(chars);
+        globalThis.fetch = async (url) =>
+          Response.json(
+            String(url).startsWith("https://r.jina.ai/")
+              ? { code: 200, data: { content: page } }
+              : { results: [{ raw_content: page }] },
+          );
+        const web = new JobTools(db, new WebTools(key));
+        const seen = async (action: any) =>
+          projectObservation(
+            action.operation,
+            await web.execute("alice", run(), action),
+            "observation",
+          ).result;
+        const first = await seen({
+          operation: "web_read",
+          url: "https://example.com/page",
+        });
+        const stored = (
+          await db.query("SELECT content FROM research_sources WHERE id=$1", [
+            first.sourceId,
+          ])
+        ).rows[0].content;
+        if (!key) assert.equal(stored, page);
+        assert.equal(first.nextOffset !== undefined, stored.length > 24000);
+        assert.equal(Boolean(first.truncated), stored.length > 24000);
+        let read = first.content;
+        for (let offset = first.nextOffset ?? null; offset !== null;) {
+          assert.equal(offset, read.length);
+          const part = await seen({
+            operation: "source_read",
+            id: first.sourceId,
+            offset,
+          });
+          read += part.content;
+          offset = part.nextOffset;
+        }
+        assert.equal(read, stored);
+      }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("the model receives every search result, however long they are", async () => {
+  // Journal 254: 8 of 21 searches lost text, and 3 of them their last result.
+  const text = (n: number) => `Result ${n}: ` + 'a "quoted" word. '.repeat(900);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) =>
+    Response.json(
+      String(url).startsWith("https://openrouter.ai/")
+        ? {
+            choices: [
+              {
+                message: {
+                  annotations: [1, 2, 3].map((n) => ({
+                    type: "url_citation",
+                    url_citation: {
+                      url: `https://example.com/${n}`,
+                      content: text(n),
+                    },
+                  })),
+                },
+              },
+            ],
+          }
+        : {
+            results: [1, 2, 3].map((n) => ({
+              url: `https://example.com/${n}`,
+              content: text(n),
+            })),
+          },
+    );
+  try {
+    for (const web of [
+      new WebTools("", "test-key", "test-model"),
+      new WebTools("tavily-key"),
+    ]) {
+      const shown = projectObservation(
+        "web_search",
+        await new JobTools(db, web).execute("alice", run(), {
+          operation: "web_search",
+          query: "opening hours",
+        }),
+        "observation",
+      ).result;
+      assert.ok(!("truncated" in shown));
+      const parsed = JSON.parse(shown.content);
+      const results = parsed.results ?? parsed;
+      assert.deepEqual(
+        results.map((r: any) => r.content),
+        [1, 2, 3].map(text),
+      );
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 test("a bot-check page is not a read: web_read says it was blocked and stores nothing", async () => {
   // Journal 219: a "verify you are human" page came back as a successful read.
