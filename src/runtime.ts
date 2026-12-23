@@ -557,7 +557,7 @@ export function runtimeContext(
               work_yield:
                 "Save the bound task's progress and queue it to continue by itself in the background about 15 seconds later, for work that is not finished and needs nothing from the owner.",
               work_cancel:
-                "Cancel a tracked task by id; it will not run again and its record stays. This turn must be bound to that task. Coding jobs are cancelled with coding_cancel, scheduled jobs with routine_update.",
+                "Cancel a tracked task by id; it will not run again and its record stays. Coding jobs are cancelled with coding_cancel, scheduled jobs with routine_update.",
               skill_list:
                 "List the shipped skills and the owner's approved private versions of them, by key. skill_read loads one.",
               skill_version_read:
