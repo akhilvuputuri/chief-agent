@@ -1,3 +1,11 @@
+# A secret store in Chief's home — tested, not yet released; waits for the owner's decision, 23 December 2026
+
+Branch `feat/chief-secret-store` ([journal 244](journey/244-a-secret-store-in-chiefs-home.md)). A new API key could only live in a new Compose line, and Chief never merges or releases a PR that touches Compose, so no new tool needing a key could ship by Chief's own coding path. Keys now live as files in `~/.secrets` in Chief's home, set by the owner with `/secret NAME value` in Telegram (the message is deleted; the value is kept out of history, logs, traces and the home's git history and redacted from tool output) and read by `secret(NAME)` or a script without a restart. Chief sees the names only.
+
+A credential-handling change: it needs the owner's explicit yes before merge. Not verified: a real Telegram delete and a real key. The store is not in the nightly database backup; a rebuilt host needs the keys set again.
+
+> **Update, 23 December 2026:** approved by the owner on 23 December 2026; tested, not yet released.
+
 # Claude Opus 5.6 and Gemini Helium — released, 23 December 2026
 
 Live in `c55ff340` (PR 598, [journal 245](journey/245-latest-models-and-gemini-fallback.md)). The main, judge and standard roles are Claude Opus 5.6, Gemini Helium is Haiku's stand-in, and Gemini is the live fallback behind Claude.

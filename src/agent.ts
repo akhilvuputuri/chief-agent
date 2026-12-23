@@ -42,6 +42,7 @@ import { SkillTools } from "./skills.js";
 import { WorkTools } from "./work.js";
 import { runtimeContext, jsonSchema } from "./runtime.js";
 import { HOME_SKILLS_ABOUT, homeSkills } from "./home-skills.js";
+import { HOME_SECRETS_ABOUT, SecretStore } from "./home-secrets.js";
 import { responsibilityReport } from "./responsibility-schema.js";
 import {
   domainOf,
@@ -979,6 +980,11 @@ export class Assistant {
               homeSkills: {
                 about: HOME_SKILLS_ABOUT,
                 skills: await homeSkills(skillsHome),
+              },
+              // Names only; registering also covers a key Chief wrote itself (journal 244).
+              homeSecrets: {
+                about: HOME_SECRETS_ABOUT,
+                names: new SecretStore(skillsHome).registerAll(),
               },
             }
           : {}),

@@ -169,3 +169,101 @@ test("self-test: an approval card arrives with buttons, and a tap confirms it", 
     await w.close();
   }
 });
+
+test("self-test: /secret stores a key, deletes the message, and the value is in no table, log, call or model input", async () => {
+  const { setOpsSink } = await import("../src/ops-log.js");
+  const { clearSecretValues } = await import("../src/secret-values.js");
+  const { execFileSync } = await import("node:child_process");
+  const { readFileSync } = await import("node:fs");
+  // Synthetic; long enough for the exact-match redaction.
+  const VALUE = "synthetic-maps-key-0123456789abcdef";
+  const ops: string[] = [];
+  const previous = setOpsSink((line) => ops.push(line));
+  const inputs: string[] = [];
+  const steps: any[] = [
+    call("shell", { command: "cat ~/.secrets/GOOGLE_MAPS_API_KEY" }),
+    say("The maps key is there."),
+  ];
+  const model = {
+    generate: async (input: unknown) => {
+      inputs.push(JSON.stringify(input));
+      return steps.shift() ?? say("Done.");
+    },
+  };
+  const w = await world(model as any, undefined, { telegram: true });
+  try {
+    const tg = w.telegram!;
+    const sent = tg.owner.send(`/secret GOOGLE_MAPS_API_KEY ${VALUE}`);
+    await tg.quiet();
+    assert.equal(
+      tg.owner.sees().at(-1)!.text,
+      "Saved GOOGLE_MAPS_API_KEY. Chief's tools and scripts can read it at ~/.secrets/GOOGLE_MAPS_API_KEY.",
+    );
+    // The owner's message is deleted, and no model turn ran for it.
+    assert.ok(
+      tg.fake.calls.some(
+        (c) =>
+          c.method === "deleteMessage" && Number(c.payload.message_id) === sent,
+      ),
+    );
+    assert.deepEqual(inputs, []);
+    assert.equal(
+      readFileSync(join(w.home, ".secrets", "GOOGLE_MAPS_API_KEY"), "utf8"),
+      VALUE,
+    );
+    // Listing shows the name only.
+    tg.owner.send("/secret");
+    await tg.quiet();
+    assert.match(tg.owner.sees().at(-1)!.text, /- GOOGLE_MAPS_API_KEY, set /);
+
+    // A turn: Chief knows the name, a command reads the file, and the result is redacted.
+    const reply = await w.ask("Is the maps key set up?");
+    assert.match(reply, /The maps key is there\./);
+    assert.match(inputs[0]!, /homeSecrets.*GOOGLE_MAPS_API_KEY/);
+    const shell = (
+      await w.db.query(
+        "SELECT result::text AS r FROM runtime_calls WHERE operation='shell'",
+      )
+    ).rows;
+    assert.equal(shell.length, 1);
+    assert.match(shell[0]!.r, /REDACTED_CREDENTIAL/);
+
+    // The value is nowhere: no table, no Bot API call, no log line, no model input, no
+    // commit in the home's history.
+    const tables = (
+      await w.db.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'",
+      )
+    ).rows.map((r) => r.table_name as string);
+    assert.ok(tables.includes("inbound_updates") && tables.includes("events"));
+    for (const table of tables) {
+      const rows = (await w.db.query(`SELECT t::text AS row FROM "${table}" t`))
+        .rows;
+      for (const row of rows)
+        assert.ok(!row.row.includes(VALUE), `the value is in ${table}`);
+    }
+    assert.ok(!JSON.stringify(tg.fake.calls).includes(VALUE));
+    assert.ok(!ops.join("\n").includes(VALUE));
+    assert.ok(!inputs.join("\n").includes(VALUE));
+    assert.ok(
+      !execFileSync("git", ["log", "-p", "--all"], {
+        cwd: w.home,
+        encoding: "utf8",
+      }).includes(VALUE),
+    );
+    assert.deepEqual(tg.fake.unknown, []);
+
+    // If Telegram refuses the delete, the reply says so.
+    tg.fake.failing.add("deleteMessage");
+    tg.owner.send(`/secret OTHER_API_KEY ${VALUE}-other`);
+    await tg.quiet();
+    assert.match(
+      tg.owner.sees().at(-1)!.text,
+      /^Saved OTHER_API_KEY\.[\s\S]*could not delete your message[\s\S]*delete it yourself/,
+    );
+  } finally {
+    setOpsSink(previous);
+    clearSecretValues();
+    await w.close();
+  }
+});

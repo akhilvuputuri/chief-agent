@@ -8,6 +8,7 @@ import { LinkResolver, postEvidenceSchema } from "./link-resolution.js";
 import { PublicBrowser } from "./public-browser/client.js";
 import { BrowserTool } from "./browser-tool.js";
 import { ShellTool } from "./shell-tool.js";
+import { SecretStore } from "./home-secrets.js";
 import { FileSpace } from "./file-space.js";
 import { McpTools, loadMcpRegistry, parseMcpCredentials } from "./mcp.js";
 import { Gathering } from "./gathering/controller.js";
@@ -868,6 +869,8 @@ const shellCandidate = shellHome
   ? new ShellTool(shellHome, true)
   : new ShellTool();
 const shellTool = shellCandidate.supported() ? shellCandidate : undefined;
+// The owner's secrets in the home (journal 244) are removed from tool output from the start.
+if (shellHome) new SecretStore(shellHome).registerAll();
 // The tool bridge (src/tool-bridge.ts): a socket in this container through which a command
 // calls Chief's tools with `chief tool`. If it cannot listen, commands still run; they
 // only cannot call tools, and the shell's description does not mention it.
