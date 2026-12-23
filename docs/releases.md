@@ -1,3 +1,26 @@
+## A secret store in Chief's home (23 December 2026)
+
+- **Change.** API keys live as files in `~/.secrets` in Chief's home. The owner sets one with `/secret NAME value` in Telegram, and the message is deleted. Values are kept out of the home's history and redacted from tool output. Gateway code reads one with `secret(NAME)` and a script reads the file, with no Compose line or restart.
+- **Why.** A new key could only live in a new Compose line, and Chief never merges or releases a PR that touches Compose. See [journal 244](journey/244-a-secret-store-in-chiefs-home.md).
+- **Owner decision.** Approved on 23 December 2026 ("Yes, merge it").
+- **Review.** Independent review (Claude Opus) gave REQUEST CHANGES on `bd6c4c32` (a key sent without its name stayed in the chat). After the fix it gave APPROVE on the exact head `1603b85d`. CI passed.
+- **Release.** [PR 600](https://github.com/akhilvuputuri/chief-agent/pull/600) merged as `b08e702a`; an ordinary release, with no database or Compose change.
+- **On the host.**
+  - `RELEASE` read `b08e702a` at about 16:12 UTC, and the gateway was healthy about a minute after the restart.
+  - `dist/home-secrets.js` is in the running image.
+  - `~/.secrets` does not exist yet.
+  - The `/.secrets/` ignore line comes with the next home snapshot.
+- **Not verified.** A real `/secret` in Telegram, and a tool reading a stored key.
+- **Update, 24 December 2026 (16:14 UTC on 23 December).** The store holds its first key, so the two lines above about `~/.secrets` and the ignore line no longer describe the host. An operator placed `GOOGLE_MAPS_API_KEY` over SSH, not with `/secret`, and added the `/.secrets/` ignore line by hand in the same step. In the running gateway `secret()` returns the value, so the read path is verified on production. No tool uses the key yet, and `/secret` in real Telegram is still unverified.
+
+## Coding prompt cache: host side (23 December 2026)
+
+- **Change.** The host validates `cache_control` (`ephemeral`, `ttl` `5m` or `1h`) and logs `coding.cache_warm_refused` when it refuses a warm call. The worker side, `PI_CACHE_RETENTION=long`, is in the same merge. See [journal 243](journey/243-coding-cache-misses.md).
+- **Review.** Independent review (Claude Opus) gave APPROVE on the exact head `09bd8248`. CI passed.
+- **Release.** [PR 599](https://github.com/akhilvuputuri/chief-agent/pull/599) merged as `692ddbc6`. The host side is live in `e1caa2f8` (by about 15:36 UTC), and the gateway was healthy.
+- **Owed.** The worker image build and pin, which the PR 601 (Pi 1.11.0) session will do once for both changes. No pin had landed when this was written.
+- **Not measured.** Any real 1-hour cache write or read.
+
 ## Claude Opus 5.6 and Gemini Helium (23 December 2026)
 
 - **Config.** `config/model-policy.json`:

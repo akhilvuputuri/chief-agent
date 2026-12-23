@@ -3,6 +3,8 @@
 Work date: 23 December 2026. Written: 23 December 2026.
 Status: tested, not yet released, and not yet decided. Built on branch `fix/coding-cache-misses` from `cb0d8dd0`. One change is in the worker image (a new image and a pin are needed after the merge); two are host only. Nothing here has reached the real Anthropic API: every check ran against stand-in servers. Whether the 1-hour lifetime saves money on real jobs depends on a number this entry does not have (see [the arithmetic](#cost-arithmetic)), so it should be checked against the per-call record before the merge.
 
+> **Update, 23 December 2026 ([release closure](#release-closure--host-side--2026-12-23)):** the host side is released (`692ddbc6`, live in `e1caa2f8`); the worker side waits for the image build and pin.
+
 > **Update, 23 December 2026 ([measured split](#measured-split-of-the-misses--2026-12-23)):** the per-call record settles the open question: 18 of the 22 misses, $6.45, began within the hour, above the break-even. By back-calculation on the past jobs (not a result under the change) the 1-hour lifetime would have cut their write-side spend by about $3.81. The worker change is kept.
 
 ## User-visible problem and preceding iteration
@@ -95,3 +97,11 @@ Updated in [coding-agent lessons](coding-agent-lessons.md).
 - Before the merge: compute _x_ from the per-call record.
 - Release the host, build the worker image from the merge, pin it.
 - If round-start gaps are mostly over an hour, the in-box misses alone may be better served by warming the idle session, which first needs a way for the warmer's usage entry not to touch the sealed attempt root.
+
+## Release closure — host side — 2026-12-23
+
+- **Merge.** [PR 599](https://github.com/akhilvuputuri/chief-agent/pull/599) was merged as `692ddbc6`, a squash of the reviewed head `09bd8248`.
+- **Review.** Independent review (Claude Opus) gave APPROVE on that exact head. CI passed.
+- **Host side, live.** The `cache_control` validation and the `coding.cache_warm_refused` log line are live. By about 15:36 UTC on 23 December 2026 the host's `RELEASE` was `e1caa2f8`, which contains `692ddbc6`, and the gateway was healthy.
+- **Worker side, not live.** `PI_CACHE_RETENTION=long` needs a worker image build and a pin. The session that owns PR 601 (Pi 1.11.0) will do that once, for both changes. No pin had landed when this was written.
+- **Not verified.** Any real 1-hour cache write or read. No coding job has run since the release.

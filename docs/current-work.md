@@ -1,3 +1,16 @@
+# Secret store released; coding cache change live on the host only — 23 December 2026
+
+- **Secret store** ([journal 244](journey/244-a-secret-store-in-chiefs-home.md#release-closure--2026-12-23)). Live in `b08e702a` (PR 600, squash of the reviewed head `1603b85d`). The host's `RELEASE` read `b08e702a` at about 16:12 UTC, and the gateway was healthy. `~/.secrets` does not exist yet; the first `/secret` creates it. Not verified: a real `/secret` in Telegram (the delete of the owner's message, a real key) and a tool reading a stored key. Next, with the owner: a new Google Maps coding job, with the key sent as `/secret GOOGLE_MAPS_API_KEY`.
+- **Coding prompt cache, host side** ([journal 243](journey/243-coding-cache-misses.md#release-closure--host-side--2026-12-23)). Merged as `692ddbc6` (PR 599, squash of the reviewed head `09bd8248`). The `cache_control` validation and the `coding.cache_warm_refused` log line are live in `e1caa2f8`. The worker side (`PI_CACHE_RETENTION=long`) is not live: it waits for the worker image build and pin that the PR 601 (Pi 1.11.0) session will do once for both changes. No real 1-hour cache write or read has been seen; no coding job has run since.
+- **Old coding-job PRs.** On 23 December the owner had PRs 517 and 535 closed. Both had stopped at manual review because they add a key as a Compose variable, and both conflicted with main. The owner will start a new Maps job. The earlier Maps job 5f854126 is still waiting on its plan question until the owner cancels it.
+- **Update, 24 December 2026 (Singapore time):** the store holds its first secret.
+  - The owner asked for a Google Maps Platform key, and one was created in their Google Cloud project. Google's onboarding limits it to the Maps Platform APIs, with no IP restriction.
+  - One live Routes API request returned HTTP 200.
+  - At 16:14 UTC on 23 December an operator placed it over SSH as `GOOGLE_MAPS_API_KEY` (not with `/secret`). In the running gateway, `secret()` returns it, so the store's read path is verified on production.
+  - Correcting the secret-store item above: the owner does not need to send the key. Next, they start a new Maps coding job; nothing reads the key until that job's change is merged.
+  - `/secret` in real Telegram is still unverified.
+  - PRs 517 and 535 are closed, as noted above.
+
 # Pi 1.11.0 and the 5.6 coding models — first step tested, not yet released, 23 December 2026
 
 Branch `chore/pi-1-11-and-5-6-coding-models` ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)). The coding runtime pins Pi 1.11.0, whose catalogue lists Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. Nothing in the host changes, and no job uses a 5.6 model yet.
