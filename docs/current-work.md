@@ -1,3 +1,9 @@
+# Chief reads its own traces and costs — live in `c06bd3d7`, 23 December 2026
+
+`agentwatch_read` lets Chief answer what turns cost, with tokens, latency and errors, from agentwatch ([journal 242](journey/242-chief-reads-its-own-traces.md), PR 597, merged as `b81b63b9`). Not yet called in production. The Daily cost alert limit is $20 since the same day.
+
+Measured that day and open for the owner: a turn costs about three times what it did in November because the prompt per call grew from about 25,000 to about 136,000 tokens; half of that prompt is older history, and about nine tenths of the older history is tool results and Chief's tool calls, not conversation. Whether to carry old tool calls as one line each is not decided. Coding jobs are still untraced, so no cost figure includes them.
+
 # Outdated review comments are not redelivered, and an approval is not feedback — released, 23 December 2026
 
 Live in `c06bd3d7` ([PR 542](https://github.com/akhilvuputuri/chief-agent/pull/542), [journal 247](journey/247-outdated-review-comment-redelivered.md#release-closure--2026-12-23); numbered 242 until today). A squash of the reviewed head `dc977330`, approved by an independent review and green on CI. The release workflow's first run stopped at its "current main" guard, having been started for `b81b63b9`, no longer main's tip; the second run released `c06bd3d7`. The host's release file reads `c06bd3d7…` and the gateway was healthy 50 seconds after the restart.
