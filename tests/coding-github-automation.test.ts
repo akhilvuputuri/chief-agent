@@ -298,7 +298,7 @@ test("comments edited after a prior review get a new feedback identity; oversize
   f.comments[0].body = "x".repeat(8000);
   await assert.rejects(f.gh.inspect(f.t), /bounds/);
 });
-test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 242)", async () => {
+test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 247)", async () => {
   const f = fixture();
   // As GitHub returned one of Devin's findings before and after the coder's next push.
   const finding = {
@@ -549,7 +549,7 @@ test("Devin's all-clear summary review is not feedback, while its inline finding
   assert.match(JSON.stringify(i.feedback), /keep the older entries/);
 });
 
-test("an approving review is not feedback, while the comments left inline with it are (journal 242)", async () => {
+test("an approving review is not feedback, while the comments left inline with it are (journal 247)", async () => {
   // Job cd6b97b4: the owner's APPROVE review with a body started a round that changed nothing.
   const f = fixture();
   f.reviews.push({

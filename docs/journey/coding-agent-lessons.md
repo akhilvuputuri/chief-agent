@@ -493,7 +493,7 @@ Evidence boundary:
 
 ## The same comment twice, and an approval as a request — 23 December 2026
 
-**What changed** ([journal 242](242-outdated-review-comment-redelivered.md)). A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before the thread was resolved. Separately, every non-pending review on the head was feedback, so an approval with a short body started a round. Together, measured on production from 16 November to 12 December: 8 rounds that needed no change across 4 jobs, $2.86 and 8 box boots.
+**What changed** ([journal 247](247-outdated-review-comment-redelivered.md)). A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before the thread was resolved. Separately, every non-pending review on the head was feedback, so an approval with a short body started a round. Together, measured on production from 16 November to 12 December: 8 rounds that needed no change across 4 jobs, $2.86 and 8 box boots.
 
 - An identity must be built only from fields the other system never changes by itself. Read which fields a provider rewrites (here `line` and `position`, with `original_line` kept) before hashing a whole record.
 - The text shown to the model and the key that says "already delivered" are two things. Building one from the other ties delivery to every detail of presentation.
