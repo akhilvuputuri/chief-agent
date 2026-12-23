@@ -1,5 +1,7 @@
 # Decision evals
 
+> **Update, 24 December 2026 ([journal 259](../../docs/journey/259-remove-shadow-and-picker.md)):** the runner, rule cues, fixtures and tests are removed with the shadow decisions and tool picker they measured. The two reports in `results/` stay as the record behind [journal 50](../../docs/journey/50-decision-evals.md); the commands below no longer exist. The code is in Git history before this change.
+
 Paired, statistically reported evaluations of small decision models (Jev on OpenRouter, Gemini 3.8 Flash as a small-LLM comparison) against Chief's current behaviour and a simple rule. This is the measurement harness for [issue #127](https://github.com/akhilvuputuri/chief-agent/issues/127). It answers one question per decision: is a decision model suitable here, and what does it gain?
 
 ```sh

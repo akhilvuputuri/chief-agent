@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { migratedPGlite } from "./helpers/pglite.js";
 import { ensureUser, type Database } from "../src/db.js";
 import {
-  codingWaitsOnOwner,
   openItems,
   openLoops,
   questionExcerpt,
@@ -657,9 +656,9 @@ test("a re-send still pending does not hide an earlier card that is still confir
   ]);
 });
 
-test("only a job that actually waits on its owner keeps coding tools offered", async () => {
+test("only a job that actually waits on its owner is listed", async () => {
   const f = await fixture();
-  const waits = () => codingWaitsOnOwner(f.db, "123");
+  const waits = async () => !!(await awaiting(f.db))?.length;
   // Merged, deployed, mid-automation and old jobs never leave their state, but wait on no one.
   await f.job({ state: "pr_ready", stage: "deployed" });
   await f.job({ state: "pr_ready", stage: "pr_ready" });
@@ -902,7 +901,7 @@ test("open_loops gives a run with no conversation what is open, scoped to its ow
 
   // It is a read, offered to Chief, and so callable from a command with `chief tool`.
   assert.ok(readOperations.has("open_loops"));
-  const tool = runtimeContext({}, null, undefined, undefined, true).tools.find(
+  const tool = runtimeContext({}, null, undefined, true).tools.find(
     (t) => t.name === "open_loops",
   );
   assert.match(tool!.description, /chief tool open_loops/);

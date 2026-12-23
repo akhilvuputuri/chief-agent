@@ -178,6 +178,8 @@ Tests: `tests/home-skills.test.ts`.
 | `finish_turn`, `tools_load`, `agent_run`, `job_alignment_start/resume/read` | A model's turn runs them                                                                          |
 | `work_*`, `browser`, `public_browser`, `file_send`                          | They belong to the turn that is running: its plan, its browser session, the files after its reply |
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `tools_load` no longer exists.
+
 - **If the bridge cannot listen** the gateway logs `bridge.unavailable`, commands run as before, and the descriptions do not mention `chief tool`.
 
 Not built: `chief notify`, a command that messages the owner. Not tested: an approval card requested from a routine's command.

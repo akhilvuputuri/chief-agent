@@ -98,12 +98,14 @@ test("the sweep finishes a closed PR and keeps an open one waiting", async (t) =
 test("a finished job no longer waits on the owner", async (t) => {
   const s = await setup(t);
   const id = await s.park("loops");
-  const { codingWaitsOnOwner } = await import("../src/open-loops.js");
-  assert.equal(await codingWaitsOnOwner(s.f.db, "a"), true);
+  const { openLoops } = await import("../src/open-loops.js");
+  const waiting = async () =>
+    (await openLoops(s.f.db, "a", { coding: true }))?.coding?.length ?? 0;
+  assert.equal(await waiting(), 1);
   s.set(merged);
   await s.auto.tick();
   assert.equal((await s.f.row(id)).stage, "merged_on_github");
-  assert.equal(await codingWaitsOnOwner(s.f.db, "a"), false);
+  assert.equal(await waiting(), 0);
 });
 
 test("the sweep runs at most every 15 minutes", async (t) => {

@@ -65,7 +65,7 @@ async function database() {
 
 test("the coordinator is offered agent_run and a catalogue instead of domain tools, and Gmail itself", () => {
   const direct = runtimeContext(everything, null);
-  const chief = runtimeContext(everything, null, undefined, undefined, true);
+  const chief = runtimeContext(everything, null, undefined, true);
   const names = (r: { tools: { name: string }[] }) =>
     new Set(r.tools.map((t) => t.name));
   for (const op of [
@@ -122,13 +122,7 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
   ]);
   assert.deepEqual(
     gmail(
-      runtimeContext(
-        { ...everything, mailIndex: true },
-        null,
-        undefined,
-        undefined,
-        true,
-      ),
+      runtimeContext({ ...everything, mailIndex: true }, null, undefined, true),
     ),
     [
       "gmail_accounts",
@@ -166,7 +160,6 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
   const noGmail = runtimeContext(
     { ...everything, gmail: false, parcels: false },
     null,
-    undefined,
     undefined,
     true,
   );
@@ -239,11 +232,6 @@ test("the coordinator calls the Gmail tools itself, parcels still reads mail, an
     }),
     new JobTools(db, { call: async () => ({}) }, gmail as any),
     { web: true, gmail: true, parcels: true },
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    true, // TOOL_PICKER "all", as in production
   );
   try {
     await assistant.respondDetailed("owner", "find my store receipt");
@@ -288,11 +276,6 @@ test("a background task pass (routines run this way) is offered the Gmail tools 
       }),
       new JobTools(db, { call: async () => ({}) }),
       { web: true, gmail, mailIndex: gmail },
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      true, // TOOL_PICKER "all", as in production
     );
     try {
       const task = randomUUID();
@@ -741,7 +724,7 @@ test("an agent inherits its parent's lane, so a background job's agent cannot ch
           history: [],
           memories: [],
           message: "set up a routine",
-          runtime: runtimeContext(everything, null, undefined, undefined, true),
+          runtime: runtimeContext(everything, null, undefined, true),
           executeAgent: (run, input) =>
             tools.execute("owner", run, input as any),
         },

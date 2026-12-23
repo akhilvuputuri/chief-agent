@@ -179,17 +179,8 @@ test("with a home, the drafts that wait for /approve are not offered; reading th
     "skill_version_read",
   ])
     assert.ok(withHome.includes(name), name);
-  // What the model is told matches what is offered: the skills domain no longer promises
-  // drafts with a home, and skill_read points to file_read for Chief's own skills.
-  const loadable = (availability: Record<string, boolean>) =>
-    JSON.parse(runtimeContext(availability, null, undefined, new Set()).context)
-      .toolDomains.loadable.skills as string;
-  assert.doesNotMatch(
-    loadable({ shell: true, shellHome: true }),
-    /draft|activat/,
-  );
-  assert.match(loadable({ shell: true, shellHome: true }), /~\/skills/);
-  assert.match(loadable({ shell: true }), /drafts, evaluation and activation/);
+  // What the model is told matches what is offered: skill_read points to file_read for
+  // Chief's own skills.
   const read = (availability: Record<string, boolean>) =>
     runtimeContext(availability, null).tools.find(
       (t) => t.name === "skill_read",

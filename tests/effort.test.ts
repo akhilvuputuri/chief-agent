@@ -11,8 +11,8 @@ import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { coordinatorEffort, readEffortConfig } from "../src/effort.js";
-import { PushbackQuestion } from "../src/pushback.js";
-import type { ReasoningEffort } from "../src/model.js";
+import { PushbackQuestion, recentTurns } from "../src/pushback.js";
+import type { Message, ReasoningEffort } from "../src/model.js";
 import { setOpsSink } from "../src/ops-log.js";
 
 const config = readEffortConfig();
@@ -196,6 +196,37 @@ test("a failed pushback question names its reason and never throws", async () =>
   }
 });
 
+test("recent turns pair each message with its final reply, never the saved-details pointer or a tool result", () => {
+  const answer = "x".repeat(1000);
+  const history: Message[] = [
+    { role: "user", content: "did the shop reply?" },
+    {
+      role: "assistant",
+      content: "Checking.",
+      tool_calls: [
+        {
+          id: "c1",
+          type: "function",
+          function: { name: "gmail_search", arguments: "{}" },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "c1", content: "PRIVATE MAIL BODY" },
+    { role: "assistant", content: answer },
+    // Follows a long answer, for the model's own use.
+    {
+      role: "assistant",
+      content:
+        "[Saved answer details: observationId=o1. Use observation_read.]",
+    },
+    { role: "user", content: "and the other one?" },
+  ];
+  assert.deepEqual(recentTurns(history), [
+    { user: "did the shop reply?", assistant: answer },
+    { user: "and the other one?", assistant: "" },
+  ]);
+});
+
 test("a turn replies without waiting for the pushback question, whose answer is still recorded", async () => {
   const { pg, db } = await database();
   let answerQuestion!: (r: Response) => void;
@@ -214,8 +245,6 @@ test("a turn replies without waiting for the pushback question, whose answer is 
     }),
     new JobTools(db, { call: async () => ({}) }),
     { web: true },
-    undefined,
-    undefined,
     undefined,
     question(
       ((_: string, init: RequestInit) => {

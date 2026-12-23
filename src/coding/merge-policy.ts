@@ -149,7 +149,5 @@ export function operatorSteps(paths: string[]) {
     steps.push(
       "merge it on GitHub and update the production environment file on the host",
     );
-  if (paths.includes("config/tool-picker.json"))
-    steps.push("run `kite run eval:picker` and record its result");
   return steps;
 }

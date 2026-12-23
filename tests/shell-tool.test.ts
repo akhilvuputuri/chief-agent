@@ -285,7 +285,7 @@ test("shell is a core tool offered only where it is available, outside the write
   assert.ok(readOperations.has("shell"));
   assert.ok(!externalWrites.has("shell"));
   const names = (availability: Record<string, boolean>) =>
-    runtimeContext(availability, null, undefined, undefined, true).tools.map(
+    runtimeContext(availability, null, undefined, true).tools.map(
       (t) => t.name,
     );
   assert.ok(names({ web: true, shell: true }).includes("shell"));
@@ -293,7 +293,6 @@ test("shell is a core tool offered only where it is available, outside the write
   const description = runtimeContext(
     { shell: true },
     null,
-    undefined,
     undefined,
     true,
   ).tools.find((t) => t.name === "shell")!.description;
@@ -305,7 +304,6 @@ test("shell is a core tool offered only where it is available, outside the write
   const withHome = runtimeContext(
     { shell: true, shellHome: true },
     null,
-    undefined,
     undefined,
     true,
   ).tools.find((t) => t.name === "shell")!.description;

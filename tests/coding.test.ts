@@ -188,15 +188,10 @@ test("expanded coding allocations survive assignment, provisioning, status and c
     }),
   );
 });
-test("coding is unavailable by default and discovered through its own domain when enabled", () => {
+test("coding is unavailable by default and offered when enabled", () => {
   const off = runtimeContext({}, null).tools;
   assert(!off.some((t) => t.name.startsWith("coding_")));
-  const on = runtimeContext(
-    { coding: true },
-    null,
-    undefined,
-    new Set(["coding"]),
-  ).tools;
+  const on = runtimeContext({ coding: true }, null).tools;
   for (const name of [
     "coding_start",
     "coding_status",

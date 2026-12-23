@@ -9,9 +9,9 @@ import { canonicalUrl, LinkTools, choiceCard } from "../src/links.js";
 import {
   LinkClassifier,
   linkQuestions,
+  readDecisionConfig,
   readLinkConfig,
 } from "../src/link-classifier.js";
-import { readDecisionConfig } from "../src/shadow.js";
 import { JobTools } from "../src/tools.js";
 import { action } from "../src/protocol.js";
 import { telegram, sendLinkChoices } from "../src/telegram.js";

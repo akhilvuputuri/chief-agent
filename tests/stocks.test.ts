@@ -1210,12 +1210,6 @@ test("watchlist tools are only offered when a market-data provider is configured
   };
   const off = runtimeContext(base, null);
   assert.equal(
-    JSON.parse(off.context).operations.filter((o: string) =>
-      o.startsWith("watchlist_"),
-    ).length,
-    0,
-  );
-  assert.equal(
     off.tools.filter((t: any) => t.name.startsWith("watchlist_")).length,
     0,
   );

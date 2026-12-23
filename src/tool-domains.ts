@@ -1,9 +1,8 @@
-// Relevant tool loading (issue #77 stage 2). The coordinator model is offered a
-// compact core plus the capability domains a request needs; tools_load adds
-// more during a turn. Offering a schema never grants permission: the
-// owner-scoped dispatcher and availability checks stay authoritative.
+// The domain each tool belongs to. It fixes the order of the offered tool list and which
+// guidance travels with it. Offering a schema never grants permission: the owner-scoped
+// dispatcher and availability checks stay authoritative.
 
-/** Offered on every coordinator call. */
+/** Tools of no domain; they come first in the offered list. */
 export const CORE_OPERATIONS = new Set([
   "link_resolve",
   "feed_read",
@@ -28,7 +27,6 @@ export const CORE_OPERATIONS = new Set([
   "gather_status",
   // Sends the owner a Google connect button (src/google-connect.ts); needed when any Google tool breaks.
   "google_connect",
-  "tools_load",
   "agent_run",
   // The file space (src/file-space.ts): general tools for any file a tool puts there.
   "file_list",
@@ -71,43 +69,10 @@ export const TOOL_DOMAINS = [
 ] as const;
 export type ToolDomain = (typeof TOOL_DOMAINS)[number];
 
-/** One line per domain for the model's catalogue of loadable tools. */
-export const DOMAIN_SUMMARIES: Record<ToolDomain, string> = {
-  mcp: "connected remote MCP tools, Reader brief saving and submission status",
-  links:
-    "saving a shared link: classify it as study material or offline reading, the study list, moving between it and Reader",
-  gmail:
-    "read-only Gmail search, thread and message reads and attachment text across connected accounts, receipts and invoices included",
-  calendar: "Calendar lookups and approval-gated event drafts",
-  daily: "saved items, reminders, briefings and the daily Sheet",
-  jobs: "saved roles, analysis, alignment scopes, preparation and its Sheet",
-  work: "durable background tasks: start, revise, steps, evidence, yield, cancel",
-  coding:
-    "coding sandbox jobs on the owner's repository: start, reply, resume, update, cancel, models",
-  research: "isolated public-research specialist and plugin agents",
-  media: "specialist reading of attached images and stored documents",
-  canvas: "saved Mini App canvases: create, update, read, list",
-  subscriptions:
-    "saved recurring payments, trial ends, decision dates and reminders",
-  gathering:
-    "durable invoice collections, scoped source gathering, private PDF files and browser login handoff",
-  parcels: "awaited parcels from email or the owner",
-  library: "NLB ebook availability and the linked card's shelf",
-  watchlist: "stock price-drop watchlist and read-only IBKR holdings",
-  news: "daily news bulletin from followed sites, topics and learning from Reader saves",
-  singapore:
-    "Singapore weather, haze, flood and lightning alerts, carparks, cameras, holidays, hawker closures, bus arrivals, MRT status and traffic",
-  routines: "scheduled independent agent routines",
-  responsibilities:
-    "owner-confirmed ongoing concerns, changes, attention and monitoring history",
-  skills: "skill version history, drafts, evaluation and activation",
-};
-
 /**
  * Coordinator guidance that matters only when a domain's tools are offered. It travels in the
- * per-call runtime context instead of the fixed instructions, so turns without the domain do
- * not carry it, and a mid-turn load (tools_load or an auto-loaded call) adds it at the end of
- * the request instead of changing the cached prefix.
+ * runtime configuration instead of the fixed instructions, so an installation without the
+ * domain does not carry it.
  */
 export const DOMAIN_GUIDANCE: Partial<Record<ToolDomain, string>> = {
   gmail:
@@ -159,113 +124,4 @@ const PREFIXES: [string, ToolDomain][] = [
 export function domainOf(operation: string): ToolDomain | undefined {
   if (CORE_OPERATIONS.has(operation)) return undefined;
   return PREFIXES.find(([prefix]) => operation.startsWith(prefix))?.[1];
-}
-
-// Conservative cues: a missed domain costs one tools_load step, an extra one
-// costs only schema characters. Word boundaries avoid matching inside words.
-const CUES: [ToolDomain, RegExp][] = [
-  ["mcp", /\b(mcp|reader (save|submission|status)|save.{0,40}brief)\b/i],
-  [
-    "links",
-    /\b(reader|offline|read later|study list|to study|bookmark\w*)\b|\bsave (this|that|it)\b.{0,80}https?:\/\/|\bsave\b.{0,40}\b(article|link|thread|post|repo|paper|tutorial|course)s?\b|https?:\/\/\S+.{0,40}\b(save|keep|later)\b/i,
-  ],
-  [
-    "gathering",
-    // A saving verb near the documents: finding or reading receipts is Gmail work.
-    /\b(save[ds]?|saving|download\w*|keep|kept|export\w*|zip\w*|collect\w*|gather\w*)\b.{0,70}\b(invoices?|receipts?|billing documents?|pdfs?)\b|\b(invoice collection|billing portal|browser login|gathering task)\b|\[Attached invoice PDF/i,
-  ],
-  [
-    "responsibilities",
-    /\b(watch|monitor|keep an eye|keep watching|responsibilit(y|ies)|only (tell|notify)|when .* arrives|until .* (arrive|done|resolved))\b/i,
-  ],
-  [
-    "gmail",
-    /\b(e-?mails?|mails?|inbox|gmail|senders?|newsletters?|unread|messages? from|new messages|repl(y|ies|ied)|threads?|receipts?|invoices?|statements?|charge[ds]?|billed)\b/i,
-  ],
-  [
-    "calendar",
-    /\b(calendar|meetings?|events?|appointments?|agenda|today|tonight|tomorrow|yesterday|this week|next week|(mon|tues|wednes|thurs|fri|satur|sun)days?|free time|busy|availability|dentist|doctor|(lunch|dinner|breakfast|coffee|call) with|\d{1,2}(:\d{2})? ?(am|pm)|on the \d{1,2}(st|nd|rd|th))\b/i,
-  ],
-  [
-    "daily",
-    /\b(remind(er|ers)?|to-?dos?|notes?|checklist|briefing|daily sheet|schedules?)\b/i,
-  ],
-  [
-    "jobs",
-    /\b(jobs?|roles?|positions?|applications?|apply|interviews?|companies|company|résumé|resume|cv|postings?|recruiter|hiring|prep(aration)?|alignment)\b/i,
-  ],
-  [
-    "work",
-    /\b(background|continue|resume|keep going|keep working|pause|cancel|long task|work on it|step by step)\b/i,
-  ],
-  [
-    "coding",
-    /\b(coding|sandbox|pull requests?|prd|repo(sitory)?|code ?base|fix.*bug|implement.*feature)\b|\b(open|create|raise|make)\b.{0,20}\bprs?\b/i,
-  ],
-  [
-    "research",
-    /\b(research|investigate|deep dive|compare sources|find sources|literature)\b/i,
-  ],
-  [
-    "media",
-    /\[Attached (image|PDF)|\b(photo|picture|image|screenshot|pdf|document|scan)s?\b/i,
-  ],
-  [
-    "subscriptions",
-    /\b(subscriptions?|memberships?|renewals?|recurring payments?|bills?|trial ends?|cancel(lation)? deadline|netflix|spotify)\b/i,
-  ],
-  ["canvas", /\b(canvas(es)?|mini ?app|save (this|it) as)\b/i],
-  [
-    "parcels",
-    /\b(parcels?|packages?|deliver\w*|shipments?|shipping|tracking|couriers?|order(ed|s)?|dhl|fedex|ups|ninja ?van|j&t|shopee|lazada)\b/i,
-  ],
-  ["library", /\b(library|libby|nlb|e-?books?|books?|borrow|holds?|loans?)\b/i],
-  [
-    "watchlist",
-    /\b(stocks?|shares?|ticker|watchlist|nasdaq|nyse|sgx|price drop|market|portfolio|holdings?|positions?|ibkr|interactive brokers|brokerage)\b/i,
-  ],
-  [
-    "news",
-    /\b(news|bulletin|headlines?|digest|blogs?|articles?|substack|feeds?|reading picks?)\b/i,
-  ],
-  [
-    "singapore",
-    /\b(weather|rain(ing|y)?|forecast|thunder\w*|showers?|haze|psi|pm ?2\.?5|air quality|uv|heat stress|humid\w*|flood\w*|lightning|car ?parks?|parking|speed cameras?|red.?light cameras?|public holidays?|long weekend|hawker|food centre|bus(es)?|bus stop|mrt|lrt|train (delay|disruption|breakdown)s?|traffic|expressway)\b/i,
-  ],
-  [
-    "routines",
-    /\b(routines?|every (day|morning|evening|week|hour)|recurring|daily at|cron)\b/i,
-  ],
-  [
-    "skills",
-    /\b(skills? (version|history|draft)|draft (a )?skill|activate skill|roll ?back)\b/i,
-  ],
-];
-
-export interface DomainSignals {
-  message: string;
-  /** Background job lane or a turn bound to a tracked task. */
-  taskBound?: boolean;
-  /** Operations used recently by this owner or by the bound task. */
-  recentOperations?: Iterable<string>;
-  pendingCalendarApproval?: boolean;
-  /** A coding job of this owner waits on them (plan, question, pause or merge card). */
-  pendingCoding?: boolean;
-  pendingLibraryApproval?: boolean;
-}
-
-/** Deterministic initial domain selection from host-visible signals. */
-export function selectDomains(signals: DomainSignals): Set<ToolDomain> {
-  const selected = new Set<ToolDomain>();
-  for (const [domain, cue] of CUES)
-    if (cue.test(signals.message)) selected.add(domain);
-  if (signals.taskBound) selected.add("work");
-  if (signals.pendingCalendarApproval) selected.add("calendar");
-  if (signals.pendingCoding) selected.add("coding");
-  if (signals.pendingLibraryApproval) selected.add("library");
-  for (const op of signals.recentOperations ?? []) {
-    const domain = domainOf(op);
-    if (domain) selected.add(domain);
-  }
-  return selected;
 }

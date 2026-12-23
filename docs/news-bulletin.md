@@ -16,6 +16,8 @@ Nothing is scheduled until the owner asks. The agent must ask for the time, site
 
 Mutations are foreground-only, like the watchlist and routines. A background job, or feed text, cannot change settings. The picker domain is `news` (`src/tool-domains.ts`, `config/tool-picker.json`).
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** the picker is removed; `news` remains the tools' domain in `src/tool-domains.ts`.
+
 ## Selection
 
 At the slot, every site's feed is fetched, four at a time, taking up to 50 entries each. At the same time the owner's Reader library is read (below). Items are dropped when their link was delivered in the last 30 days (canonical URL, tracking parameters removed), when it is already saved in Reader, when they are more than seven days old, or when the link is over 600 characters. Undated items are kept with a low recency score, but are never delivered twice. Each remaining item scores:

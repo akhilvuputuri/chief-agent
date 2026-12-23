@@ -890,18 +890,11 @@ test("tools and agent are gated independently of Gmail, results retain their not
   const disabled = runtimeContext({ gmail: false }, null);
   assert.ok(!disabled.tools.some((t) => t.name.startsWith("subscription_")));
   assert.ok(!disabled.context.includes('"core/subscriptions"'));
-  const absent = runtimeContext(
-    { gmail: false },
-    null,
-    undefined,
-    new Set(),
-    true,
-  );
+  const absent = runtimeContext({ gmail: false }, null, undefined, true);
   const off = runtimeContext(
     { gmail: false, subscriptions: false },
     null,
     undefined,
-    new Set(["subscriptions"]),
     true,
   );
   assert.deepEqual(absent.tools, off.tools);

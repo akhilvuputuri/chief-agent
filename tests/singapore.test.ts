@@ -20,7 +20,7 @@ import { SingaporeTools } from "../src/singapore/tools.js";
 import { readOperations } from "../src/execution.js";
 import { runtimeContext } from "../src/runtime.js";
 import { action } from "../src/protocol.js";
-import { domainOf, selectDomains } from "../src/tool-domains.js";
+import { domainOf } from "../src/tool-domains.js";
 import { singaporeOperations } from "../src/singapore/schema.js";
 
 // 2026-10-20 08:00 Singapore time.
@@ -881,7 +881,6 @@ test("Singapore tools are read-only, in their own domain and offered only when c
     { singapore: true, ltaDataMall: true },
     null,
     undefined,
-    undefined,
     true,
   );
   assert.ok(
@@ -897,27 +896,8 @@ test("Singapore tools are read-only, in their own domain and offered only when c
     ),
     ["merlion"],
   );
-  const noKey = runtimeContext(
-    { singapore: true },
-    null,
-    undefined,
-    undefined,
-    true,
-  );
+  const noKey = runtimeContext({ singapore: true }, null, undefined, true);
   assert.ok(types(noKey).includes("merlion"));
-  assert.ok(
-    selectDomains({ message: "will it rain in the east later?" }).has(
-      "singapore",
-    ),
-  );
-  assert.ok(
-    selectDomains({ message: "when is the next bus at my stop" }).has(
-      "singapore",
-    ),
-  );
-  assert.ok(
-    !selectDomains({ message: "summarise my unread email" }).has("singapore"),
-  );
 });
 
 test("carpark search survives a failed reference download and live-lot outage", async () => {

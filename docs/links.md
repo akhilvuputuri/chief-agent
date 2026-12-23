@@ -20,6 +20,8 @@ This is model judgment, not a keyword rule. The host only bounds what Jev sees, 
 
 The model id is read from `config/decisions.json` through `readDecisionConfig()`, the same source the shadow decisions use. `config/links.json` has no model field. The client follows `ToolPicker`/`ShadowDecisions`: POST to `https://openrouter.ai/api/alpha/decisions`, `AbortSignal.timeout`, ledger key `openrouter-jev`, injectable transport, every failure an "unsure" result. Chief's main model is unchanged.
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `readDecisionConfig()` now lives in `src/link-classifier.ts`, and the file holds only the model id. The picker and shadow decisions it was shared with are removed.
+
 ## Storage (migration 036)
 
 `study_resources`: `id`, `user_id`, `url` (canonical or resolved), `title`, `site`, `topic`, `tags text[]`, `notes`, `status` (`to_study`, `in_progress`, `done`), `added_at`, `updated_at`, `classification_reason`, `classification_confidence` (0 to 1), `classified_by` (`jev` or `owner`), `UNIQUE(user_id,url)`. A save first looks for any of the link's canonical forms (as shared, and after redirects); the unique key settles a race. A duplicate returns the existing entry with `duplicate: true`.

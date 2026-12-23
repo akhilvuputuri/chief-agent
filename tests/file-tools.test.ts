@@ -286,7 +286,6 @@ test("with a home, the file tools are described by paths and the shell's files c
           },
           null,
           undefined,
-          undefined,
           true,
         ).tools.map((t) => [t.name, t.description]),
       );
@@ -586,7 +585,7 @@ test("an attachment taken to the file space can be zipped, sent to the owner's t
 
 test("the coordinator is offered the file tools and plugin agents are not", () => {
   const names = (availability: Record<string, boolean>) =>
-    runtimeContext(availability, null, undefined, undefined, true)
+    runtimeContext(availability, null, undefined, true)
       .tools.map((t) => t.name)
       .filter((n) => n.startsWith("file_"))
       .sort();

@@ -574,7 +574,7 @@ test("a long shell output reaches the model with its end and the file that holds
 
 test("the file tools are core tools offered with the shell, outside the write lock, and never granted to a plugin agent", () => {
   const tools = (availability: Record<string, boolean>) =>
-    runtimeContext(availability, null, undefined, undefined, true).tools;
+    runtimeContext(availability, null, undefined, true).tools;
   const names = (availability: Record<string, boolean>) =>
     tools(availability)
       .map((t) => t.name)

@@ -5,8 +5,8 @@ import { blockedWatches } from "./responsibilities.js";
 const CODING_OPEN = `(j.state IN ('plan_ready','awaiting_input','paused','failed')
     OR (j.state='pr_ready' AND j.stage IN ('awaiting_merge_approval','manual_review','merge_declined')))`;
 /**
- * The recent ones: what a conversation turn is shown and what keeps coding tools loaded, where an
- * old job would be raised, or its tools carried, on every turn. The open_loops tool has no age limit.
+ * The recent ones: what a conversation turn is shown, where an old job would be raised on every
+ * turn. The open_loops tool has no age limit.
  */
 export const CODING_WAITS_ON_OWNER = `${CODING_OPEN} AND j.updated_at > now() - interval '14 days'
   AND (j.state<>'failed' OR j.updated_at > now() - interval '3 days')`;
@@ -26,18 +26,6 @@ export function shownCodingJob<T extends { state?: unknown; mode?: unknown }>(
     ...(job.state === "plan_ready" ? { state: "awaiting_start" } : {}),
     ...(job.mode === "plan" ? { mode: "not_started" } : {}),
   };
-}
-
-/** Whether any of the owner's coding jobs waits on them, so a short reply keeps coding tools. */
-export async function codingWaitsOnOwner(db: Database, user: string) {
-  return (
-    (
-      await db.query(
-        `SELECT 1 FROM coding_jobs j WHERE j.user_id=$1 AND ${CODING_WAITS_ON_OWNER} LIMIT 1`,
-        [user],
-      )
-    ).rows.length > 0
-  );
 }
 
 /** Grace after a monitoring card's own end date (a proxy for the event date), so a passed date is still mentioned once. */

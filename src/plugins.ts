@@ -131,7 +131,6 @@ export const NEVER_GRANTED = new Set([
   "research_report",
   "media_report",
   "finish_turn",
-  "tools_load",
   "job_alignment_start",
   "job_alignment_resume",
   "job_alignment_read",

@@ -218,11 +218,6 @@ export async function world(
     },
     // The gateway's defaults (src/config.ts).
     { ms: 900000, models: 40, tools: 100 },
-    undefined,
-    undefined,
-    undefined,
-    // TOOL_PICKER "all", as in production.
-    true,
   );
 
   const count = async (sql: string, params: unknown[] = []) =>

@@ -41,6 +41,8 @@ These are character counts, not provider tokens. Provider-reported token and cac
 
 ## Stage 2 — relevant tool loading
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `tools_load`, the word cues and the picker of stage 3 are removed. Every available tool has been offered on every call since [journal 107](journey/107-stable-tools-and-effort.md), so there was nothing left to load or pick. The core and the domains remain: they fix the order of the offered list (core first, then each domain) and which guidance travels with it.
+
 The coordinator is offered a **core** set of tools on every call:
 
 - conversation search and read
@@ -83,6 +85,8 @@ Offline effect (`kite run context:inventory`, all integrations enabled, 26 Septe
 These are offline character counts. Measure the production effect with `context.selected` (`toolsChars`, `fixedChars`, `omittedCount`) and `tools.selected`/`tools.loaded`. Also check provider token and cache usage in `model.completed`, because a changing tool list can reduce prompt-cache reuse. Extra discovery steps show up as `tools_load` calls in `tool.finished`.
 
 ## Stage 3 — Jev tool picker
+
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** removed, with `TOOL_PICKER` and `kite run eval:picker`; see the note under stage 2.
 
 The word cues in stage 2 missed many phrasings (stock tickers, book titles, "has the insurance company got back to me?"). Stage 3 replaces them for foreground messages with a call to TypeSafe's Jev decision model on OpenRouter (`src/tool-picker.ts`).
 

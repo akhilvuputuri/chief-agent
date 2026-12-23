@@ -91,7 +91,6 @@ function exactCall(op: string, raw: string) {
     return `${op}:${raw}`;
   }
 }
-import { domainOf } from "./tool-domains.js";
 import { runFamily } from "./run-family.js";
 /** The tools a child run reports with; a child's last model call is offered only this. */
 const REPORT_TOOLS = new Set([
@@ -665,18 +664,7 @@ export class CustomAgent implements Agent {
               throw new ToolValidationError(
                 `Not dispatched: this was your last model call, so only ${onlyTool} runs; ${op} was not run. Report what you have now.`,
               );
-            if (!enabled.has(op)) {
-              // A known tool whose domain is not loaded yet: load the domain and
-              // dispatch. Arguments are still validated and the owner-scoped
-              // dispatcher still decides; offering a schema grants nothing.
-              const domain = domainOf(op);
-              if (req.loadTools && domain) {
-                await req.loadTools([domain]);
-                tools = [...(req.runtime?.tools ?? []), finishTool];
-                enabled = new Set(tools.map((t) => t.name));
-              }
-              if (!enabled.has(op)) throw new Error("Operation unavailable");
-            }
+            if (!enabled.has(op)) throw new Error("Operation unavailable");
             const args = JSON.parse(call.function.arguments);
             if (op === "finish_turn" && reportFailed)
               throw new ToolValidationError(
@@ -726,15 +714,7 @@ export class CustomAgent implements Agent {
                             "job_alignment_read",
                           ].includes(op)
                         ? await runAlignment(forHelper, input, runHelper)
-                        : op === "tools_load"
-                          ? await (async () => {
-                              if (!req.loadTools)
-                                throw new Error("Operation unavailable");
-                              return req.loadTools(
-                                (input as { domains: string[] }).domains,
-                              );
-                            })()
-                          : await req.execute!(input);
+                        : await req.execute!(input);
                   if (
                     op === "research_report" ||
                     op === "media_report" ||

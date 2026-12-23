@@ -848,7 +848,6 @@ test("the shell, browsers, agents and calls that steer the loop never run togeth
     "agentwatch_read",
     "file_zip",
     "file_merge",
-    "tools_load",
     "finish_turn",
     "agent_report",
     "calendar_draft",
