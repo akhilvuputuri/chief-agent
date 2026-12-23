@@ -58,6 +58,7 @@ import { PublicFeedFetcher } from "./news-feed.js";
 import { CustomAgent } from "./custom-agent.js";
 import { FallbackAlerts, ModelRouter } from "./model-router.js";
 import { AnthropicMessagesGateway } from "./anthropic.js";
+import { GeminiGenerateGateway } from "./gemini.js";
 import {
   resolveAgentModel,
   resolveJudgeModel,
@@ -675,6 +676,9 @@ if (c.CODING_RUNTIME === "on") {
   const codingAnthropic = new AnthropicMessagesGateway(c.ANTHROPIC_API_KEY, {
     workspaceId: c.ANTHROPIC_WORKSPACE_ID,
   });
+  const codingGemini = c.GEMINI_API_KEY
+    ? new GeminiGenerateGateway(c.GEMINI_API_KEY)
+    : undefined;
   coding = new CodingController(
     db,
     settings,
@@ -737,11 +741,19 @@ if (c.CODING_RUNTIME === "on") {
           author: { name: c.CODING_COMMIT_NAME, email: c.CODING_COMMIT_EMAIL },
         }
       : undefined,
-    // Pi coding models are reached only through the direct Anthropic route (journal 190).
+    // Pi coding models are reached through the direct Anthropic route (journal 190) or,
+    // when Gemini is a model's first direct step, the Gemini route (journal 241).
     {
       route: (model) => models.anthropicRoute(model),
       send: (body, wire, signal) => codingAnthropic.send(body, wire, signal),
     },
+    codingGemini
+      ? {
+          route: (model) => models.geminiRoute(model),
+          send: (nativeModel, body, signal) =>
+            codingGemini.send(nativeModel, body, signal),
+        }
+      : undefined,
   );
 }
 // Read-only IBKR holdings (issue #146): off unless explicitly enabled with its migration.

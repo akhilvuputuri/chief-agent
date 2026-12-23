@@ -709,9 +709,48 @@ test("Gemini direct sits between Anthropic direct and OpenRouter, only with its 
       expected,
       `${model} ${JSON.stringify(options)}`,
     );
-  // The Pi coding relay asks for Anthropic only.
+  // The Pi coding relay asks for a model's Anthropic route first.
   assert.equal(chain({ anthropicKey: "" }).r.anthropicRoute(OPUS), undefined);
   assert.equal(chain().r.anthropicRoute(OPUS)?.nativeModel, "claude-opus-5-5");
+});
+
+test("a Pi coding model's Gemini route exists only when Gemini is its first direct step (journal 241)", () => {
+  // Anthropic serves the Claude slug: a Pi job never moves on to Gemini.
+  assert.equal(chain().r.geminiRoute(OPUS), undefined);
+  // No Anthropic key, or MODEL_PROVIDER gemini: the slug's stand-in serves it.
+  for (const options of [
+    { anthropicKey: "" },
+    { provider: "gemini" as const },
+  ]) {
+    const route = chain(options).r.geminiRoute(OPUS);
+    assert.equal(route?.nativeModel, "gemini-4-neon");
+    assert.equal(route?.servedModel, NEON);
+    assert.equal(route?.standIn, true);
+    assert.deepEqual(route?.prices, { input: 3, output: 15, cacheRead: 0.15 });
+    assert.equal(chain(options).r.anthropicRoute(OPUS), undefined);
+  }
+  // A Gemini slug of its own is Gemini's whatever the provider order starts with.
+  assert.equal(chain().r.geminiRoute(NEON)?.standIn, false);
+  // No Gemini key, MODEL_PROVIDER openrouter, no stand-in, or a price above the ceilings: none.
+  assert.equal(
+    chain({ anthropicKey: "", geminiKey: "" }).r.geminiRoute(OPUS),
+    undefined,
+  );
+  assert.equal(
+    chain({ provider: "openrouter" }).r.geminiRoute(NEON),
+    undefined,
+  );
+  assert.equal(
+    chain({ anthropicKey: "" }).r.geminiRoute("anthropic/claude-sonnet-5.5"),
+    undefined,
+  );
+  assert.equal(
+    chain({
+      anthropicKey: "",
+      policy: withGemini({ neon: { input: 5, output: 15 } }),
+    }).r.geminiRoute(OPUS),
+    undefined,
+  );
 });
 
 test("a Claude call that fails direct is served by its Gemini stand-in, then by OpenRouter for the slug the policy names", async () => {

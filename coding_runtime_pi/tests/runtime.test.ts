@@ -825,6 +825,53 @@ test("grep is confined to the workspace and truncates like stock grep", async ()
   await assert.rejects(run({ path: "../" }));
 });
 
+test("find's pattern follows the tool's description: relative to the search directory, names at any depth", async () => {
+  const f = await fixture();
+  for (const dir of ["repo/src", "src"]) {
+    await mkdir(join(f.workspace, dir), { recursive: true });
+    await writeFile(join(f.workspace, dir, "a.ts"), "x\n");
+  }
+  await writeFile(join(f.workspace, "repo", "top.ts"), "x\n");
+  const find = tools(
+    await new Workspace(await realpath(f.workspace)).initialize(),
+    "reviewer",
+    localExecutor(f.workspace, join(f.root, "home")),
+    () => {},
+  ).find((t) => t.name === "find")!;
+  // The description is Pi's own; these are the sentences the worker's glob has to honour.
+  assert.match(
+    (find.parameters as any).properties.pattern.description,
+    /relative to the search directory.*Without '\/'.*matches file names at any depth/,
+  );
+  const run = async (input: Record<string, unknown>) =>
+    (
+      (
+        await find.execute(
+          "f",
+          input as any,
+          undefined,
+          undefined,
+          undefined as any,
+        )
+      ).content[0].text as string
+    )
+      .split("\n")
+      .sort()
+      .join("\n");
+  // Without a slash the pattern matches file names at any depth under the search directory.
+  assert.equal(
+    await run({ path: "repo", pattern: "*.ts" }),
+    "src/a.ts\ntop.ts",
+  );
+  // With a slash it is anchored at the search directory, with or without a leading "./".
+  assert.equal(await run({ path: "repo", pattern: "src/*.ts" }), "src/a.ts");
+  assert.equal(await run({ path: "repo", pattern: "./src/*.ts" }), "src/a.ts");
+  assert.equal(
+    await run({ pattern: "**/src/*.ts" }),
+    "repo/src/a.ts\nsrc/a.ts",
+  );
+});
+
 test("grep's glob is relative to its path, as the tool's description says", async () => {
   const f = await fixture();
   for (const dir of ["repo/migrations/main", "migrations/main"]) {

@@ -78,13 +78,19 @@ export function tools(
           return true;
         },
         // Stock find runs fd, which the box does not ship; Pi would download it at run time.
-        glob: async (pattern, root, { limit }) => {
+        // Stock find's description (pi-coding-agent 1.10.0) says the pattern is relative to
+        // the search directory and that one without a slash matches file names at any depth;
+        // like stock, a leading "./" is dropped.
+        glob: async (given, root, { limit }) => {
           await workspace.path(root);
+          const pattern = given.replace(/^(?:\.\/)+/, "");
+          const anyDepth = !pattern.includes("/");
           const found: string[] = [];
           for await (const file of workspace.files()) {
             const path = relative(root, `${cwd}/${file}`);
             if (path === ".." || path.startsWith("../")) continue;
-            if (!matchesGlob(path, pattern)) continue;
+            if (!matchesGlob(anyDepth ? basename(path) : path, pattern))
+              continue;
             found.push(path);
             if (found.length >= limit) break;
           }
@@ -241,7 +247,7 @@ function grep(
       const args = ["--json", "--line-number", "--color=never", "--hidden"];
       if (input.ignoreCase) args.push("--ignore-case");
       if (input.literal) args.push("--fixed-strings");
-      // As stock grep (pi-coding-agent 1.5.2): rg never matches a leading "./", so it is dropped.
+      // As stock grep (pi-coding-agent 1.10.0): rg never matches a leading "./", so it is dropped.
       if (input.glob)
         args.push("--glob", input.glob.replace(/^(!?)(?:\.\/)+/, "$1"));
       args.push("--glob", "!**/.git/**", "--glob", "!**/.env");
