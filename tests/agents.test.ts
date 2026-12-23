@@ -1571,6 +1571,7 @@ async function runDirectWebAgent(
     } as unknown,
     state = undefined as unknown,
     receipts = false,
+    browserPage = undefined as unknown,
   } = {},
 ) {
   const { pg, db } = await database();
@@ -1587,6 +1588,8 @@ async function runDirectWebAgent(
       call: async (operation: string) =>
         operation === "web_search" ? search : { content: LIBRARY_PAGE },
     });
+    if (browserPage)
+      Object.assign(tools, { publicBrowser: { act: async () => browserPage } });
     let calls = 0;
     const result: any = await runAgentType(
       {
@@ -1597,7 +1600,10 @@ async function runDirectWebAgent(
         history: [],
         memories: [],
         message: "When is the branch open?",
-        runtime: runtimeContext({ web: true }, null),
+        runtime: runtimeContext(
+          { web: true, publicBrowser: Boolean(browserPage) },
+          null,
+        ),
         shouldYield: () => calls >= yieldAfter,
         agentState: async () => state,
         executeAgent: (run, input) =>
@@ -1605,7 +1611,7 @@ async function runDirectWebAgent(
       },
       {
         operation: "agent_run",
-        type: "web",
+        type: browserPage ? "browser" : "web",
         objective: "When is the branch open?",
       },
       (req) =>
@@ -1870,6 +1876,47 @@ test("a quote after a line break in results sent as JSON text is found; an inven
         [undefined, ["quote"]],
       ],
     );
+  } finally {
+    await run.close();
+  }
+});
+
+test("a wrong source on a quote from a public_browser page is refused by saying where the quote is", async () => {
+  let refusal = "";
+  const run = await runDirectWebAgent(
+    (n, input) => {
+      if (n === 1) return call("public_browser", { command: { kind: "read" } });
+      if (n === 2)
+        return call("agent_report", {
+          status: "complete",
+          summary: "Tickets cost 12.",
+          findings: [
+            {
+              text: "Price",
+              sourceId: "22222222-2222-4222-8222-222222222222",
+              quote: "Adult ticket costs 12 dollars",
+            },
+          ],
+          refs: [],
+        });
+      if (n === 3) refusal = lastTool(input).error.message;
+      return text("Stopped.");
+    },
+    Infinity,
+    {
+      browserPage: {
+        sourceId: randomUUID(),
+        content: "Museum. Adult ticket costs 12 dollars.",
+      },
+    },
+  );
+  try {
+    assert.match(
+      refusal,
+      /finding 1: .*22222222.* is not a source you read.*in what a public_browser call returned.*needs the sourceId that read returned/,
+    );
+    assert.doesNotMatch(refusal, /not in the result of any other call/);
+    assert.deepEqual(run.result.findings[0].unsupported, ["quote"]);
   } finally {
     await run.close();
   }

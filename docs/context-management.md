@@ -217,3 +217,5 @@ No message is sent proactively. If the owner does not write while a card is due,
 The section is omitted when empty and is bounded to a few kilobytes. A failed read logs `context.open_loops_failed` without failing the turn.
 
 > **Update, 23 December 2026 ([journal 258](journey/258-everything-open-and-reports-for-form.md)):** the `open_loops` tool no longer returns this section's lists. It returns everything open, whatever its age (`openItems` in the same file): coding jobs, paused tasks, blocked watches, unconfirmed monitoring proposals, unanswered questions and open saved to-dos, oldest first, each with `since` and what would close it. Questions from the last three days that the owner has written after are listed apart with their next message, for the model to judge. What a conversation turn is shown, described above, is unchanged.
+
+> **Update, 24 December 2026 ([journal 260](journey/260-small-faults-the-reviews-left.md)):** `pausedTasks` now also lists a paused task whose watch is no longer active or is already listed as blocked by another task. Before, such a task was in no list. When `/continue` would refuse it, `awaiting` says so.

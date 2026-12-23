@@ -31,6 +31,9 @@ Answer and progress deliveries pass through `tidyOwnerText` (`src/owner-text.ts`
 
 - `/roles`, `/items`, `/schedules`, `/drafts`: six-record pages with authoritative employer/title labels for roles, active/all filter, default/newest sort, detail and Back. Details read current saved data; they do not re-run analysis. `/drafts` has no approval action: use the original Telegram approval card.
 - `/status`: latest task when opened, with Steps, Evidence and Costs. The view stays bound to that task, even after a newer task begins. Step drill-down shows results and available proofs. Evidence is bounded to the latest 100 records, as in the existing snapshot; the UI labels that bound. Counts validate recorded support, not semantic correctness or coverage of the user request. Reported model/research charges and unknown estimates remain distinct; speech is separate.
+
+  > **Update, 24 December 2026 ([journal 260](journey/260-small-faults-the-reviews-left.md)):** this line has not described the live command since `/status` became a control: it lists unfinished tasks as text, with their `/continue` and `/cancel` commands, and any blocked watches. `/status <id>` shows one task.
+
 - `/briefing`: expand/collapse grouped saved records. It does not query Gmail or live Calendar. Existing scheduled briefings still use only explicitly configured email/calendar sources; their already-fetched results are delivered as sections. Their existing source limits are labeled.
 - Longer responses: Show more, Previous/Next text, Sections, Sources and Records as appropriate. Summary returns to the model’s original reply. Record buttons are read-only references, never tool dispatches.
 - Refresh reads current saved state. Answer sections remain the original answer snapshot; Refresh does not regenerate it. Display timestamps are Singapore time. Views expire after seven days; open a fresh command afterward.

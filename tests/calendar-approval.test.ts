@@ -335,6 +335,17 @@ test("a draft carries its deadline, and recent cards stay visible with their rea
       "INSERT INTO approvals(id,user_id,run_id,operation,payload) VALUES($1,'456',$2,'calendar_create','{}'::jsonb)",
       [randomUUID(), randomUUID()],
     );
+    // PGlite's clock has millisecond steps, so drafts made back to back can share a time.
+    // Cards made at different times are what this checks.
+    for (const [card, age] of [
+      [pending, "3 minutes"],
+      [approved, "2 minutes"],
+      [denied, "1 minute"],
+    ] as const)
+      await db.query(
+        "UPDATE approvals SET created_at=now()-$2::interval WHERE id=$1",
+        [card.approvalId, age],
+      );
     const rows = await recentCalendarApprovals(db, "123");
     assert.deepEqual(
       rows.map((r) => [r.id, r.status]),
@@ -348,6 +359,20 @@ test("a draft carries its deadline, and recent cards stay visible with their rea
     const done = rows.find((r) => r.id === approved.approvalId);
     assert.equal(done.execution, "created");
     assert.ok(rows.every((r) => r.expires_at));
+    // Cards that do share a time keep one order, whichever was written last.
+    const ids = [pending, approved, denied].map((c) => c.approvalId).sort();
+    for (const id of [...ids, ids[0]!]) {
+      await db.query(
+        "UPDATE approvals SET created_at=date_trunc('hour',now()) WHERE id=ANY($1::uuid[])",
+        [ids],
+      );
+      await db.query("UPDATE approvals SET payload=payload WHERE id=$1", [id]);
+      const tied = await recentCalendarApprovals(db, "123");
+      assert.deepEqual(
+        tied.map((r) => r.id).filter((x) => ids.includes(x)),
+        ids,
+      );
+    }
   } finally {
     await pg.close();
   }

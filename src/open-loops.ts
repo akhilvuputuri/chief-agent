@@ -215,19 +215,26 @@ const pausedAwaiting = (reason: string | null, id: string) =>
       ? "owner to decide the approval it asked for; work_cancel ends it"
       : `${reason === "awaiting_user" ? "owner to give what it asked for" : "owner to say whether to continue"}; /continue ${id} continues it, work_cancel ends it`;
 
-/** Every task that stopped before it finished, oldest first. A watch's own is shown with the watch. */
-async function pausedTaskItems(db: Database, user: string) {
+/**
+ * Every task that stopped before it finished, oldest first, except those in `shown`: the tasks
+ * already listed with the watch they block. With watches off (`shown` undefined) no watch's task
+ * can be continued, so none is listed.
+ */
+async function pausedTaskItems(db: Database, user: string, shown?: string[]) {
   return (
     await db.query(
       `SELECT t.id,left(t.objective,240) AS objective,t.pause_reason,t.updated_at,
+         COALESCE(bool_or(r.status<>'active' OR i.revision<>r.revision),false) AS stale_watch,
          count(s.key)::integer AS total,
          count(s.key) FILTER (WHERE s.status='done')::integer AS done,
          count(s.key) FILTER (WHERE s.status='blocked')::integer AS blocked
        FROM work_tasks t LEFT JOIN work_steps s ON s.task_id=t.id
+         LEFT JOIN responsibility_investigations i ON i.task_id=t.id
+         LEFT JOIN responsibilities r ON r.id=i.responsibility_id
        WHERE t.user_id=$1 AND t.status='paused'
-         AND NOT EXISTS(SELECT 1 FROM responsibility_investigations r WHERE r.task_id=t.id)
+         AND (i.task_id IS NULL OR ($2::boolean AND t.id<>ALL($3::uuid[])))
        GROUP BY t.id ORDER BY t.updated_at,t.id`,
-      [user],
+      [user, shown !== undefined, shown ?? []],
     )
   ).rows.map((t) => ({
     id: t.id as string,
@@ -235,7 +242,10 @@ async function pausedTaskItems(db: Database, user: string) {
     since: t.updated_at,
     pauseReason: t.pause_reason,
     steps: { total: t.total, done: t.done, blocked: t.blocked },
-    awaiting: pausedAwaiting(t.pause_reason, t.id),
+    awaiting:
+      t.stale_watch && t.pause_reason !== "uncertain_write"
+        ? "its watch is not active, or was revised since, so /continue refuses it; work_cancel ends it"
+        : pausedAwaiting(t.pause_reason, t.id),
   }));
 }
 
@@ -287,7 +297,14 @@ export async function openItems(
         since: updatedAt,
       }))
     : [];
-  const pausedTasks = await pausedTaskItems(db, user);
+  const watches = options.watches
+    ? await blockedWatchItems(db, user)
+    : undefined;
+  const pausedTasks = await pausedTaskItems(
+    db,
+    user,
+    watches?.map((w) => w.pausedTaskId),
+  );
   const expiredCards = (await expiredCardItems(db, user, true)).map(
     ({ expiredAt, ...c }) => ({
       ...c,
@@ -302,18 +319,17 @@ export async function openItems(
   const questions = asked.filter((q) => !q.ownerSaidNext);
   const followedQuestions = asked.filter((q) => q.ownerSaidNext);
   const todos = await todoItems(db, user);
-  const watches = options.watches ? await blockedWatchItems(db, user) : [];
   return {
     count:
       coding.length +
       pausedTasks.length +
-      watches.length +
+      (watches?.length ?? 0) +
       expiredCards.length +
       questions.length +
       todos.length,
     coding,
     pausedTasks,
-    blockedWatches: watches,
+    blockedWatches: watches ?? [],
     expiredCards,
     questions,
     todos,

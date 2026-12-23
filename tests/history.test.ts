@@ -1065,7 +1065,7 @@ test("tool traffic no longer fills older history, and a long conversation reache
   }
 });
 
-test("the older-history window starts at the same message for several turns, then moves by a block", async () => {
+test("the older-history window starts at the same message for several turns, and moves at most once", async () => {
   const f = await fixture();
   try {
     const exchange = (i: number) => [

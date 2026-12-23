@@ -666,7 +666,7 @@ async function checkReport(
         } catch (error) {
           const message = (error as Error)?.message ?? "";
           if (!message.startsWith("Research validation: ")) throw error;
-          refusal = `${message.slice("Research validation: ".length)} The quote is not in the result of any other call you made either.`;
+          refusal = message.slice("Research validation: ".length);
           delete kept.sourceId;
         }
       // Mail, calendar and other tools return no sourceId: such a quote is checked against what
@@ -690,10 +690,11 @@ async function checkReport(
         );
         problems.push(
           `finding ${n}: ${
-            refusal ??
-            (browsed
-              ? "a quote from a public_browser page needs the sourceId that read returned; add it, or drop the quote"
-              : `the quote "${quoteExcerpt(f.quote)}" is not in the result of any call you made. Copy whole words from one result in order, mark left-out words with "...", quote a shorter passage, or drop the quote`)
+            browsed
+              ? `${refusal ? `${refusal} ` : ""}The quote is in what a public_browser call returned; a quote from its page needs the sourceId that read returned. Cite that, or drop the quote`
+              : refusal
+                ? `${refusal} The quote is not in the result of any other call you made either.`
+                : `the quote "${quoteExcerpt(f.quote)}" is not in the result of any call you made. Copy whole words from one result in order, mark left-out words with "...", quote a shorter passage, or drop the quote`
           }`,
         );
         lost.push("quote");
