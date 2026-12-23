@@ -446,10 +446,18 @@ test("Pi's Google client, pointed at a gateway, sends the capability as its key 
 });
 
 test("the catalogue decides the client: a Claude id gets Anthropic's, a Gemini id Google's, an unknown id none", async () => {
-  const claude = await nativeModel({ model: "claude-sonnet-5-5" })();
-  assert.equal(claude.model.api, "anthropic-messages");
-  assert.equal(claude.model.baseUrl, "https://api.anthropic.com");
-  for (const id of ["gemini-4-neon", "gemini-4-hydrogen"]) {
+  // The 5.6 models and Gemini Helium are in Pi's catalogue from 1.11.0 (journal 246).
+  for (const id of [
+    "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+  ]) {
+    const claude = await nativeModel({ model: id })();
+    assert.equal(claude.model.api, "anthropic-messages");
+    assert.equal(claude.model.baseUrl, "https://api.anthropic.com");
+    assert.equal(claude.model.maxTokens, 128000);
+  }
+  for (const id of ["gemini-4-neon", "gemini-4-hydrogen", "gemini-helium"]) {
     const gemini = await nativeModel({
       model: id,
       baseUrl: "https://host.example/pi/coder",
