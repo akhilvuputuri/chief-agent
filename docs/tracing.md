@@ -94,6 +94,8 @@ Content makes spans large, so the exporter batches by size as well as count (abo
 
 Where the content goes is the endpoint's business: in production it is the agentwatch service next to the gateway, which keeps traces for 90 days ([journal 134](journey/134-agentwatch-on-the-host.md)).
 
+> **Update, 23 December 2026 ([journal 242](journey/242-chief-reads-its-own-traces.md)):** Chief can also read these traces back, through the `agentwatch_read` tool ([who can read them](#viewing-traces-from-anywhere)).
+
 ## Judging traces
 
 agentwatch can ask a model about each new conversation turn and store its answer as a score ([agentwatch's design notes](https://github.com/akhilvuputuri/agentwatch/blob/main/docs/design.md#llm-judges)). On the host, the `agentwatch` service gets `OPENROUTER_API_KEY` from the host `.env` (the gateway's own key; agentwatch reads it only when a switched-on judge calls a model) and asks OpenRouter to report each call's cost.
@@ -139,6 +141,8 @@ The monitors on the host are created through agentwatch's Alerts page or API, ov
 | Slow model calls   | `model_p95_ms`, 6 h, at least 10 calls     | above 60 s | worst day 35 s                   |
 | Redirected answers | `user_redirected`, 7 days, at least 10     | above 30%  | 6% as detected, likely about 12% |
 | Judged answers     | `answer_ok`, 7 days, at least 10           | below 60%  | none yet                         |
+
+> **Update, 23 December 2026 ([journal 242](journey/242-chief-reads-its-own-traces.md)):** the Daily cost limit is now $20, raised at the owner's request. At $5 it had fired six times since 5 December, at $5.05 to $5.67, on ordinary days of six or seven turns.
 
 ## Drift
 
@@ -226,6 +230,8 @@ Added 12 November 2026 ([journal 166](journey/166-traces-from-anywhere.md)); rol
 agentwatch can require signing in ([its design notes](https://github.com/akhilvuputuri/agentwatch/blob/main/docs/design.md#signing-in)): one account whose password is stored only as a scrypt hash, sessions in a `Secure`, `HttpOnly` cookie, throttled failed sign-ins, and API keys for programs. With it on, the host's Caddy serves the viewer at `https://traces.52-77-47-24.sslip.io`, and OTLP ingest (`/v1/*`) answers 404 there: Chief exports over the Compose network, as before.
 
 Chief has two clients of agentwatch, the exporter and the alert relay. Both send `Authorization: Bearer` with `AGENTWATCH_API_KEY` when it is set (`agentwatchHeaders` in `src/otel.ts`), and so do the backfill CLIs, which read it from their own environment. agentwatch ignores the header while signing in is off, so the gateway changes first.
+
+> **Update, 23 December 2026 ([journal 242](journey/242-chief-reads-its-own-traces.md)):** there is a third client, and it reads. With trace export configured, Chief itself can read agentwatch through the `agentwatch_read` tool ([src/agentwatch-read.ts](../src/agentwatch-read.ts)): GET only, under `/api/` but not `/api/auth/`, for the owner only. The host attaches the key; the model and the shell are not given it. What it reads, message content included, enters the turn that asked, and so goes to the model provider.
 
 The rollout, each step by the operator, with the owner's approval:
 
