@@ -1,3 +1,10 @@
+# The 5.6 coding models and the Pi 1.11.0 worker image — tested, not yet released, 24 December 2026
+
+- **What ([journal 246](docs/journey/246-pi-1-11-and-the-5-6-coding-models.md#release-closure--2026-12-24)):** `config/coding-pi.json` and `config/boxes.json` pin the worker image `sha256:b6d3fa25…`, built from `5bd1a7ed` with Pi 1.11.0 and the 1-hour prompt cache setting; the Pi coder is `anthropic/claude-sonnet-5.6`, the Pi reviewer and the legacy squad's reviewer `anthropic/claude-opus-5.6`.
+- **State:** branch `chore/pin-pi-1-11-image-and-5-6-coding-models`. Tested against stand-in servers. PR 601 (Pi 1.11.0) is live in `5bd1a7ed`.
+- **Next:** review and release; then the first real job on the 5.6 models is the first evidence of any of this against the real API.
+- **Kept:** `previousImages` lists `5c55ed31`, `537f6c79` and `90cb1dcc`; open jobs were on each on 23 December. Drop one only when the host shows no open job on it.
+
 # Pi 1.11.0 and the 5.6 coding models — first step tested, not yet released, 23 December 2026
 
 - **What ([journal 246](docs/journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the coding runtime pins Pi 1.11.0, whose catalogue lists `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. No host behaviour changes.

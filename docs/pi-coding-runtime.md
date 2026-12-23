@@ -44,6 +44,8 @@ Chief currently returns assembled generations. The facade provides compatible SS
 
 > **Update, 23 December 2026 ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the runtime pins Pi 1.11.0, whose catalogue adds `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. Neither native route changes: Pi builds the same requests for the 5.6 models as for 5.5 (adaptive thinking with `drop_block`, never `between_tools`), and now sends a session's tools without `strict` and tries again when a 5.6 model rejects a strict schema or stops with `schema_enforcement_failed`. Tested against stand-in servers; no job has run on it and no 5.6 model has been called from a coding job.
 
+> **Update, 24 December 2026 ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the Pi 1.11.0 runtime is live on the gateway's side in `5bd1a7ed`, and the worker image built from it, `sha256:b6d3fa25…`, is pinned together with the 5.6 coding models by a change that is tested and not yet released.
+
 The only worker credential is its attempt-scoped capability. No OpenRouter or Anthropic key, GitHub App token, Telegram token or database credential enters the worker. It must load its Linux guard before reading bootstrap secrets. Command/search children receive stripped environments; generated commands cannot read the runtime environment/memory through proc. The immutable library/bridge is root-owned outside source.
 
 > **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** no Gemini key enters the worker either; on the Gemini route the capability is what Pi sends as its Google API key, and Google sees only the host's key.

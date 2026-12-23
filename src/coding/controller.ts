@@ -1486,7 +1486,7 @@ export class CodingController {
     for (const model of new Set([settings.model, settings.reviewerModel]))
       if (!this.piRoute(model))
         throw new ToolValidationError(
-          `Coding jobs call their models directly at Anthropic or Gemini, and ${model} is not a model Chief calls directly (config/model-policy.json lists them, such as anthropic/claude-opus-5.5, anthropic/claude-sonnet-5.5 and google/gemini-4-neon). ${outcome}`,
+          `Coding jobs call their models directly at Anthropic or Gemini, and ${model} is not a model Chief calls directly (config/model-policy.json lists them, such as anthropic/claude-opus-5.6, anthropic/claude-sonnet-5.6 and google/gemini-4-neon). ${outcome}`,
         );
   }
   private agentTokens = new Map<string, AgentToken>();

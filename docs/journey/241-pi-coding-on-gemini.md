@@ -124,6 +124,9 @@ Known limitations:
 
 - **What the release changed in production:** the gateway has the Gemini route for Pi jobs and the shared call path. Until the key rollout it had no Gemini key, so every Pi model kept its Anthropic route. The key rollout (PR 590, `355f3c27`, `release` run 51360864697) followed the same day; `MODEL_PROVIDER` is still `anthropic`, so the Claude slugs still go to Anthropic.
 - **Not done by this release:** the worker image. New jobs still start on `sha256:5c55ed31…` with Pi 1.5.2, whose worker knows only the Anthropic client. The image pin is delivered with the Pi 1.11.0 image of [journal 246](246-pi-1-11-and-the-5-6-coding-models.md).
+
+  > **Update, 24 December 2026 ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md)):** the image built from `5bd1a7ed`, `sha256:b6d3fa25…`, carries this change's worker with Pi 1.11.0, and is pinned by the second step of that entry; tested, not yet released.
+
 - **Not read:** the host, in the session that wrote this closure. No coding job has used the new call path's Gemini half, and none of the live checks above has been run.
 
 ## Deployment status

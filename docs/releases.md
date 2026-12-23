@@ -1,3 +1,12 @@
+## The coding runtime on Pi 1.11.0 (23 December 2026)
+
+- **Code.** `coding_runtime_pi` pins `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` 1.11.0 (was 1.10.0) in both lockfiles; with them minimatch 11.0.13 (was 11.0.9). Pi's catalogue now lists `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. No host behaviour changes. One difference reaches every job: Pi's file tools no longer drop a leading `@` from a path.
+- **Why.** A Pi job's worker refuses a model id its catalogue does not list, so the catalogue had to come before the configuration could name the 5.6 models. See [journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md).
+- **Review.** Independent review (a separate Claude Opus session) approved `829e40bd`, `19c912a5` after two corrections to the journal, and each rebased head up to the merged one, `d244815d`.
+- **Release.** [PR 601](https://github.com/akhilvuputuri/chief-agent/pull/601) merged as `5bd1a7ed`; `checks` run 51378210734 and `release` run 51379330078 succeeded, and `kite run release:status` reports the exact commit deployed with startup health passing. An ordinary release: no database or Compose change.
+- **Worker image.** Built from `5bd1a7ed` (`pi-coding-worker-image` run 51378329404): `sha256:b6d3fa25…`, also carrying the 1-hour prompt cache setting of PR 599. Not pinned by this release; new jobs keep `sha256:5c55ed31…` until the pin is released.
+- **Not read, not measured.** The host was not read after the release. No coding job has run on Pi 1.11.0 or called a 5.6 model.
+
 ## Old tool calls as one line each in older history (24 December 2026)
 
 - **What merged.** PR 609 (`38661803`): in the older history sent with every prompt, exchanges before the last three keep their text and list each tool call on one line (tool, start of the arguments, read IDs, failure); the last three exchanges are unchanged; `historyAllowanceChars` is 80,000 (was 200,000). No model call added, no stored message changed. [Journal 248](journey/248-old-tool-calls-as-one-line.md).
