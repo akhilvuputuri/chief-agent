@@ -91,6 +91,42 @@ export function attention(
         due: now,
       };
 }
+/**
+ * The paused investigation that stops active watch `r` from starting another. Read from live
+ * state, so it clears as soon as the owner continues or cancels that task. A queued or running
+ * investigation does not count: it finishes on its own.
+ */
+const BLOCKED_BY = `(SELECT jsonb_build_object('taskId',bt.id,'pauseReason',bt.pause_reason,'startedAt',bi.created_at)
+  FROM responsibility_investigations bi JOIN work_tasks bt ON bt.id=bi.task_id
+  WHERE bi.responsibility_id=r.id AND r.status='active' AND bt.status='paused' ORDER BY bi.created_at LIMIT 1)`;
+const DEGRADED = `(SELECT bool_or(health='degraded') FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision)`;
+/** What every read of a watch's state shares. `degraded` is about its sources only. */
+const WATCH_STATE = `
+      (SELECT max(last_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) last_check,
+      (SELECT min(next_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) next_check,
+      ${DEGRADED} degraded,
+      ${BLOCKED_BY} blocked_by,
+      CASE WHEN ${BLOCKED_BY} IS NOT NULL THEN 'blocked' WHEN ${DEGRADED} THEN 'degraded' ELSE 'healthy' END health`;
+
+/** Active watches that investigate nothing until the owner continues or cancels a paused task. */
+export async function blockedWatches(db: Database, user: string) {
+  return (
+    await db.query(
+      `SELECT w.* FROM (SELECT r.id,left(v.spec->>'title',120) title,${BLOCKED_BY} "blockedBy"
+         FROM responsibilities r JOIN responsibility_revisions v ON v.responsibility_id=r.id AND v.revision=r.revision
+         WHERE r.user_id=$1) w WHERE w."blockedBy" IS NOT NULL ORDER BY w.id`,
+      [user],
+    )
+  ).rows as {
+    id: string;
+    title: string;
+    blockedBy: {
+      taskId: string;
+      pauseReason: string | null;
+      startedAt: string;
+    };
+  }[];
+}
 export type Scope = {
   task_id: string;
   user_id: string;
@@ -119,10 +155,7 @@ export class Responsibilities {
   async list(user: string, offset = 0) {
     return (
       await this.db.query(
-        `SELECT r.*,v.spec,
-      (SELECT max(last_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) last_check,
-      (SELECT min(next_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) next_check,
-      (SELECT bool_or(health='degraded') FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) degraded,
+        `SELECT r.*,v.spec,${WATCH_STATE},
       (SELECT count(*)::int FROM responsibility_investigations i WHERE i.responsibility_id=r.id AND (i.created_at AT TIME ZONE 'Asia/Singapore')::date=$2::date) investigations_today,
       (SELECT jsonb_build_object('decision',f.decision,'reason',f.reason,'createdAt',f.created_at) FROM responsibility_findings f WHERE f.responsibility_id=r.id ORDER BY f.created_at DESC LIMIT 1) last_finding
       FROM responsibilities r JOIN responsibility_revisions v ON v.responsibility_id=r.id AND v.revision=r.revision
@@ -134,10 +167,7 @@ export class Responsibilities {
   async history(user: string, id: string, offset = 0) {
     const row = (
       await this.db.query(
-        `SELECT r.*,v.spec,
-          (SELECT max(last_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) last_check,
-          (SELECT min(next_check) FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) next_check,
-          (SELECT bool_or(health='degraded') FROM responsibility_triggers t WHERE t.responsibility_id=r.id AND t.revision=r.revision) degraded,
+        `SELECT r.*,v.spec,${WATCH_STATE},
           (SELECT count(*)::int FROM responsibility_investigations i WHERE i.responsibility_id=r.id AND (i.created_at AT TIME ZONE 'Asia/Singapore')::date=$3::date) investigations_today
           FROM responsibilities r JOIN responsibility_revisions v ON v.responsibility_id=r.id AND v.revision=r.revision WHERE r.id=$1 AND r.user_id=$2`,
         [id, user, day(this.clock())],

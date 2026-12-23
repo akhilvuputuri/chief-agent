@@ -45,6 +45,9 @@ change the watchlist, matching the routine-management boundary.
   drops strictly below the item's threshold (default 5%). The comparison uses
   the price and the trigger level `prevClose × (1 − threshold/100)` directly, so
   a drop exactly at the threshold does not alert.
+
+  > **Update, 23 December 2026 ([journal 256](journey/256-watches-that-could-not-fire.md)):** until now `/quote` was asked for one-minute bars, so its `previous_close` was the close one minute earlier, and only a fall within a single minute could have reached a threshold. The request now uses the provider's default daily interval, which makes `previous_close` the previous trading day's close. Pre-market prices are compared with the close of the last completed session. Not yet confirmed on live quotes.
+
 - **Session gate**: trading sessions come from a built-in US market calendar
   (`src/market-calendar.ts`, America/New_York) — the provider's
   `/exchange_schedule` endpoint is Ultra-tier at 100 credits/call, which the

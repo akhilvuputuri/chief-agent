@@ -2255,3 +2255,78 @@ test("a pause withdraws re-arm eligibility from a window-muted alert", async () 
     await f.pg.close();
   }
 });
+
+/** Answers /quote as Twelve Data documents it: `previous_close` is the close of the bar before
+ * the requested interval, and the default interval is one day. Invented prices. */
+function twelveDataQuote(url: URL, last: Date) {
+  const minute = url.searchParams.get("interval") === "1min";
+  return Response.json({
+    symbol: "ACME",
+    currency: "USD",
+    datetime: minute ? "2026-01-15 10:30:00" : "2026-01-15",
+    timestamp: Date.parse("2026-01-15T14:30:00Z") / 1000,
+    last_quote_at: last.getTime() / 1000,
+    close: "95.00",
+    previous_close: minute ? "95.10" : "100.00",
+    percent_change: minute ? "-0.105" : "-5.0",
+    is_market_open: true,
+  });
+}
+
+test("the drop is measured from the previous trading day's close, not the previous minute's", async () => {
+  const f = await fixture(new Date("2026-01-15T15:30:00Z"));
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input) =>
+    twelveDataQuote(new URL(String(input)), f.OPEN);
+  try {
+    const itemId = await f.add(3);
+    await new StockMonitor(
+      f.db,
+      new TwelveDataProvider("test-key"),
+      () => true,
+      () => f.OPEN,
+    ).tick();
+    const [seen] = await f.observations(itemId);
+    assert.equal(seen.decision, "alerted");
+    assert.equal(Number(seen.prev_close), 100);
+    assert.equal(seen.quote_time.toISOString(), f.OPEN.toISOString());
+    const [alert] = await f.alerts(itemId);
+    assert.match(alert.payload.reply, /down 5\.0% today/);
+  } finally {
+    globalThis.fetch = original;
+    await f.pg.close();
+  }
+});
+
+test("a pre-market price is compared with the last session's close, not the one before it", async () => {
+  // Friday 08:00 ET. The daily bar is still Thursday's: it closed at 100, up from 90.
+  const f = await fixture(new Date("2026-01-16T13:00:00Z"));
+  try {
+    const itemId = await f.add(5);
+    await f.tools.call("a", f.run, {
+      operation: "watchlist_settings",
+      includeExtended: true,
+    });
+    f.provider.quotes_.set(
+      `${MIC}:ACME`,
+      quote({
+        price: 100,
+        prevClose: 90,
+        marketOpen: false,
+        quoteTime: new Date("2026-01-15T21:00:00Z"),
+        tradingDate: "2026-01-15",
+        extended: {
+          price: 93,
+          changePct: -7,
+          time: new Date("2026-01-16T13:00:00Z"),
+        },
+      }),
+    );
+    await f.monitor.tick();
+    const [seen] = await f.observations(itemId);
+    assert.equal(seen.decision, "alerted");
+    assert.equal(Number(seen.prev_close), 100);
+  } finally {
+    await f.pg.close();
+  }
+});

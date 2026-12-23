@@ -39,6 +39,9 @@ One module, `src/stock-stats.ts`, computes every reference. Questions, rules and
   - all-time low and high, with their dates and the history start ("since 1980-12");
   - distance from each, as a percentage.
 - **The quote's `fifty_two_week` block is not used.** With the monitor's `interval=1min`, it covers recent one-minute bars, not 52 weeks: measured 330.67–334.54 for AAPL on 4 October 2026. Every N-week figure comes from daily history instead.
+
+  > **Update, 23 December 2026 ([journal 256](journey/256-watches-that-could-not-fire.md)):** the monitor no longer sends `interval=1min`, because it also made `prev_close` the close of the previous minute. N-week figures still come from daily history.
+
 - **Insufficient history.** A figure needing more sessions than are available (below 90% of the window) is `null`, with the reason; it is never a shorter-window value presented as the full one.
 - **Caching.** History is cached per symbol, interval and exchange trading date, so it costs at most 1 credit per interval per stock per day. Quotes are cached for 60 seconds.
 - **Credits.** One shared limiter serves both the monitor and lookups: Twelve Data's per-minute allowance resets at each minute boundary, and 800 credits are available per day. A lookup uses only what is left in the current minute, so at worst a monitor batch waits for the next minute boundary, as it already does when a batch exceeds the allowance. Lookups never touch the daily reserve kept for monitoring (300 credits).

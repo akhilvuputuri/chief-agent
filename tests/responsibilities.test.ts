@@ -13,6 +13,7 @@ import { ensureUser, type Database } from "../src/db.js";
 import {
   Responsibilities,
   attention,
+  blockedWatches,
   preview,
 } from "../src/responsibilities.js";
 import {
@@ -2478,6 +2479,146 @@ test("issue 507: responsibility_report takes the finding's fields flat, and a fa
         )
       ).rows[0].k,
       "in transit",
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+
+const scheduled = {
+  parcelIds: [],
+  gmail: undefined,
+  schedule: "every 1h",
+  end: "until_cancelled",
+};
+const candidates = async (f: Awaited<ReturnType<typeof fixture>>) =>
+  (
+    await f.db.query(
+      "SELECT source_key,task_id FROM responsibility_candidates ORDER BY source_key",
+    )
+  ).rows;
+const tasks = async (f: Awaited<ReturnType<typeof fixture>>) =>
+  (await f.db.query("SELECT id,status FROM work_tasks ORDER BY created_at"))
+    .rows;
+
+test("a watch blocked by a paused investigation says so and queues no more schedule slots", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.create(scheduled);
+    await f.due();
+    await f.worker.tick();
+    const [task] = await tasks(f);
+    // A queued or running investigation finishes by itself: the watch is healthy.
+    assert.equal((await f.service.list("a"))[0].health, "healthy");
+    assert.deepEqual(await blockedWatches(f.db, "a"), []);
+    const lastSuccess = async () =>
+      (
+        await f.db.query("SELECT last_success FROM responsibility_triggers")
+      ).rows[0].last_success.toISOString();
+    const succeeded = await lastSuccess();
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='finding_missing'",
+    );
+    for (let i = 0; i < 3; i++) {
+      f.time(new Date(f.clock().getTime() + 3600000));
+      await f.due();
+      await f.worker.tick();
+    }
+    const history = await f.service.history("a", id);
+    assert.deepEqual(
+      history.checks.map((c: any) => [c.outcome, c.candidates]),
+      [...Array(3).fill([`blocked_by:${task.id}`, 0]), ["success", 1]],
+    );
+    assert.equal(await lastSuccess(), succeeded);
+    assert.equal((await candidates(f)).length, 1);
+    // The paused task is the owner's: nothing resumed, cancelled or replaced it.
+    assert.deepEqual(await tasks(f), [{ id: task.id, status: "paused" }]);
+    const [listed] = await f.service.list("a");
+    for (const row of [listed, history.responsibility]) {
+      assert.equal(row.health, "blocked");
+      assert.equal(row.degraded, false, "its sources are fine");
+      assert.equal(row.blocked_by.taskId, task.id);
+      assert.equal(row.blocked_by.pauseReason, "finding_missing");
+    }
+    const [blocked] = await blockedWatches(f.db, "a");
+    assert.equal(blocked!.id, id);
+    assert.equal(blocked!.title, "Synthetic delivery");
+    assert.equal(blocked!.blockedBy.taskId, task.id);
+    assert.deepEqual(await blockedWatches(f.db, "b"), []);
+    // Cancelling the task clears the block; the next slot is checked normally.
+    await f.db.query("UPDATE work_tasks SET status='cancelled'");
+    assert.equal((await f.service.list("a"))[0].health, "healthy");
+    assert.deepEqual(await blockedWatches(f.db, "a"), []);
+    f.time(new Date(f.clock().getTime() + 3600000));
+    await f.due();
+    await f.worker.tick();
+    assert.equal((await tasks(f)).length, 2);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a backlog of schedule slots starts one investigation of the newest slot when the block clears", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.create(scheduled);
+    await f.due();
+    await f.worker.tick();
+    await f.db.query("UPDATE work_tasks SET status='paused'");
+    await f.db.query(
+      `INSERT INTO responsibility_candidates(id,user_id,responsibility_id,revision,source_key,payload)
+       SELECT gen_random_uuid(),'a',$1,1,'schedule:'||s,jsonb_build_object('kind','schedule','scheduledAt',s)
+       FROM (SELECT to_char($2::timestamptz AT TIME ZONE 'UTC'+n*interval '2 hours','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') s FROM generate_series(1,60) n) x`,
+      [id, f.clock()],
+    );
+    await f.worker.tick();
+    assert.equal((await tasks(f)).length, 1, "still blocked");
+    await f.db.query("UPDATE work_tasks SET status='cancelled'");
+    await f.worker.tick();
+    const launched = (await tasks(f)).find((t) => t.status === "queued")!;
+    const all = await candidates(f);
+    assert.deepEqual(
+      all.filter((c) => c.task_id === launched.id),
+      [all.at(-1)],
+    );
+    await complete(f, { changed: "" });
+    await f.worker.tick();
+    await f.worker.tick();
+    assert.equal((await tasks(f)).length, 2, "older slots never launch");
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("mail found while a watch is blocked is kept and the check still reports the block", async () => {
+  const f = await fixture();
+  try {
+    await f.create({ parcelIds: [], end: "until_cancelled" });
+    f.setHits([{ id: "abc", threadId: "def" }]);
+    await f.worker.tick();
+    const [task] = await tasks(f);
+    await f.db.query("UPDATE work_tasks SET status='paused'");
+    f.setHits([
+      { id: "abd", threadId: "def" },
+      { id: "abe", threadId: "def" },
+    ]);
+    await f.due();
+    await f.worker.tick();
+    const last = (
+      await f.db.query(
+        "SELECT outcome,candidates FROM responsibility_checks WHERE outcome<>'success'",
+      )
+    ).rows;
+    assert.deepEqual(last, [
+      { outcome: `blocked_by:${task.id}`, candidates: 2 },
+    ]);
+    await f.db.query("UPDATE work_tasks SET status='cancelled'");
+    await f.worker.tick();
+    const launched = (await tasks(f)).find((t) => t.status === "queued")!;
+    assert.equal(
+      (await candidates(f)).filter((c) => c.task_id === launched.id).length,
+      2,
+      "every message is investigated",
     );
   } finally {
     await f.pg.close();
