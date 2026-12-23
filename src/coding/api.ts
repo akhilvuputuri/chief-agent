@@ -94,13 +94,24 @@ export async function codingApi(
         // Pi's Anthropic client posts to {baseUrl}/v1/messages (journal 190).
         ["POST", "pi/coder/v1/messages"],
         ["POST", "pi/reviewer/v1/messages"],
+        // Pi's Google client posts to {baseUrl}/models/{model}:streamGenerateContent, with
+        // the API version in its base URL (journal 241). `:call` is that last segment.
+        ["POST", "pi/coder/v1beta/models/:call"],
+        ["POST", "pi/reviewer/v1beta/models/:call"],
       ] as const) {
         const messages =
           path === "pi/coder/v1/messages" || path === "pi/reviewer/v1/messages";
+        const generate =
+          path === "pi/coder/v1beta/models/:call" ||
+          path === "pi/reviewer/v1beta/models/:call";
+        // A model request in the provider's own protocol, relayed as a stream.
+        const native = messages || generate;
+        // Each client sends its API key, here the worker capability, in its provider's header.
+        const keyHeader = messages ? "x-api-key" : "x-goog-api-key";
         const diagnosticPhase =
           path === "pi-session" || path === "github-token"
             ? "checkpoint"
-            : messages
+            : native
               ? "model"
               : path === "publish"
                 ? "finish"
@@ -110,11 +121,12 @@ export async function codingApi(
           url: `/:id/${path}`,
           // Pi report/checkpoint documents plus the existing bounded patch/files.
           // Worst-case JSON escaping of every allowed string fits within 64 MB.
-          // Messages requests may be as large as Anthropic's own 32 MB request limit.
+          // Messages requests may be as large as Anthropic's own 32 MB request limit; Google's
+          // is 20 MB, which Pi's client keeps to itself.
           bodyLimit:
             path === "checkpoint" || path === "finish" || path === "publish"
               ? 64_000_000
-              : messages
+              : native
                 ? 32 * 1024 * 1024
                 : 8_000_000,
           // Authenticate the larger routes before parsing their bodies.
@@ -123,7 +135,7 @@ export async function codingApi(
               path !== "checkpoint" &&
               path !== "finish" &&
               path !== "publish" &&
-              !messages
+              !native
             )
               return;
             if (
@@ -138,8 +150,8 @@ export async function codingApi(
             try {
               await controller.authenticate(
                 (req.params as { id: string }).id,
-                messages
-                  ? String(req.headers["x-api-key"] ?? "")
+                native
+                  ? String(req.headers[keyHeader] ?? "")
                   : (req.headers.authorization?.replace(/^Bearer /, "") ?? ""),
                 path === "finish",
               );
@@ -166,13 +178,14 @@ export async function codingApi(
             const acknowledgementUntil = Date.now() + 120000;
             // A worker that goes away stops its model call, including while it waits here.
             const gone = new AbortController();
-            if (messages)
+            if (native)
               reply.raw.on("close", () => {
                 if (!reply.raw.writableFinished) gone.abort();
               });
-            // Pi's Anthropic client sends its key (the worker capability) as x-api-key.
-            const capability = messages
-              ? String(req.headers["x-api-key"] ?? "")
+            // Pi's Anthropic client sends its key (the worker capability) as x-api-key, and its
+            // Google client as x-goog-api-key.
+            const capability = native
+              ? String(req.headers[keyHeader] ?? "")
               : (req.headers.authorization?.replace(/^Bearer /, "") ?? "");
             while (true) {
               try {
@@ -254,6 +267,30 @@ export async function codingApi(
                     : Readable.fromWeb(response.body as WebReadableStream),
                 );
               }
+              if (generate) {
+                // The last URL segment is "<model>:streamGenerateContent".
+                const call = String((req.params as { call?: string }).call);
+                const model = call.endsWith(":streamGenerateContent")
+                  ? call.slice(0, -":streamGenerateContent".length)
+                  : "";
+                const response = await controller.piGenerate(
+                  job,
+                  path.startsWith("pi/reviewer/") ? "reviewer" : "coder",
+                  req.body,
+                  {
+                    model,
+                    purpose: req.headers[purposeHeader],
+                    candidate: req.headers[candidateHeader],
+                    signal: gone.signal,
+                  },
+                );
+                reply.code(response.status).headers(response.headers);
+                return reply.send(
+                  typeof response.body === "string"
+                    ? response.body
+                    : Readable.fromWeb(response.body as WebReadableStream),
+                );
+              }
               if (path === "assignment") return controller.assignment(job);
               if (path === "heartbeat") return await controller.heartbeat(job);
               if (path === "progress")
@@ -287,7 +324,7 @@ export async function codingApi(
                 );
               }
             } catch (error) {
-              if (!messages && path !== "model" && hostFailure(error)) {
+              if (!native && path !== "model" && hostFailure(error)) {
                 opsLog("coding.worker_request_unavailable", "warn", {
                   taskId: id,
                   ...errorFields(error),
@@ -308,13 +345,23 @@ export async function codingApi(
                 .recordRejection(job, {
                   phase: diagnosticPhase,
                   code,
-                  httpStatus: messages ? 400 : 409,
+                  httpStatus: native ? 400 : 409,
                   ...(code === "worker_request_rejected"
                     ? { reason: rejectionReason(error) }
                     : {}),
                   ...(error instanceof CodingModelFailure ? error.details : {}),
                 })
                 .catch(() => false);
+              if (generate)
+                // In Google's shape; Pi's client does not retry a 400.
+                return reply.code(400).send({
+                  error: {
+                    code: 400,
+                    message:
+                      "Coding request rejected; inspect job state before retrying",
+                    status: "INVALID_ARGUMENT",
+                  },
+                });
               if (messages)
                 // In Anthropic's shape, so Pi's client reports it and does not retry.
                 return reply

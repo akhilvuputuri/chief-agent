@@ -1,3 +1,9 @@
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
+
+Tested against stand-in servers only; the live verification of journal 239 covered Chief's own adapter, not this route. Next: independent review and release; a worker image built from the release and pinned; then the Gemini key rollout (draft PR 590), the live checks listed in the journal, and `MODEL_PROVIDER` to `gemini` when the owner switches. An owner decision before the switch: the reviewer's model when the coder is Neon.
+
 # Gemini key rollout — prepared, not merged, 13 December 2026
 
 Branch `ops/gemini-key-rollout` ([journal 240](journey/240-enabling-the-gemini-route.md)). One Compose line, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`, and the reviewed operator rollout `scripts/deploy-gemini-key.py`, modelled on the Anthropic key rollout ([procedure](model-providers.md#gemini-key-rollout-procedure)). Offline tests only; not merged, not rolled out. Once merged, no other release can land until the rollout runs.

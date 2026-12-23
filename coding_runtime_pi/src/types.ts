@@ -78,9 +78,12 @@ export type StartRequest = {
   request?: string;
 };
 export type ModelConfig = {
-  /** An Anthropic model id from Pi's catalogue, such as claude-opus-5-5. */
+  /**
+   * A model id from Pi's catalogue: an Anthropic one such as claude-opus-5-5 or a Google one
+   * such as gemini-4-neon.
+   */
   model: string;
-  /** Messages API origin; a gateway when the box must not hold the Anthropic key. */
+  /** The API's origin; a gateway when the box must not hold the provider's key. */
   baseUrl?: string;
   apiKey?: string;
   reasoning?: "low" | "medium" | "high";

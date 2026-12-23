@@ -1,3 +1,10 @@
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+- **What ([journal 241](docs/journey/241-pi-coding-on-gemini.md), [model providers](docs/model-providers.md#pi-coding-on-gemini-13-december-2026)):** a Pi coding job's model can be served by Gemini. The worker runs Pi's own Google client against `/coding/worker/:id/pi/{coder,reviewer}/v1beta/models/<id>:streamGenerateContent`; the host checks the request, sets the thinking level and output cap, adds `GEMINI_API_KEY` and relays the stream (`src/coding/pi-gemini.ts`, `piGenerate` in `src/coding/controller.ts`). A model uses Anthropic when that is its first direct step, else its Gemini mapping or stand-in; no fallback between them. The runtime pins Pi 1.10.0.
+- **State:** branch `feat/pi-coding-on-gemini`. Tested against stand-in servers; no coding request has reached the real Gemini API. Anthropic Pi jobs behave as before.
+- **Next:** review and release; build and pin the worker image; the key rollout (draft PR 590) and the journal's live checks; then `MODEL_PROVIDER` to `gemini`.
+- **Limitation:** a job on a worker image older than this change cannot run on Gemini until it is moved to the current image.
+
 # Gemini key rollout — prepared, not merged, 13 December 2026
 
 - **What ([journal 240](docs/journey/240-enabling-the-gemini-route.md), [procedure](docs/model-providers.md#gemini-key-rollout-procedure)):** one Compose line, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}` after the gateway's `ANTHROPIC_WORKSPACE_ID`, and the one-time reviewed operator rollout `scripts/deploy-gemini-key.py` (tests in `scripts/test-deploy-gemini-key.py`), a copy of the Anthropic key rollout with the names changed.

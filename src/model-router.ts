@@ -396,6 +396,13 @@ export class ModelRouter {
   anthropicRoute(model: string): AnthropicRoute | undefined {
     return this.direct(model);
   }
+  /**
+   * The Gemini mapping a Pi coding job's model is called through: only when Gemini is the
+   * first direct step for it, since a Pi job never moves between providers (journal 241).
+   */
+  geminiRoute(model: string): GeminiRoute | undefined {
+    return this.direct(model) ? undefined : this.gemini(model);
+  }
   private openRouter(model: string) {
     const o = this.options;
     return o.openRouter
