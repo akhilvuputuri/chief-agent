@@ -491,6 +491,22 @@ Evidence boundary:
 - **Measured:** what Pi 1.10.0's Google client puts on the wire, what it sends when a Claude session continues on Gemini, and a session started on Pi 1.5.2 continuing on 1.10.0 through the host's Anthropic checks.
 - **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.
 
+## The same comment twice, and an approval as a request — 23 December 2026
+
+**What changed** ([journal 242](242-outdated-review-comment-redelivered.md)). A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before the thread was resolved. Separately, every non-pending review on the head was feedback, so an approval with a short body started a round. Together, measured on production from 16 November to 12 December: 8 rounds that needed no change across 4 jobs, $2.86 and 8 box boots.
+
+- An identity must be built only from fields the other system never changes by itself. Read which fields a provider rewrites (here `line` and `position`, with `original_line` kept) before hashing a whole record.
+- The text shown to the model and the key that says "already delivered" are two things. Building one from the other ties delivery to every detail of presentation.
+- When a job repeats work, look for what made the input look new before adding anything that counts or limits the repeats.
+- Read what an input asks for, not only that it arrived. An approval is a review, but it asks for nothing.
+- The first write-up said the two line fields are equal until a comment is outdated. The reviewer found comments in this repository where they differ while the comment is current. A statement about another system's data needs a look at more than the one incident's rows.
+
+Evidence boundary:
+
+- **Measured:** the repeat deliveries and the approval round on production (jobs `8966bd0f`, `ea667364`, `cd6b97b4`); the fields GitHub returns for PR 535's comments; the threads and reviews of the open PRs 517 and 535.
+- **Tested locally:** the real PR reader feeding the real automation starts no round for an outdated comment or an approval and does for a new or edited comment; the tests fail on main's code.
+- **Not measured:** a production job after the fix.
+
 ## Ask the cache for the gaps the loop really has — 23 December 2026
 
 **What a cost profile found** ([journal 243](243-coding-cache-misses.md)). Over six jobs, 38% of coding spend was 22 calls that wrote a whole session to the prompt cache again. Every one came after a gap of more than five minutes since the same role's last call.
@@ -505,3 +521,5 @@ Evidence boundary:
 - **Measured** (by the requesting session, production records): the 22 misses, their gaps and costs, the 16 warmer calls.
 - **Tested:** Pi's requests through the host with 1-hour breakpoints; a resumed session repeats its cached prefix; the host's breakpoint check; the refused-warm log lines.
 - **Not measured:** any real 1-hour cache write or read; the share of round starts within the hour, on which the net saving depends.
+
+> **Update, 23 December 2026 ([journal 243](243-coding-cache-misses.md#measured-split-of-the-misses--2026-12-23)):** the share is now measured on the past jobs: 18 of the 22 misses ($6.45 of $7.54) began within the hour, so by back-calculation the change would have cut those jobs' write-side spend by about $3.81. Still not measured: a job run under the change.

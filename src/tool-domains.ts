@@ -17,6 +17,8 @@ export const CORE_OPERATIONS = new Set([
   "memory_list",
   // What waits on the owner, for a routine's run or a command (src/open-loops.ts).
   "open_loops",
+  // Its own traces, metrics and costs (src/agentwatch-read.ts).
+  "agentwatch_read",
   "web_search",
   "web_read",
   "skill_list",

@@ -4,6 +4,14 @@ Branch `fix/coding-cache-misses` ([journal 243](journey/243-coding-cache-misses.
 
 Tested against stand-in servers only. Not decided: a 1-hour write costs 1.6 times a 5-minute one, so the change pays only if at least about $4.0 of the $7.2 of misses started within an hour of the role's previous call; check that against the per-call record before merging the worker change. Next: that check, independent review, release, worker image and pin, then read the first job's cache columns.
 
+> **Update, 23 December 2026 ([journal 243](journey/243-coding-cache-misses.md#measured-split-of-the-misses--2026-12-23)):** the open question is settled by a back-calculation on the six past jobs, not by a result under the change: 18 of the 22 misses ($6.45 of $7.54) began within an hour of the role's previous call, above the break-even of about $4.0. With every write at 1.6 times and those 18 as reads, write-side spend on those jobs would have been $6.61 instead of $10.41 (−$3.81, about 20% of $18.67). The worker change is kept. Next: independent review, release, worker image and pin, then read the first job's cache columns.
+
+# Outdated review comments are not redelivered, and an approval is not feedback — tested, not yet released, 23 December 2026
+
+Branch `fix/review-comment-stable-identity` (PR 542, merged with main at `cb0d8dd0`). A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line`. An APPROVED review is no longer treated as feedback ([journal 242](journey/242-outdated-review-comment-redelivered.md)). Measured on production, 16 November to 12 December: the two caused 8 feedback rounds that needed no change across 4 jobs ($2.86, 15% of coding spend, 714 s of box time, 8 boots). The open job PRs 517 and 535 have only resolved threads and no approvals, so nothing of theirs is delivered again.
+
+Next: independent review and release; then check the next job whose coder fixes a review finding, or whose PR the owner approves: each comment should be delivered once, and an approval should start no round.
+
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 
 Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.

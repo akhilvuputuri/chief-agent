@@ -3,6 +3,8 @@
 Work date: 23 December 2026. Written: 23 December 2026.
 Status: tested, not yet released, and not yet decided. Built on branch `fix/coding-cache-misses` from `cb0d8dd0`. One change is in the worker image (a new image and a pin are needed after the merge); two are host only. Nothing here has reached the real Anthropic API: every check ran against stand-in servers. Whether the 1-hour lifetime saves money on real jobs depends on a number this entry does not have (see [the arithmetic](#cost-arithmetic)), so it should be checked against the per-call record before the merge.
 
+> **Update, 23 December 2026 ([measured split](#measured-split-of-the-misses--2026-12-23)):** the per-call record settles the open question: 18 of the 22 misses, $6.45, began within the hour, above the break-even. By back-calculation on the past jobs (not a result under the change) the 1-hour lifetime would have cut their write-side spend by about $3.81. The worker change is kept.
+
 ## User-visible problem and preceding iteration
 
 Since [journal 190](190-pi-native-anthropic-protocol.md) a Pi coding job's box calls the model through the host with Pi's own Anthropic client, and since [journal 192](192-one-session-per-job.md) each job has one coder session and one reviewer session, which alternate inside a box and are resumed in a new box for each feedback round. Pi marks its requests for Anthropic's prompt cache and runs its own cache warmer. [Journal 234](234-older-conversation-from-the-cache.md) found a cache miss in Chief's own conversation requests caused by something Chief put early in the prompt; this entry asks the same question of coding jobs.
@@ -60,6 +62,17 @@ Under the change, every write costs 1.6 times what it did (2 × input against 1.
 - The 16 refreshes Pi's warmer made during long tool runs stop (it plans at 54 minutes); each was a cache read of a session, a few cents.
 
 The query to settle it: for each of the 22 misses, the gap since the same role's previous call and the call's cost (`scripts/coding-job-profile.sql` has the per-call context and cost columns). If _x_ is under $4.0, do not merge the worker change; the two host changes stand alone.
+
+## Measured split of the misses — 2026-12-23
+
+**Measured** by the requesting session on 23 December 2026 from a read-only export of the 446 calls of the six jobs. This is a back-calculation on past jobs, not a result under the change.
+
+- Definitions: a miss is an agent call that is not the role's first in the job, with a cache read under half the prompt and more than 20,000 cache-write tokens. The gap is the seconds since the same role's previous call in that job, warm calls included. Write prices: $2.50 per million for Sonnet 5.5, $5 for Opus 5.5.
+- All cache writes: $10.41. Ordinary writes: $2.87. The 22 misses: $7.54. (The estimate above, $3.21 and $7.2, came from rounded totals.)
+- 18 misses, $6.45, began within 3,600 s of the role's previous call. Gaps: 31, 365, 371, 398, 398, 427, 442, 515, 664, 717, 750, 853, 866, 1,185, 1,381, 1,391, 2,223 and 2,519 s. By job: ea667364 5, 8966bd0f 5, 477702af 3, cd6b97b4 5 (two of them at 2,223 s and 2,519 s).
+- 4 misses, $1.09, began later (4,153 s, 4,164 s, 36,226 s and 36,230 s, all cd6b97b4) and would still miss.
+- With every write at 1.6 times and the 18 as reads: write-side cost $10.41 becomes $6.61 (2.87 × 1.6 + 6.45 × 0.04 + 1.09 × 1.6), a change of −$3.81 on the $18.67 total, about 20%. So x = $6.45, above the break-even of about $4.0, and the worker change is kept.
+- One miss had a 31 s gap (job ea667364's reviewer, 20,294 tokens, $0.10). That is not a lifetime expiry, and its cause is not known.
 
 ## Implementation and review
 
