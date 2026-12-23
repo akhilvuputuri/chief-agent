@@ -32,8 +32,14 @@ export type AnthropicPrices = {
  * low to max, no prefill (the adapter never forces tool_choice), mid-conversation system messages, and
  * preserved thinking with the history check. Sonnet and Haiku were added on 11 November 2026
  * (journal 164) from Anthropic's model documentation; neither has been called live.
+ * Opus 5.6 and Sonnet 5.6 (released 21 December 2026) accept the same settings: adaptive thinking
+ * is always on (Sonnet 5.6 also rejects the between_tools setting, which this adapter never sends),
+ * effort low to max, mid-conversation system messages, and the drop_block setting this adapter
+ * sends for the history check that both 5.6 models enforce by default (journal 245).
  */
 const PROFILES = new Set([
+  "claude-opus-5-6",
+  "claude-sonnet-5-6",
   "claude-opus-5-5",
   "claude-sonnet-5-5",
   "claude-haiku-5-5",

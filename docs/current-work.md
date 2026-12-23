@@ -12,6 +12,12 @@ Tested against stand-in servers only. Not decided: a 1-hour write costs 1.6 time
 
 > **Update, 23 December 2026 ([journal 243](journey/243-coding-cache-misses.md#measured-split-of-the-misses--2026-12-23)):** the open question is settled by a back-calculation on the six past jobs, not by a result under the change: 18 of the 22 misses ($6.45 of $7.54) began within an hour of the role's previous call, above the break-even of about $4.0. With every write at 1.6 times and those 18 as reads, write-side spend on those jobs would have been $6.61 instead of $10.41 (−$3.81, about 20% of $18.67). The worker change is kept. Next: independent review, release, worker image and pin, then read the first job's cache columns.
 
+# Gemini live behind Claude; moving to Opus 5.6 and Helium — 23 December 2026
+
+Gemini is live as the fallback since PR 590's rollout (`355f3c27`, [journal 240](journey/240-enabling-the-gemini-route.md)). A real fallback from Claude to Gemini, and on to OpenRouter, was tested from a development machine ([journal 245](journey/245-latest-models-and-gemini-fallback.md)). In this change, not yet merged: Opus 5.6 for the main, judge and standard roles, Sonnet 5.6 mapped, and Gemini Helium as Haiku's stand-in.
+
+Next: review and release; read the first Opus 5.6 calls in the logs. Pi coding moves to Pi 1.11.0 and the 5.6 models in its own change, with the worker image pin owed since PR 596. The full switch to Gemini (`MODEL_PROVIDER` `gemini`) waits for the owner.
+
 # Outdated review comments are not redelivered, and an approval is not feedback — tested, not yet released, 23 December 2026
 
 Branch `fix/review-comment-stable-identity` (PR 542, merged with main at `cb0d8dd0`). A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line`. An APPROVED review is no longer treated as feedback ([journal 247](journey/247-outdated-review-comment-redelivered.md)). Measured on production, 16 November to 12 December: the two caused 8 feedback rounds that needed no change across 4 jobs ($2.86, 15% of coding spend, 714 s of box time, 8 boots). The open job PRs 517 and 535 have only resolved threads and no approvals, so nothing of theirs is delivered again.
