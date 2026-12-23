@@ -1565,6 +1565,19 @@ async function runDirectWebAgent(
     input: Parameters<ModelAdapter["generate"]>[0],
   ) => ReturnType<typeof call> | ReturnType<typeof text>,
   yieldAfter = Infinity,
+  {
+    search = {
+      results: [
+        {
+          title: "Branch notice",
+          snippet:
+            "Ticket TK-20261203-77: the branch **closes** at 3pm on Friday for stocktake.",
+        },
+      ],
+    } as unknown,
+    state = undefined as unknown,
+    receipts = false,
+  } = {},
 ) {
   const { pg, db } = await database();
   try {
@@ -1578,17 +1591,7 @@ async function runDirectWebAgent(
     );
     const tools = new JobTools(db, {
       call: async (operation: string) =>
-        operation === "web_search"
-          ? {
-              results: [
-                {
-                  title: "Branch notice",
-                  snippet:
-                    "Ticket TK-20261203-77: the branch **closes** at 3pm on Friday for stocktake.",
-                },
-              ],
-            }
-          : { content: LIBRARY_PAGE },
+        operation === "web_search" ? search : { content: LIBRARY_PAGE },
     });
     let calls = 0;
     const result: any = await runAgentType(
@@ -1602,7 +1605,9 @@ async function runDirectWebAgent(
         message: "When is the branch open?",
         runtime: runtimeContext({ web: true }, null),
         shouldYield: () => calls >= yieldAfter,
-        executeAgent: (run, input) => tools.execute("owner", run, input as any),
+        agentState: async () => state,
+        executeAgent: (run, input) =>
+          tools.execute("owner", run, input as any, receipts),
       },
       {
         operation: "agent_run",
@@ -1643,7 +1648,7 @@ test("an interrupted helper returns its completed calls, so the coordinator need
   }
 });
 
-test("a quote citing the call it came from is checked against that call's result; a false one is refused", async () => {
+test("a quote is checked against the call it came from; one in no result is refused", async () => {
   let searchId = "";
   const run = await runDirectWebAgent((n, input) => {
     if (n === 1) return call("web_search", { query: "branch notice" });
@@ -1665,7 +1670,9 @@ test("a quote citing the call it came from is checked against that call's result
             observationId: searchId,
             quote: "the branch closes at noon on Saturday",
           },
-          { text: "No support", quote: "closes at 3pm on Friday" },
+          // No ID at all, but the call returned these words.
+          { text: "Uncited", quote: "closes at 3pm on Friday" },
+          { text: "Invented", quote: "closes at 4pm on Friday" },
         ],
         refs: [],
       });
@@ -1675,11 +1682,12 @@ test("a quote citing the call it came from is checked against that call's result
       assert.doesNotMatch(message, /finding 1:/);
       assert.match(
         message,
-        /finding 2: the quote "the branch closes at noon on Saturday" is not in the result of call/,
+        /finding 2: the quote "the branch closes at noon on Saturday" is not in the result of any call you made/,
       );
+      assert.doesNotMatch(message, /finding 3:/);
       assert.match(
         message,
-        /finding 3: a quote needs the sourceId .* or the observationId/,
+        /finding 4: the quote "closes at 4pm on Friday" is not in the result/,
       );
       return call("agent_report", {
         status: "complete",
@@ -1744,6 +1752,154 @@ test("refs may be the run's own call IDs or an ID the helper saw written with a 
   try {
     assert.equal(run.result.status, "complete");
     assert.deepEqual(run.result.refs, ["ticketId: TK-20261203-77"]);
+  } finally {
+    await run.close();
+  }
+});
+
+test("a real quote is accepted whichever way its call is named, and gets that call's ID", async () => {
+  let searchId = "",
+    receiptId = "",
+    sourceId = "";
+  const quote = "closes at 3pm on Friday";
+  const run = await runDirectWebAgent(
+    (n, input) => {
+      if (n === 1) return call("web_search", { query: "branch notice" });
+      if (n === 2) {
+        ({ observationId: searchId, receiptId } = lastTool(input));
+        assert.match(receiptId, /^[0-9a-f-]{36}$/);
+        return call("web_read", { url: "https://example.com/library" });
+      }
+      if (n === 3) {
+        sourceId = lastTool(input).result.sourceId;
+        return call("agent_report", {
+          status: "complete",
+          summary: "Closes at 3pm on Friday.",
+          findings: [
+            { text: "Uncited", quote },
+            { text: "Call ID as sourceId", sourceId: searchId, quote },
+            {
+              text: "Receipt as observationId",
+              observationId: receiptId,
+              quote,
+            },
+            { text: "Receipt, no quote", observationId: receiptId },
+            {
+              text: "ID with words",
+              sourceId: `observation ${searchId} (search result, not a read page)`,
+              quote,
+            },
+            { text: "Another call's source", sourceId, quote },
+            { text: "Invented source", sourceId: randomUUID(), quote },
+            {
+              text: "Page",
+              sourceId,
+              quote: "The branch is closed on public holidays",
+            },
+          ],
+          refs: [],
+        });
+      }
+      return text("Reported.");
+    },
+    Infinity,
+    { receipts: true },
+  );
+  try {
+    assert.equal(run.calls, 3, "accepted the first time");
+    assert.equal(run.result.status, "complete");
+    const found = run.result.findings;
+    for (const f of found.slice(0, 7)) {
+      assert.equal(f.observationId, searchId, f.text);
+      assert.equal(f.sourceId, undefined, f.text);
+      assert.equal(f.unsupported, undefined, f.text);
+    }
+    assert.equal(found[0].quote, "closes** at 3pm on Friday");
+    // A page the helper read keeps its own source.
+    assert.equal(found[7].sourceId, sourceId);
+    assert.equal(found[7].observationId, undefined);
+  } finally {
+    await run.close();
+  }
+});
+
+test("a quote after a line break in results sent as JSON text is found; an invented source or quote is still refused", async () => {
+  const run = await runDirectWebAgent(
+    (n, input) => {
+      if (n === 1) return call("web_search", { query: "tea sizes" });
+      const id = n === 2 ? lastTool(input).observationId : undefined;
+      if (n === 2)
+        return call("agent_report", {
+          status: "complete",
+          summary: "Two sizes.",
+          findings: [
+            { text: "Sizes", observationId: id, quote: "Sizes: 50g, 100g" },
+            {
+              text: "Across the break",
+              observationId: id,
+              quote: "Loose leaf options Sizes: 50g",
+            },
+            {
+              text: "Invented",
+              sourceId: "22222222-2222-4222-8222-222222222222",
+              quote: "Sizes: 500g",
+            },
+          ],
+          refs: [],
+        });
+      if (n === 3) {
+        const { message } = lastTool(input).error;
+        assert.doesNotMatch(message, /finding [12]:/);
+        assert.match(
+          message,
+          /finding 3: .*22222222.* is not a source you read.*not in the result of any other call/,
+        );
+      }
+      return text("Stopped.");
+    },
+    Infinity,
+    {
+      search: {
+        content: JSON.stringify({
+          results: [{ content: "Loose leaf options\nSizes: 50g, 100g; tins" }],
+        }),
+      },
+    },
+  );
+  try {
+    assert.equal(run.result.status, "partial");
+    assert.deepEqual(
+      run.result.findings.map((f: any) => [f.quote, f.unsupported]),
+      [
+        ["Sizes: 50g, 100g", undefined],
+        ["Loose leaf options Sizes: 50g", undefined],
+        [undefined, ["quote"]],
+      ],
+    );
+  } finally {
+    await run.close();
+  }
+});
+
+test("a report without findings, citing a record the host's own state showed, is accepted", async () => {
+  const approval = randomUUID();
+  const run = await runDirectWebAgent(
+    (n) =>
+      n === 1
+        ? call("agent_report", {
+            status: "complete",
+            summary: "An earlier draft still waits.",
+            refs: [approval],
+          })
+        : text("Reported."),
+    Infinity,
+    { state: { calendarApprovals: [{ id: approval, status: "pending" }] } },
+  );
+  try {
+    assert.equal(run.calls, 1);
+    assert.equal(run.result.status, "complete");
+    assert.deepEqual(run.result.findings, []);
+    assert.deepEqual(run.result.refs, [approval]);
   } finally {
     await run.close();
   }

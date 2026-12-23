@@ -5,6 +5,7 @@ import { migratedPGlite } from "./helpers/pglite.js";
 import { ensureUser, type Database } from "../src/db.js";
 import {
   codingWaitsOnOwner,
+  openItems,
   openLoops,
   questionExcerpt,
   shownCodingJob,
@@ -670,7 +671,129 @@ test("only a job that actually waits on its owner keeps coding tools offered", a
   assert.equal(await waits(), true);
 });
 
-test("open_loops gives a run with no conversation the same items, scoped to its owner, without the conversation's guidance", async () => {
+test("open_loops lists everything open, however old, oldest first, with since and what closes it", async () => {
+  const f = await fixture();
+  const open = () => openItems(f.db, "123", { coding: true });
+  const merge = await f.job({
+    state: "pr_ready",
+    stage: "manual_review",
+    age: "36 days",
+  });
+  const failed = await f.job({
+    state: "failed",
+    stage: "failed",
+    age: "20 days",
+  });
+  for (let i = 0; i < 6; i++) await f.job({ age: `${i + 1} hours` });
+  await f.job({ state: "cancelled", stage: "cancelled" });
+  await f.job({ state: "pr_ready", stage: "deployed" });
+  // The conversation's list and the coding tools' check keep their recent window.
+  const shown = (await openLoops(f.db, "123", { coding: true }))!.coding!;
+  assert.equal(shown.length, 5);
+  assert.ok(!shown.some((j) => j.id === merge || j.id === failed));
+
+  const task = async (status: string, reason: string | null, age: string) => {
+    const id = randomUUID();
+    await f.db.query(
+      "INSERT INTO work_tasks(id,user_id,objective,request,status,pause_reason,updated_at) VALUES($1,'123','Collect the invoices','x',$2,$3,now()-$4::interval)",
+      [id, status, reason, age],
+    );
+    return id;
+  };
+  const stopped = await task("paused", "budget_exhausted", "2 days");
+  const asking = await task("paused", "awaiting_user", "40 days");
+  const unsure = await task("paused", "uncertain_write", "1 day");
+  await task("done", null, "1 day");
+  await task("cancelled", "cancelled", "1 day");
+  await f.db.query(
+    "INSERT INTO work_steps(task_id,key,title,verification,status) VALUES($1,'a','A','analysis','done'),($1,'b','B','analysis','blocked')",
+    [asking],
+  );
+  await f.monitoring({ title: "Undated", expires: "-60 days" });
+  await f.monitoring({
+    title: "Far off",
+    expires: "-45 days",
+    endsAt: hour(500),
+  });
+  await f.monitoring({
+    title: "Passed",
+    expires: "-10 days",
+    endsAt: hour(-100),
+  });
+  const todo = randomUUID();
+  await f.db.query(
+    "INSERT INTO daily_items(id,user_id,kind,title,status) VALUES($1,'123','task','Renew the pass','open'),($2,'123','task','Finished','done'),($3,'123','note','A note','open'),($4,'456','task','Theirs','open')",
+    [todo, randomUUID(), randomUUID(), randomUUID()],
+  );
+
+  const all = await open();
+  assert.deepEqual(
+    all.coding.slice(0, 2).map((j) => j.id),
+    [merge, failed],
+  );
+  assert.equal(all.coding.length, 8);
+  assert.deepEqual(
+    all.pausedTasks.map((t) => [t.id, t.steps.done, t.steps.blocked]),
+    [
+      [asking, 1, 1],
+      [stopped, 0, 0],
+      [unsure, 0, 0],
+    ],
+  );
+  assert.match(
+    all.pausedTasks[0]!.awaiting,
+    /give what it asked for.*work_cancel/,
+  );
+  assert.match(all.pausedTasks[1]!.awaiting, /whether to continue/);
+  assert.match(all.pausedTasks[2]!.awaiting, /operator inspection/);
+  assert.deepEqual(
+    all.expiredCards.map((c) => c.title),
+    ["Undated", "Far off"],
+  );
+  assert.deepEqual(
+    all.todos.map((t) => t.id),
+    [todo],
+  );
+  assert.equal(all.count, 8 + 3 + 2 + 0 + 1);
+  for (const item of [
+    ...all.coding,
+    ...all.pausedTasks,
+    ...all.expiredCards,
+    ...all.todos,
+  ])
+    assert.ok(item.since && item.awaiting, JSON.stringify(item));
+});
+
+test("open_loops keeps a question after a later message, with what the owner said next", async () => {
+  const f = await fixture();
+  await f.asked({ reply: "Is it still on?", age: "20 days", thread: 7 });
+  await f.asked({ reply: "Window or aisle?", age: "5 days" });
+  await f.asked({ reply: "Which date?", age: "2 days" });
+  await f.asked({ reply: "Which branch?", age: "1 hour" });
+  await f.said();
+  const { questions, followedQuestions, count } = await openItems(f.db, "123", {
+    coding: true,
+  });
+  // Nothing has been said in the other thread, so that question certainly waits.
+  assert.deepEqual(
+    questions.map((q) => q.excerpt),
+    ["Is it still on?"],
+  );
+  assert.equal(count, 1);
+  assert.deepEqual(
+    followedQuestions.map((q) => [q.excerpt, q.ownerSaidNext]),
+    [
+      // The next request, not an answer: the model is shown it and can tell.
+      ["Window or aisle?", "Track a family member's flight"],
+      ["Which date?", "Track a family member's flight"],
+      ["Which branch?", "yes"],
+    ],
+  );
+  // A conversation is still shown only recent questions nothing has followed.
+  assert.equal(await openLoops(f.db, "123", { coding: true }), undefined);
+});
+
+test("open_loops gives a run with no conversation what is open, scoped to its owner, without the conversation's guidance", async () => {
   const { JobTools } = await import("../src/tools.js");
   const { runtimeContext } = await import("../src/runtime.js");
   const { readOperations } = await import("../src/execution.js");
@@ -687,10 +810,17 @@ test("open_loops gives a run with no conversation the same items, scoped to its 
   // Nothing waiting: empty lists, so a script can test for it, and a note saying what they are.
   const none = await read("123");
   assert.deepEqual(
-    [none.coding, none.expiredCards, none.questions],
-    [[], [], []],
+    [
+      none.count,
+      none.coding,
+      none.pausedTasks,
+      none.expiredCards,
+      none.questions,
+      none.todos,
+    ],
+    [0, [], [], [], [], []],
   );
-  assert.match(none.note, /empty lists mean nothing is waiting/);
+  assert.match(none.note, /empty list means nothing of that kind is waiting/);
 
   await f.asked();
   await f.monitoring({ title: "Watch the fare" });

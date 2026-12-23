@@ -416,6 +416,7 @@ export async function runFindingsAgent(
               childRun,
               agentReport.parse(input),
               a,
+              state,
             );
             if (checked.problems.length) {
               rejected = checked;
@@ -554,12 +555,23 @@ export async function latestObservations(
   }));
 }
 
-/** String and number values in a stored tool result: what the agent was shown, not JSON keys. */
+/**
+ * String and number values in a stored tool result: what the agent was shown, not JSON keys.
+ * A string that is itself JSON (web_search returns its results that way) also gives the values
+ * inside it: undecoded, a line break there is a literal "\n" whose n joins the next word.
+ */
 function resultValues(raw: string, out: string[] = []) {
   const walk = (value: unknown, depth: number) => {
     if (out.length >= 20000 || depth > 32) return;
-    if (typeof value === "string") out.push(value);
-    else if (typeof value === "number" && Number.isFinite(value))
+    if (typeof value === "string") {
+      if (/^\s*[[{]/.test(value))
+        try {
+          walk(JSON.parse(value), depth + 1);
+        } catch {
+          // Text that only looks like JSON: the string itself is the value.
+        }
+      out.push(value);
+    } else if (typeof value === "number" && Number.isFinite(value))
       out.push(String(value));
     else if (Array.isArray(value)) for (const v of value) walk(v, depth + 1);
     else if (value && typeof value === "object")
@@ -593,8 +605,10 @@ function quoteInResult(raw: string, quote: string) {
 }
 
 /**
- * A report may only cite what the agent actually saw: quotes from sources it read, observations
- * from its own calls, and refs that appear in its tool results or its brief. Returns the report
+ * A report may only cite what the agent actually saw: quotes from sources it read or its calls'
+ * results, observations from its own calls, and refs that appear in its tool results, its brief
+ * or the domain state the host gave it. Which ID field names a call does not matter, and a quote
+ * with a missing or wrong ID gets the ID of the call that did return it. Returns the report
  * with quotes replaced by the source's own words, plus every problem found; on problems, the
  * report has the failing quotes, observation links and refs removed so a partial result can be
  * salvaged from it without passing anything unchecked.
@@ -604,14 +618,23 @@ async function checkReport(
   childRun: string,
   report: AgentReport,
   brief: { objective: string; context: string },
+  state: unknown,
 ) {
   const { db, user } = req.execution!;
   const results = (
     await db.query(
-      "SELECT c.id,c.operation,c.result::text AS result FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE c.run_id=$1 AND r.user_id=$2 AND c.state='success'",
+      "SELECT c.id,c.operation,c.result::text AS result,c.result->>'receiptId' AS receipt FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE c.run_id=$1 AND r.user_id=$2 AND c.state='success' ORDER BY c.started_at,c.id",
       [childRun, user],
     )
-  ).rows as { id: string; operation: string; result: string }[];
+  ).rows as {
+    id: string;
+    operation: string;
+    result: string;
+    receipt: string | null;
+  }[];
+  // The agent is shown a call's receiptId beside its observationId; either names the call.
+  const callNamed = (id: string | undefined) =>
+    id ? results.find((r) => r.id === id || r.receipt === id) : undefined;
   const problems: string[] = [];
   // Each cited source is read and normalised once for the whole report.
   const sources: QuoteSources = new Map();
@@ -624,53 +647,62 @@ async function checkReport(
     const n = i + 1;
     const kept: (typeof findings)[number] = { ...f };
     const lost: string[] = [];
-    // Mail, calendar and other tools return no sourceId: such a quote is checked against the
-    // result of the call it cites. A public_browser page is cited by its sourceId, which the
-    // browser withholds when a script could have changed the page.
-    if (f.quote && !f.sourceId) {
-      const call = f.observationId
-        ? results.find((r) => r.id === f.observationId)
-        : undefined;
-      const matched =
-        call && call.operation !== "public_browser"
-          ? quoteInResult(call.result, f.quote)
-          : undefined;
-      if (matched) kept.quote = matched;
-      else {
-        lost.push("quote");
-        problems.push(
-          !f.observationId
-            ? `finding ${n}: a quote needs the sourceId of the source it came from or the observationId of the call that returned it; add one, or drop the quote`
-            : !call
-              ? `finding ${n}: the quote cites observationId ${f.observationId}, which is not one of this agent's calls; cite the call that returned the quote, or drop the quote`
-              : call.operation === "public_browser"
-                ? `finding ${n}: a quote from a public_browser page needs the sourceId that read returned; add it, or drop the quote`
-                : `finding ${n}: the quote "${quoteExcerpt(f.quote)}" is not in the result of call ${f.observationId}. Copy whole words from that result in order, mark left-out words with "...", quote a shorter passage, or drop the quote`,
+    // An ID in the wrong field still names one call.
+    const cited = callNamed(f.observationId) ?? callNamed(f.sourceId);
+    if (callNamed(f.sourceId)) delete kept.sourceId;
+    if (cited) kept.observationId = cited.id;
+    if (f.quote) {
+      let refusal: string | undefined;
+      let grounded = false;
+      if (kept.sourceId)
+        try {
+          kept.quote = (
+            await checkResearchQuote(req, childRun, kept.sourceId, f.quote, {
+              tolerant: true,
+              sources,
+            })
+          ).quote;
+          grounded = true;
+        } catch (error) {
+          const message = (error as Error)?.message ?? "";
+          if (!message.startsWith("Research validation: ")) throw error;
+          refusal = `${message.slice("Research validation: ".length)} The quote is not in the result of any other call you made either.`;
+          delete kept.sourceId;
+        }
+      // Mail, calendar and other tools return no sourceId: such a quote is checked against what
+      // the agent's calls returned, the cited call first. A public_browser page is cited by its
+      // sourceId, which the browser withholds when a script could have changed the page.
+      if (!grounded)
+        for (const call of cited ? [cited, ...results] : results) {
+          if (call.operation === "public_browser") continue;
+          const matched = quoteInResult(call.result, f.quote);
+          if (matched === undefined) continue;
+          kept.quote = matched;
+          kept.observationId = call.id;
+          grounded = true;
+          break;
+        }
+      if (!grounded) {
+        const browsed = results.some(
+          (r) =>
+            r.operation === "public_browser" &&
+            quoteInResult(r.result, f.quote!) !== undefined,
         );
+        problems.push(
+          `finding ${n}: ${
+            refusal ??
+            (browsed
+              ? "a quote from a public_browser page needs the sourceId that read returned; add it, or drop the quote"
+              : `the quote "${quoteExcerpt(f.quote)}" is not in the result of any call you made. Copy whole words from one result in order, mark left-out words with "...", quote a shorter passage, or drop the quote`)
+          }`,
+        );
+        lost.push("quote");
         delete kept.quote;
       }
     }
-    if (f.sourceId && f.quote)
-      try {
-        kept.quote = (
-          await checkResearchQuote(req, childRun, f.sourceId, f.quote, {
-            tolerant: true,
-            sources,
-          })
-        ).quote;
-      } catch (error) {
-        const message = (error as Error)?.message ?? "";
-        if (!message.startsWith("Research validation: ")) throw error;
-        problems.push(
-          `finding ${n}: ${message.slice("Research validation: ".length)}`,
-        );
-        lost.push("quote");
-        delete kept.quote;
-        delete kept.sourceId;
-      }
-    if (f.observationId && !results.some((r) => r.id === f.observationId)) {
+    if (kept.observationId && !callNamed(kept.observationId)) {
       problems.push(
-        `finding ${n}: observationId ${f.observationId} must be one of this agent's own calls; use the observationId of a call you made, or drop it`,
+        `finding ${n}: observationId ${kept.observationId} must be one of this agent's own calls; use the observationId of a call you made, or drop it`,
       );
       lost.push("observationId");
       delete kept.observationId;
@@ -682,10 +714,11 @@ async function checkReport(
     findings.push(kept);
   }
   const raw =
-    `${brief.objective}\n${brief.context}\n` +
+    `${brief.objective}\n${brief.context}\n${JSON.stringify(state)}\n` +
     results.map((r) => r.result).join("\n");
   // The agent's own call IDs are its observationIds: it may cite them as refs too.
   const values = [brief.objective, brief.context, ...results.map((r) => r.id)];
+  resultValues(JSON.stringify(state), values);
   for (const r of results) resultValues(r.result, values);
   const shown = values.join("\n");
   // An ID-sized ref may appear anywhere in what the agent saw. A short one, such as a 6-digit
@@ -713,7 +746,7 @@ async function checkReport(
     failed.push(`refs ${unseen.map((r) => `"${r.slice(0, 40)}"`).join(", ")}`);
   if (unseen.length)
     problems.push(
-      `refs must be IDs your tools returned or the brief named; not found: ${unseen
+      `refs must be IDs your tools returned, or the brief or your runtime state named; not found: ${unseen
         .slice(0, 6)
         .map((ref) =>
           ref.length < MIN_REF_LENGTH
