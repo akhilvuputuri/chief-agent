@@ -1,3 +1,9 @@
+# The 5.6 coding models and the Pi 1.11.0 worker image — tested, not yet released, 24 December 2026
+
+Branch `chore/pin-pi-1-11-image-and-5-6-coding-models` ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)). New Pi coding jobs use Claude Sonnet 5.6 as coder and Opus 5.6 as reviewer, on the worker image `sha256:b6d3fa25…` built from `5bd1a7ed` (Pi 1.11.0 and the 1-hour prompt cache). The three earlier images stay in `previousImages`, because the host shows open jobs on each. The first step, Pi 1.11.0 on the gateway's side, is live in `5bd1a7ed` (PR 601).
+
+Next: review and release. Then read the first job on the new image: refused requests, 400 replies, `schema_enforcement_failed` stops, cache reads and writes. Two things change at once for that job, the models and the cache's lifetime.
+
 # A key passed to `chief tool` is kept out of the call journal — tested, not yet released, 24 December 2026
 
 Branch `fix/bridge-call-redaction` ([journal 244, follow-up](journey/244-a-secret-store-in-chiefs-home.md#follow-up--24-december-2026)). Found by the independent reviewer of PR 607: a bridge call's arguments and result were stored in `runtime_calls` and the traces without redaction, so a script that passed a stored key to a tool put it in the database. The stored copies are now redacted, and the store's values are registered at the start of each bridge call. The tool still gets the real arguments. Not verified in production.
