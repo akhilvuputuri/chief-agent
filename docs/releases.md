@@ -1,3 +1,11 @@
+## Chief reads its own traces and costs (23 December 2026)
+
+- **What merged.** PR 597 (`b81b63b9`): `agentwatch_read`, a read-only GET of agentwatch's `/api/` with the host attaching the key; ISO times converted for the metrics route; an answer over 50,000 characters saved to a file in the home with its first 12,000 characters returned. [Journal 242](journey/242-chief-reads-its-own-traces.md).
+- **Review.** Independent review (Claude Opus) approved the exact head `878116b1` with no defects; hosted CI passed.
+- **Release.** Ordinary release; no database or Compose change. Run 51365098445 deployed `c06bd3d7`, which carries it. `RELEASE` reads `c06bd3d7`, gateway healthy.
+- **Also that day, on the live agentwatch.** The "Daily cost" monitor's limit went from $5 to $20 at the owner's instruction: it had fired six times between 5 and 23 December on ordinary days, because a turn now costs about $0.75.
+- **Not measured.** The tool has not been called by a real turn.
+
 ## Gemini is live as the fallback behind Claude (23 December 2026)
 
 - **Change.** `compose.yaml` passes `GEMINI_API_KEY` to the gateway (one line), through the reviewed operator rollout `scripts/deploy-gemini-key.py`. The key is in the host's private `.env`. `MODEL_PROVIDER` stays `anthropic`, so Claude still serves first and Gemini serves a call only after a Claude failure before any output.
