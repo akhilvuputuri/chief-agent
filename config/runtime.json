@@ -16,7 +16,7 @@
     "LEARNING": "on",
     "RECALL_INDEX": "on",
     "SHADOW_DECISIONS": "jev",
-    "EFFORT_PICKER": "jev",
+    "PUSHBACK_SIGNAL": "jev",
     "TELEGRAM_TOPICS": "auto",
     "VOICE_REPLIES": "false",
     "MARKET_DATA_PROVIDER": "",

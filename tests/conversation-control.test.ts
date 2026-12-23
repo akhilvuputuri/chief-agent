@@ -461,13 +461,13 @@ test("a follow-up the running turn adopts is in that turn's traced input", async
   }
 });
 
-test("new input waits for a dispatched write, records its result and marks remaining calls undispatched", async () => {
+test("new input waits for the whole step already chosen, then reaches the model after its results", async () => {
   const startedWrite = deferred();
   const finishWrite = deferred();
   let writes = 0;
   const inputs: Input[] = [];
-  const skipped = tool("memory_set", {
-    key: "must-not-run",
+  const later = tool("memory_set", {
+    key: "chosen_earlier",
     value: "Old request",
   });
   const write = tool("sheet_sync", {});
@@ -476,7 +476,7 @@ test("new input waits for a dispatched write, records its result and marks remai
       generate: async (input) => {
         inputs.push(input);
         return latestUser(input) === "Save this and remember it"
-          ? calls(write, skipped)
+          ? calls(write, later)
           : text("I received the correction after the export completed.");
       },
     },
@@ -523,24 +523,19 @@ test("new input waits for a dispatched write, records its result and marks remai
     );
     assert.equal(new Set(inputs.map((input) => input.sessionId)).size, 1);
     assert.equal(writes, 1);
-    assert.equal((await f.db.query("SELECT key FROM memories")).rows.length, 0);
+    assert.equal((await f.db.query("SELECT key FROM memories")).rows.length, 1);
     assert.deepEqual(
       (
         await f.db.query(
-          "SELECT operation,state FROM runtime_calls WHERE run_id=$1",
+          "SELECT operation,state FROM runtime_calls WHERE run_id=$1 ORDER BY started_at",
           [answered.runId],
         )
       ).rows,
-      [{ operation: "sheet_sync", state: "success" }],
+      [
+        { operation: "sheet_sync", state: "success" },
+        { operation: "memory_set", state: "success" },
+      ],
     );
-    const history = await new HistoryStore(f.db).recent(
-      "owner",
-      answered.runId,
-    );
-    const notDispatched = history.messages.find(
-      (message) => message.tool_call_id === skipped.id,
-    )!;
-    assert.equal(JSON.parse(notDispatched.content!).code, "NOT_DISPATCHED");
     const newInput = inputs.find(
       (input) => latestUser(input) === "Only export; do not save a preference",
     )!;
@@ -554,8 +549,8 @@ test("new input waits for a dispatched write, records its result and marks remai
     assert(
       newInput.messages.some(
         (message) =>
-          message.tool_call_id === skipped.id &&
-          String(message.content).includes("NOT_DISPATCHED"),
+          message.tool_call_id === later.id &&
+          String(message.content).includes('"saved":true'),
       ),
     );
     await f.assistant.respond("owner", "Thank you");
@@ -833,15 +828,14 @@ test("a pending question retains exact sources across restart and text assent ca
   }
 });
 
-test(
-  "new input between journal creation and dispatch prevents the old write and closes its tool group",
-  { timeout: 15000 },
-  async () => {
-    const journalStarted = deferred();
-    const releaseJournal = deferred();
-    let gated = false;
-    const inputs: Input[] = [];
-    const startTask = tool("work_start", {
+/** A task-bound step of three writes, held after the second one's journal row is written. */
+async function heldStep() {
+  const journalStarted = deferred();
+  const releaseJournal = deferred();
+  let gated = false;
+  const inputs: Input[] = [];
+  const step = [
+    tool("work_start", {
       objective: "Save the requested preferences",
       steps: [
         {
@@ -851,123 +845,84 @@ test(
           expectedOperation: "memory_set",
         },
       ],
-    });
-    const oldCalls = [
-      tool("memory_set", {
-        key: "rejected-before-dispatch",
-        value: "Old instruction",
-      }),
-      tool("memory_set", {
-        key: "also-not-dispatched",
-        value: "Old instruction",
-      }),
-    ];
-    const f = await fixture({ generate: async () => text("Unused model") });
-    const db: Database = {
-      query: async (sql, values) => {
-        const result = await f.db.query(sql, values);
-        if (
-          !gated &&
-          sql.startsWith("INSERT INTO runtime_calls") &&
-          values?.[3] === "memory_set"
-        ) {
-          gated = true;
-          journalStarted.resolve();
-          await releaseJournal.promise;
-        }
-        return result;
+    }),
+    tool("memory_set", { key: "first_choice", value: "Old instruction" }),
+    tool("memory_set", { key: "second_choice", value: "Old instruction" }),
+  ];
+  const f = await fixture({ generate: async () => text("Unused model") });
+  const db: Database = {
+    query: async (sql, values) => {
+      const result = await f.db.query(sql, values);
+      if (
+        !gated &&
+        sql.startsWith("INSERT INTO runtime_calls") &&
+        values?.[3] === "memory_set"
+      ) {
+        gated = true;
+        journalStarted.resolve();
+        await releaseJournal.promise;
+      }
+      return result;
+    },
+  };
+  const assistant = new Assistant(
+    db,
+    new CustomAgent({
+      generate: async (input) => {
+        inputs.push(input);
+        return latestUser(input) === "Save both preferences"
+          ? calls(...step)
+          : text("Both were saved before your message.");
       },
-    };
-    const assistant = new Assistant(
-      db,
-      new CustomAgent({
-        generate: async (input) => {
-          inputs.push(input);
-          return latestUser(input) === "Save both preferences"
-            ? calls(startTask, ...oldCalls)
-            : text("I did not save either preference.");
-        },
-      }),
-      new JobTools(db, { call: async () => ({}) }),
-    );
+    }),
+    // Only the turn is held; the tools keep the store with transactions.
+    new JobTools(f.db, { call: async () => ({}) }),
+  );
+  return { f, assistant, inputs, step, journalStarted, releaseJournal };
+}
+
+test(
+  "new input between journal creation and dispatch lets the step finish, then pauses its task",
+  { timeout: 15000 },
+  async () => {
+    const h = await heldStep();
+    const { f, assistant } = h;
     let first: ReturnType<Assistant["respondDetailed"]> | undefined;
     let second: ReturnType<Assistant["respondDetailed"]> | undefined;
     try {
       first = assistant.respondDetailed("owner", "Save both preferences");
-      await bounded(journalStarted.promise, "journal before write dispatch");
-      assert.deepEqual(
-        (await f.db.query("SELECT operation,state FROM runtime_calls")).rows,
-        [
-          { operation: "work_start", state: "success" },
-          { operation: "memory_set", state: "started" },
-        ],
-      );
+      await bounded(h.journalStarted.promise, "journal before write dispatch");
       const id = await bounded(
-        assistant.recordInput("owner", "Stop, do not save those preferences"),
+        assistant.recordInput("owner", "What did you save?"),
         "new input while journal result is held",
       );
       second = assistant.respondDetailed(
         "owner",
-        "Stop, do not save those preferences",
+        "What did you save?",
         undefined,
         undefined,
         { id },
       );
-      releaseJournal.resolve();
+      h.releaseJournal.resolve();
       const [interrupted, answered] = await bounded(
         Promise.all([first, second]),
-        "pre-dispatch interruption",
+        "the step and the next turn",
       );
       assert.equal(interrupted.reply, "");
-      assert.equal(answered.reply, "I did not save either preference.");
-      assert.equal(
-        (await f.db.query("SELECT key FROM memories")).rows.length,
-        0,
+      assert.equal(answered.reply, "Both were saved before your message.");
+      assert.deepEqual(
+        (await f.db.query("SELECT key FROM memories ORDER BY key")).rows,
+        [{ key: "first_choice" }, { key: "second_choice" }],
       );
-      assert.equal(
-        (
-          await f.db.query(
-            "SELECT id FROM tool_receipts WHERE operation='memory_set'",
-          )
-        ).rows.length,
-        0,
-      );
-      const journal = (
-        await f.db.query(
-          "SELECT state,result FROM runtime_calls WHERE run_id=$1 AND operation='memory_set'",
-          [interrupted.runId],
-        )
-      ).rows;
-      assert.equal(journal.length, 1);
-      assert(["interrupted", "success"].includes(journal[0].state));
-      assert(JSON.stringify(journal[0].result).includes("NOT_DISPATCHED"));
-      const messages = (
-        await f.db.query(
-          "SELECT c.payload FROM run_messages e JOIN message_contents c USING(user_id,hash) WHERE e.user_id='owner' AND e.run_id=$1 ORDER BY e.ordinal",
-          [interrupted.runId],
-        )
-      ).rows.map((row) => row.payload);
-      assert.equal(
-        messages.filter((message) => message.tool_calls?.length).length,
-        1,
-      );
-      for (const call of oldCalls) {
-        const results = messages.filter(
-          (message) =>
-            message.role === "tool" && message.tool_call_id === call.id,
-        );
-        assert.equal(results.length, 1);
-        assert.equal(JSON.parse(results[0].content).code, "NOT_DISPATCHED");
-      }
-      const next = inputs.find(
-        (input) => latestUser(input) === "Stop, do not save those preferences",
+      const next = h.inputs.find(
+        (input) => latestUser(input) === "What did you save?",
       )!;
-      for (const call of oldCalls)
+      for (const call of h.step.slice(1))
         assert(
           next.messages.some(
             (message) =>
               message.tool_call_id === call.id &&
-              String(message.content).includes("NOT_DISPATCHED"),
+              String(message.content).includes('"saved":true'),
           ),
         );
       const task = (
@@ -989,12 +944,8 @@ test(
       await f.db.query("UPDATE work_tasks SET next_run=now()");
       await worker.tick();
       assert.equal(resumes, 0);
-      assert.equal(
-        (await f.db.query("SELECT key FROM memories")).rows.length,
-        0,
-      );
     } finally {
-      releaseJournal.resolve();
+      h.releaseJournal.resolve();
       assistant.shutdown();
       await bounded(
         Promise.allSettled([first, second].filter(Boolean)),
@@ -1004,6 +955,167 @@ test(
     }
   },
 );
+
+test(
+  "a cancel between journal creation and dispatch prevents the write and closes its tool group",
+  { timeout: 15000 },
+  async () => {
+    const h = await heldStep();
+    const { f, assistant } = h;
+    let first: ReturnType<Assistant["respondDetailed"]> | undefined;
+    try {
+      first = assistant.respondDetailed("owner", "Save both preferences");
+      await bounded(h.journalStarted.promise, "journal before write dispatch");
+      await assistant.cancel("owner");
+      h.releaseJournal.resolve();
+      const cancelled = await bounded(first, "cancelled turn");
+      assert.equal(cancelled.reason, "cancelled");
+      assert.equal(
+        (await f.db.query("SELECT key FROM memories")).rows.length,
+        0,
+      );
+      assert.equal(
+        (
+          await f.db.query(
+            "SELECT id FROM tool_receipts WHERE operation='memory_set'",
+          )
+        ).rows.length,
+        0,
+      );
+      const journal = (
+        await f.db.query(
+          "SELECT state,result FROM runtime_calls WHERE run_id=$1 AND operation='memory_set'",
+          [cancelled.runId],
+        )
+      ).rows;
+      assert.equal(journal.length, 1);
+      assert.equal(journal[0].state, "interrupted");
+      assert.equal(journal[0].result.code, "NOT_DISPATCHED");
+      const messages = (
+        await f.db.query(
+          "SELECT c.payload FROM run_messages e JOIN message_contents c USING(user_id,hash) WHERE e.user_id='owner' AND e.run_id=$1 ORDER BY e.ordinal",
+          [cancelled.runId],
+        )
+      ).rows.map((row) => row.payload);
+      for (const call of h.step.slice(1)) {
+        const results = messages.filter(
+          (message) =>
+            message.role === "tool" && message.tool_call_id === call.id,
+        );
+        assert.equal(results.length, 1);
+        assert.equal(JSON.parse(results[0].content).code, "NOT_DISPATCHED");
+      }
+    } finally {
+      h.releaseJournal.resolve();
+      assistant.shutdown();
+      await bounded(
+        Promise.allSettled([first].filter(Boolean)),
+        "cancelled test cleanup",
+      );
+      await f.pg.close();
+    }
+  },
+);
+
+/**
+ * A coordinator step that starts one web agent. The agent's `reportAt`-th model call reports;
+ * the earlier ones each search. The owner's second message arrives during the coordinator's
+ * first model call, or during the agent's first search.
+ */
+async function agentStep(arrives: "before" | "during", reportAt: number) {
+  const entered = deferred();
+  const release = deferred();
+  const hold = async () => {
+    entered.resolve();
+    await release.promise;
+  };
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  let coordinator = 0;
+  let agent = 0;
+  let searches = 0;
+  let next: Input | undefined;
+  const assistant = new Assistant(
+    db,
+    new CustomAgent({
+      generate: async (input) => {
+        if (input.tools.some((t) => t.name === "agent_report"))
+          return ++agent >= reportAt
+            ? calls(
+                tool("agent_report", {
+                  status: "complete",
+                  summary: "The library closes at 5pm.",
+                  findings: [],
+                  refs: [],
+                }),
+              )
+            : calls(
+                tool("web_search", { query: `library hours ${agent}` }),
+                tool("web_search", { query: `library address ${agent}` }),
+              );
+        if (!coordinator++) {
+          if (arrives === "before") await hold();
+          return calls(
+            tool("agent_run", {
+              type: "web",
+              objective: "When does the library close?",
+            }),
+          );
+        }
+        next = input;
+        return text("Both answered.");
+      },
+    }),
+    new JobTools(db, {
+      call: async () => {
+        if (!searches++ && arrives === "during") await hold();
+        return { content: "Closes at 5pm" };
+      },
+    }),
+    { web: true },
+  );
+  try {
+    const first = assistant.respondDetailed("owner", "When does it close?");
+    await bounded(entered.promise, "the held call");
+    const id = await assistant.recordInput("owner", "And what day is it?");
+    const second = assistant.respondDetailed(
+      "owner",
+      "And what day is it?",
+      undefined,
+      undefined,
+      { id },
+    );
+    release.resolve();
+    const [answered] = await bounded(Promise.all([first, second]), "the turn");
+    assert.equal(answered.reply, "Both answered.");
+    assert.equal(latestUser(next!), "And what day is it?");
+    const { result } = JSON.parse(
+      String(next!.messages.findLast((m) => m.role === "tool")!.content),
+    );
+    return { result, agent, searches };
+  } finally {
+    release.resolve();
+    assistant.shutdown();
+    await pg.close();
+  }
+}
+
+for (const arrives of ["before", "during"] as const)
+  test(`an agent finishes one step, then yields, when a message arrives ${arrives} its run`, async () => {
+    const { result, agent, searches } = await agentStep(arrives, 5);
+    assert.equal(result.stopReason, "interrupted");
+    // One model call and both of its searches; no second step.
+    assert.equal(agent, 1);
+    assert.equal(searches, 2);
+    assert.equal(result.observations.length, 2);
+  });
+
+test("an agent whose step under way is its report still delivers it", async () => {
+  const { result, agent } = await agentStep("before", 1);
+  assert.equal(agent, 1);
+  assert.equal(result.status, "complete");
+  assert.equal(result.summary, "The library closes at 5pm.");
+});
 
 test("mixed-case Telegram controls preserve their command and exact task target", async () => {
   let modelCalls = 0;

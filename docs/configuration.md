@@ -21,6 +21,8 @@ Other reviewed policy files already in the repo:
 - `config/decisions.json`: the shadow decisions.
 - `config/reasoning-effort.json`: Jev's reasoning-effort question, thresholds and escalation schedule ([reasoning effort](reasoning-effort.md)).
 
+  > **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** the file now holds the fixed effort of conversation turns (`coordinator`) and the pushback question. In `config/runtime.json`, `PUSHBACK_SIGNAL` replaces `EFFORT_PICKER`; like it, Compose does not pass it, so the file is authoritative. `AGENT_REASONING_EFFORT` is still passed by Compose and accepts only `medium`; nothing reads it.
+
 ## `config/runtime.json`
 
 ```json

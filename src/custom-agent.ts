@@ -19,7 +19,6 @@ import {
   type ModelAdapter,
   type Message,
   type ModelMessage,
-  type ReasoningEffort,
   type ToolDefinition,
 } from "./model.js";
 import {
@@ -27,6 +26,7 @@ import {
   externalWrites,
   machineWrites,
   readOperations,
+  runsTogether,
   type StopReason,
 } from "./execution.js";
 import {
@@ -93,7 +93,6 @@ function exactCall(op: string, raw: string) {
 }
 import { domainOf } from "./tool-domains.js";
 import { runFamily } from "./run-family.js";
-import { higher as higherEffort } from "./effort.js";
 /** The tools a child run reports with; a child's last model call is offered only this. */
 const REPORT_TOOLS = new Set([
   "agent_report",
@@ -160,6 +159,14 @@ export function repeatsFinishReply(
   }
   return false;
 }
+/** The result of a requested call that never ran, or of a reply that was never sent. */
+const notDispatched = (reason: NotDispatchedError["reason"]) => ({
+  error:
+    reason === "cancelled"
+      ? "Not dispatched: this turn was cancelled"
+      : "Not dispatched: a newer message from the owner arrived first. If this was a reply, the owner has not seen it.",
+  code: "NOT_DISPATCHED",
+});
 /** Image parts are replaced before tracing so model-input records never retain raw bytes. */
 export function omitImages(messages: ModelMessage[]) {
   return messages.map((m) =>
@@ -220,8 +227,8 @@ export class CustomAgent implements Agent {
         : req.specialist === "media" && this.specialists.media && !childModel
           ? this.specialists.media
           : this.model;
-    // Raised mid-turn by req.escalateEffort; never lowered within a turn.
-    let effort = req.effort ?? "medium";
+    // One effort for the whole run: a change makes the provider miss the cached messages.
+    const effort = req.effort ?? "medium";
     const execution = req.execution;
     if (!execution || !req.execute || !req.signal)
       throw new Error("Owner-scoped execution is required");
@@ -263,32 +270,6 @@ export class CustomAgent implements Agent {
     // that operation is refused without dispatch, and a successful read in between does
     // not reset it. Other operations are not affected (journal 209).
     const blockedOperations = new Map<string, string>();
-    // Turn progress for effort escalation: counts and tool names only.
-    let toolCalls = 0,
-      failedCalls = 0;
-    const toolsUsed = new Set<string>();
-    let pendingEffort: Promise<ReasoningEffort | undefined> | undefined;
-    // Starts an effort question for the next model call. A pending answer is kept: the
-    // higher of the two applies, so a raise is never lost.
-    const askEffort = (followUp = false) => {
-      if (!req.escalateEffort || effort === "high") return;
-      const earlier = pendingEffort;
-      const asked = req
-        .escalateEffort({
-          step,
-          toolCalls,
-          failedCalls,
-          tools: [...toolsUsed],
-          current: effort,
-          ...(followUp ? { followUp: true } : {}),
-        })
-        .catch(() => undefined);
-      pendingEffort = earlier
-        ? Promise.all([earlier, asked]).then(([a, b]) =>
-            a && b ? higherEffort(a, b) : (a ?? b),
-          )
-        : asked;
-    };
     const steer = async () => {
       if (req.signal!.aborted) throw new Stop("cancelled");
       if (!req.shouldYield?.()) return false;
@@ -306,8 +287,6 @@ export class CustomAgent implements Agent {
         // New owner input (for example the id the model asked for) can make a refused form valid.
         failures.clear();
         refusals.clear();
-        // An absorbed follow-up can be harder than the message the effort was picked for.
-        askEffort(true);
       }
       await execution.checkpoint(messages);
       if (inputs.length)
@@ -387,13 +366,6 @@ export class CustomAgent implements Agent {
           });
         }
         for (let attempt = 0; !first; attempt++) {
-          // Asked while the previous step's tools ran; it delays this call only when the
-          // tools finished first (at most the decision's timeout).
-          if (pendingEffort) {
-            const raised = await pendingEffort;
-            pendingEffort = undefined;
-            if (raised) effort = higherEffort(effort, raised);
-          }
           const remaining = await execution.consume("models");
           const start = Date.now();
           invocationId = randomUUID();
@@ -571,24 +543,24 @@ export class CustomAgent implements Agent {
         }
         if (!generation) throw new Error("No model response");
         const calls = generation.message.tool_calls ?? [];
-        const skipCalls = async (from: number, journal?: string) => {
-          const result = {
-            error:
-              "Not dispatched: newer input or cancellation interrupted this turn",
-            code: "NOT_DISPATCHED",
-          };
-          if (journal) await execution.endCall(journal, result, "interrupted");
+        const skipCalls = async (from: number) => {
           for (const pending of calls.slice(from))
             messages.push({
               role: "tool",
               tool_call_id: pending.id,
-              content: JSON.stringify(result),
+              content: JSON.stringify(notDispatched("cancelled")),
             });
           await execution.checkpoint(messages);
         };
-        if (req.shouldYield?.() || req.signal.aborted) {
+        if (req.signal.aborted) {
           if (calls.length) await skipCalls(0);
           else await suppress([messages.length - 1]);
+          throw new Stop("cancelled");
+        }
+        // Newer input supersedes a reply that has not been sent. Calls the model has already
+        // chosen still run, and the input follows their results (journal 252).
+        if (!calls.length && req.shouldYield?.()) {
+          await suppress([messages.length - 1]);
           await steer();
           continue;
         }
@@ -599,6 +571,7 @@ export class CustomAgent implements Agent {
           calls.length &&
           generation.message.content &&
           !repeatsFinishReply(generation.message.content, calls) &&
+          !req.shouldYield?.() &&
           req.progress
         ) {
           try {
@@ -615,19 +588,19 @@ export class CustomAgent implements Agent {
         let finish: (Answer & { reason: StopReason }) | undefined;
         let finishObservation: string | undefined;
         step++;
-        // A step that only finishes the turn has no next model call to raise.
-        const working = calls.some((c) => c.function.name !== "finish_turn");
-        const failedBefore = failedCalls;
         // A watch's finding that failed to save in this step: a finish_turn in the same step
         // would end the run with nothing saved, so it does not end it.
         let reportFailed = false;
-        if (working) askEffort();
-        for (const [callIndex, call] of calls.entries()) {
-          if (req.shouldYield?.() || req.signal.aborted) {
-            await skipCalls(callIndex);
-            await steer();
-            continue turn;
-          }
+        /**
+         * One requested call, from its journal row to the result the model reads. Reads run
+         * several of these at once, so nothing here may assume the call before it is done.
+         */
+        const runCall = async (
+          call: (typeof calls)[number],
+        ): Promise<{
+          content: string;
+          cancelled?: boolean;
+        }> => {
           const op = call.function.name;
           const form = callForm(op, call.function.arguments);
           const exact = exactCall(op, call.function.arguments);
@@ -638,18 +611,12 @@ export class CustomAgent implements Agent {
               : op;
           let result: unknown;
           let candidate: typeof finish;
-          const start = Date.now();
-          if (req.signal.aborted) throw new Stop("cancelled");
           if (op.startsWith("work_") && op !== "work_status")
             await execution.attach(true);
           // On a child's last call only its report runs. A refused call costs no tool unit,
           // so it cannot take the unit the report in the same step needs.
           const lastCallRefusal = !!onlyTool && op !== onlyTool;
           if (!lastCallRefusal) await execution.consume("tools");
-          if (op !== "finish_turn") {
-            toolCalls++;
-            toolsUsed.add(op);
-          }
           const journal = await execution.beginCall(call.id, op, {
             raw: call.function.arguments,
           });
@@ -662,10 +629,10 @@ export class CustomAgent implements Agent {
           let dispatched = false;
           try {
             // Budget/journal writes above are await points; check again before actual dispatch.
-            if (req.shouldYield?.() || req.signal.aborted)
-              throw new NotDispatchedError(
-                req.signal.aborted ? "cancelled" : "interrupted",
-              );
+            if (req.signal!.aborted) throw new NotDispatchedError("cancelled");
+            // The turn goes on with the newer input, so this reply is not sent.
+            if (op === "finish_turn" && req.shouldYield?.())
+              throw new NotDispatchedError("interrupted");
             const repeated = failures.get(form);
             // Refuse from the next step on, never the rest of the step that reached the limit.
             if (
@@ -726,19 +693,31 @@ export class CustomAgent implements Agent {
               const input = action.parse(
                 REPORT_OPERATIONS.has(op) ? modelInput(action, raw) : raw,
               );
+              // A helper is a call of this step, so it starts even when newer input waits. It
+              // sees that input only between its own steps, and stops there.
+              let helperYields = false;
+              const forHelper = {
+                ...req,
+                shouldYield: req.shouldYield && (() => helperYields),
+              };
+              const runHelper = (child: AgentRequest) =>
+                this.run({
+                  ...child,
+                  afterStep: () => {
+                    helperYields = req.shouldYield?.() ?? false;
+                  },
+                });
               for (let attempt = 0; ; attempt++) {
                 try {
-                  if (req.shouldYield?.() || req.signal.aborted)
-                    throw new NotDispatchedError(
-                      req.signal.aborted ? "cancelled" : "interrupted",
-                    );
+                  if (req.signal!.aborted)
+                    throw new NotDispatchedError("cancelled");
                   dispatched = true;
                   result =
                     op === "agent_run"
                       ? await runAgentType(
-                          req,
+                          forHelper,
                           input,
-                          (child) => this.run(child),
+                          runHelper,
                           this.model.model ?? "",
                         )
                       : [
@@ -746,9 +725,7 @@ export class CustomAgent implements Agent {
                             "job_alignment_resume",
                             "job_alignment_read",
                           ].includes(op)
-                        ? await runAlignment(req, input, (child) =>
-                            this.run(child),
-                          )
+                        ? await runAlignment(forHelper, input, runHelper)
                         : op === "tools_load"
                           ? await (async () => {
                               if (!req.loadTools)
@@ -757,7 +734,7 @@ export class CustomAgent implements Agent {
                                 (input as { domains: string[] }).domains,
                               );
                             })()
-                          : await req.execute(input);
+                          : await req.execute!(input);
                   if (
                     op === "research_report" ||
                     op === "media_report" ||
@@ -823,9 +800,12 @@ export class CustomAgent implements Agent {
             }
           } catch (error) {
             if (error instanceof NotDispatchedError) {
-              await skipCalls(callIndex, journal);
-              if (error.reason === "cancelled") throw new Stop("cancelled");
-              continue turn;
+              result = notDispatched(error.reason);
+              await execution.endCall(journal, result, "interrupted");
+              return {
+                content: JSON.stringify(result),
+                cancelled: error.reason === "cancelled",
+              };
             }
             if (error instanceof Stop) throw error;
             result = { error: toolError(error) };
@@ -875,7 +855,6 @@ export class CustomAgent implements Agent {
             const unknown =
               dispatched && failure === "TOOL_FAILED" && externalWrites.has(op);
             if (unknown) (result as any).error.message += OUTCOME_UNKNOWN;
-            if (op !== "finish_turn") failedCalls++;
             if (op === "responsibility_report") {
               reportFailed = true;
               if (finishObservation) {
@@ -893,24 +872,55 @@ export class CustomAgent implements Agent {
             // The journal itself failed, so the run cannot continue on a sound record.
             // Every other failure, unknown outcome included, returns to the model below.
             if (unrecorded) throw new Stop("failed");
-          } finally {
-            await execution.elapsed(Date.now() - start);
           }
-          messages.push({
-            role: "tool",
-            tool_call_id: call.id,
+          return {
             content: JSON.stringify(
               result && typeof result === "object" && "error" in result
                 ? result
                 : projectObservation(op, result, journal),
             ),
-          });
+          };
+        };
+        // Reads requested together run together. A step with anything else in it, or with a
+        // tool that is not loaded yet, runs one call at a time in the order requested.
+        const together = calls.every(
+          ({ function: { name } }) => runsTogether(name) && enabled.has(name),
+        );
+        let handled = 0;
+        for (const batch of together ? [calls] : calls.map((call) => [call])) {
+          if (req.signal.aborted) {
+            await skipCalls(handled);
+            throw new Stop("cancelled");
+          }
+          const start = Date.now();
+          const outcomes = await Promise.allSettled(batch.map(runCall));
+          // The time that passed, once, however many calls shared it.
+          await execution.elapsed(Date.now() - start);
+          let cancelled = false;
+          let stopped: PromiseRejectedResult | undefined;
+          for (const [index, outcome] of outcomes.entries()) {
+            if (outcome.status === "rejected") {
+              stopped = outcome;
+              break;
+            }
+            cancelled ||= outcome.value.cancelled === true;
+            messages.push({
+              role: "tool",
+              tool_call_id: batch[index]!.id,
+              content: outcome.value.content,
+            });
+            handled++;
+          }
           await execution.checkpoint(messages);
+          if (stopped) throw stopped.reason;
+          if (cancelled) {
+            await skipCalls(handled);
+            throw new Stop("cancelled");
+          }
           await execution.attach();
-          req.afterTool?.(op);
+          for (const call of batch) req.afterTool?.(call.function.name);
         }
-        // A failure in this step asks again now, so the recovering call can run higher.
-        if (working && failedCalls > failedBefore && !finish) askEffort();
+        if (!finish) req.afterStep?.();
         if (await steer()) continue;
         if (finish) {
           answer = finish;
