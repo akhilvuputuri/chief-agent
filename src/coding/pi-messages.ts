@@ -145,6 +145,27 @@ const TOOL_FIELDS = new Set([
   "cache_control",
   "defer_loading",
 ]);
+/**
+ * A cache breakpoint as Pi's client writes it (`getCacheControl`, pi-ai 1.10.0
+ * `dist/api/anthropic-messages.js`): `{ type: "ephemeral" }`, with `ttl: "1h"` when the
+ * worker asks for Pi's long cache retention (`PI_CACHE_RETENTION=long`, journal 243).
+ * Anthropic's other lifetime, "5m", is its default. Any other key or value is refused, so a
+ * breakpoint cannot carry a field Anthropic might add later.
+ */
+function assertCacheControl(value: unknown, where: string) {
+  if (value === undefined) return;
+  if (
+    !isObject(value) ||
+    value.type !== "ephemeral" ||
+    Object.keys(value).some((key) => key !== "type" && key !== "ttl") ||
+    (value.ttl !== undefined && value.ttl !== "5m" && value.ttl !== "1h")
+  )
+    throw new MessagesRefusal(
+      `Messages request cache_control not allowed in ${where}`,
+      "cache_control_refused",
+    );
+}
+
 function assertClientTool(tool: unknown) {
   if (!isObject(tool) || tool.type !== undefined)
     throw new MessagesRefusal(
@@ -157,6 +178,7 @@ function assertClientTool(tool: unknown) {
         `Messages request tool field not allowed: ${key.slice(0, 60)}`,
         "tool_field_refused",
       );
+  assertCacheControl(tool.cache_control, "tool");
 }
 
 /**
@@ -250,6 +272,7 @@ function assertBlock(block: unknown, role: string, where: string) {
     BLOCK_FIELDS[String(block.type)]!,
     `${where} ${block.type}`,
   );
+  assertCacheControl(block.cache_control, `${where} ${block.type}`);
   if (block.type === "image") assertImage(block, where);
   else if (block.type === "tool_result") {
     // Pi's tool results hold a string or text and base64 image blocks.
@@ -382,6 +405,7 @@ export function messagesRequest(
       if (!isObject(block) || block.type !== "text")
         refuseBlock(isObject(block) ? block.type : undefined, "system");
       assertFields(block, BLOCK_FIELDS.text!, "system text");
+      assertCacheControl(block.cache_control, "system text");
     }
   }
   for (const message of body.messages) {

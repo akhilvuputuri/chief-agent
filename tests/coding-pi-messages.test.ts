@@ -5,7 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,7 +17,8 @@ import {
 } from "@chief-agent/pi-runtime";
 import { AnthropicMessagesGateway, anthropicUsage } from "../src/anthropic.js";
 import { GATEWAY_RETRY } from "../src/coding/pi-worker.js";
-import { retryDelayMs } from "@earendil-works/pi-ai";
+import { getPromptCacheTtlMs, retryDelayMs } from "@earendil-works/pi-ai";
+import { setOpsSink } from "../src/ops-log.js";
 import { server } from "../src/server.js";
 import { codingApi } from "../src/coding/api.js";
 import { settings, fixture } from "./helpers/coding-fixture.js";
@@ -876,7 +877,18 @@ async function throughHost(
       [job.id],
     )
   ).rows;
-  return { upstream, result, recorded, token, f, job };
+  return {
+    upstream,
+    result,
+    recorded,
+    token,
+    f,
+    job,
+    host,
+    root,
+    workspace,
+    task,
+  };
 }
 
 const sse = (res: ServerResponse, turn: FakeTurn) => {
@@ -1488,4 +1500,241 @@ test("a request whose worker hung up while waiting for the slot costs nothing", 
   assert.equal((await calls()).length, 0);
   assert.equal((await f.row(job.id)).used_models, job.used_models);
   assert.equal(f.messagesRequests().length, 0);
+});
+
+/** Every cache breakpoint in a Messages request body, wherever Pi put it. */
+function breakpoints(body: any) {
+  const found: unknown[] = [];
+  const walk = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      for (const [key, inner] of Object.entries(value))
+        if (key === "cache_control") found.push(inner);
+        else walk(inner);
+    }
+  };
+  walk(body);
+  return found;
+}
+/** The request without its breakpoints, which move to the newest block on every call. */
+const unmarked = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value), (key, inner) =>
+    key === "cache_control" ? undefined : inner,
+  );
+
+test("with Pi's long cache retention every breakpoint asks for the 1-hour cache, and a session resumed in a new attempt sends the prefix it cached", async (t) => {
+  const previous = process.env.PI_CACHE_RETENTION;
+  process.env.PI_CACHE_RETENTION = "long";
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_CACHE_RETENTION;
+    else process.env.PI_CACHE_RETENTION = previous;
+  });
+  const turns: FakeTurn[] = [
+    { content: [toolUse("toolu_read", "read", { path: "sum.js" })] },
+    { content: [doneReport] },
+    // The next attempt: a feedback round continues the same session.
+    { content: [toolUse("toolu_read2", "read", { path: "sum.js" })] },
+    { content: [doneReport] },
+  ];
+  const first = await throughHost(t, (n, _body, res) =>
+    sse(res, turns[n - 1]!),
+  );
+  assert.equal(first.result.status, "completed", first.result.summary);
+  assert.equal(first.upstream.length, 2);
+  // A new box: a new runtime and task (a new id, so a new private store path), the same
+  // fixed workspace path, and the session restored from the stored entries as the worker does.
+  const store = new TaskStore(
+    join(first.root, "state"),
+    "synthetic-state-key-32-characters",
+  );
+  const runtime = new CodingRuntime({
+    store,
+    model: anthropicModel({
+      model: "claude-opus-5-5",
+      baseUrl: `${first.host}/coding/worker/${first.job.id}/pi/coder`,
+      apiKey: first.token,
+      maxTokens: 32000,
+      reasoning: "medium",
+    }),
+    executor: (task: { workspace: string }) =>
+      localExecutor(task.workspace, join(first.root, "home")),
+  });
+  const next = await runtime.start({
+    workspace: first.workspace,
+    role: "coder",
+    base: first.task.base,
+  });
+  assert.notEqual(next.id, first.task.id);
+  const sessionDir = join(store.path(first.task.id), "session");
+  const [file] = (await readdir(sessionDir)).filter((n) =>
+    n.endsWith(".jsonl"),
+  );
+  const restored = join(store.path(next.id), "session");
+  await mkdir(restored, { recursive: true });
+  await writeFile(
+    join(restored, "restored.jsonl"),
+    await readFile(join(sessionDir, file!), "utf8"),
+  );
+  const resumed = await runtime.run(next.id, "CI failed: please check sum.js");
+  assert.equal(resumed.status, "completed", resumed.summary);
+  const upstream = first.upstream;
+  assert.equal(upstream.length, 4);
+  // Pi's own option: every breakpoint (tools, system prompt, newest message) is 1-hour, and
+  // the host relays it unchanged.
+  for (const { body } of upstream) {
+    const marks = breakpoints(body);
+    assert(marks.length >= 3, JSON.stringify(marks));
+    for (const mark of marks)
+      assert.deepEqual(mark, { type: "ephemeral", ttl: "1h" });
+  }
+  // Pi's cache warmer schedules from the same lifetime, so it does not refresh a 1-hour
+  // entry every 4.5 minutes.
+  assert.equal(
+    getPromptCacheTtlMs({ promptCache: { short: 300, long: 3600 } } as any),
+    3_600_000,
+  );
+  // Nothing per attempt sits in the cached prefix: the new attempt's first request repeats
+  // the last request of the previous attempt, then appends to it.
+  const before = upstream[1]!.body;
+  const after = upstream[2]!.body;
+  assert.deepEqual(unmarked(after.system), unmarked(before.system));
+  assert.deepEqual(unmarked(after.tools), unmarked(before.tools));
+  assert.deepEqual(
+    unmarked(after.messages.slice(0, before.messages.length)),
+    unmarked(before.messages),
+  );
+  assert(after.messages.length > before.messages.length);
+});
+
+test("the host passes Pi's breakpoints, with either lifetime, and refuses any other cache_control", async (t) => {
+  const { app, headers, url, calls, settled } = await piJob(t);
+  const send = (cacheControl: unknown) =>
+    app.inject({
+      method: "POST",
+      url: url(),
+      headers,
+      payload: request({
+        system: [
+          {
+            type: "text",
+            text: "Pi system prompt",
+            cache_control: cacheControl,
+          },
+        ],
+      }),
+    });
+  for (const accepted of [
+    { type: "ephemeral" },
+    { type: "ephemeral", ttl: "1h" },
+    { type: "ephemeral", ttl: "5m" },
+  ])
+    assert.equal((await send(accepted)).statusCode, 200);
+  await settled();
+  assert.deepEqual(
+    (await calls()).map((c: any) => c.input.request.system[0].cache_control),
+    [
+      { type: "ephemeral" },
+      { type: "ephemeral", ttl: "1h" },
+      { type: "ephemeral", ttl: "5m" },
+    ],
+  );
+  for (const refused of [
+    { type: "ephemeral", ttl: "24h" },
+    { type: "ephemeral", ttl: 3600 },
+    { type: "persistent" },
+    { type: "ephemeral", scope: "global" },
+    "ephemeral",
+  ]) {
+    const reply = await send(refused);
+    assert.equal(reply.statusCode, 400, JSON.stringify(refused));
+    assert.match(reply.json().error.message, /cache_control not allowed/);
+  }
+  // The same check covers a tool's and a message block's breakpoint.
+  const tool = await app.inject({
+    method: "POST",
+    url: url(),
+    headers,
+    payload: request({
+      tools: [
+        {
+          name: "read",
+          input_schema: { type: "object", properties: {} },
+          cache_control: { type: "ephemeral", ttl: "2h" },
+        },
+      ],
+    }),
+  });
+  assert.equal(tool.statusCode, 400);
+  const block = await app.inject({
+    method: "POST",
+    url: url(),
+    headers,
+    payload: request({
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "x",
+              cache_control: { type: "ephemeral", x: 1 },
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  assert.equal(block.statusCode, 400);
+  assert.equal((await calls()).length, 3);
+});
+
+test("a refused cache-warming request is logged with its reason", async (t) => {
+  const { app, headers, url, settled } = await piJob(t);
+  const lines: Record<string, unknown>[] = [];
+  const restore = setOpsSink((line) => lines.push(JSON.parse(line)));
+  t.after(() => setOpsSink(restore));
+  const send = (body: Record<string, unknown>, role = "coder") =>
+    app.inject({
+      method: "POST",
+      url: url(role),
+      payload: request(body),
+      headers: { ...headers, "x-runtime-purpose": "cache_warm" },
+    });
+  // No call of the role to replay yet.
+  assert.equal((await send({ max_tokens: 1 })).statusCode, 400);
+  // A real call, then a warm request that is not its replay, and one with a larger cap.
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: url(),
+        payload: request(),
+        headers,
+      })
+    ).statusCode,
+    200,
+  );
+  await settled();
+  assert.equal(
+    (
+      await send({
+        max_tokens: 1,
+        messages: [{ role: "user", content: "Something else" }],
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal((await send({ max_tokens: 2 })).statusCode, 400);
+  // The replay itself is accepted and not logged as refused.
+  assert.equal((await send({ max_tokens: 1 })).statusCode, 200);
+  await settled();
+  const refused = lines.filter((l) => l.event === "coding.cache_warm_refused");
+  assert.deepEqual(
+    refused.map((l) => [l.reason, l.kind]),
+    [
+      ["warm_no_previous_call", "coder"],
+      ["warm_not_replay", "coder"],
+      ["warm_output_cap", "coder"],
+    ],
+  );
 });

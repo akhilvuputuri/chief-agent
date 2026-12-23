@@ -1,3 +1,9 @@
+# Coding cache misses — tested, not yet released, 23 December 2026
+
+Branch `fix/coding-cache-misses` ([journal 243](journey/243-coding-cache-misses.md)). Of $18.67 spent on six coding jobs, about $7.2 went on 22 calls that wrote a whole session to the prompt cache again after it expired: the idle role's Pi session is closed at the end of its run, so Pi's warmer cannot keep it warm while the other role works, and each feedback round resumes both sessions in a new box. The worker now sets Pi's own `PI_CACHE_RETENTION=long`, so every breakpoint asks for one hour (worker image change: needs an image and a pin after the merge). Host only: the host checks `cache_control` values, and logs refused cache-warming requests with their reason.
+
+Tested against stand-in servers only. Not decided: a 1-hour write costs 1.6 times a 5-minute one, so the change pays only if at least about $4.0 of the $7.2 of misses started within an hour of the role's previous call; check that against the per-call record before merging the worker change. Next: that check, independent review, release, worker image and pin, then read the first job's cache columns.
+
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 
 Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.

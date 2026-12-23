@@ -490,3 +490,18 @@ Evidence boundary:
 - **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 18 refused request shapes; the Anthropic route's tests unchanged.
 - **Measured:** what Pi 1.10.0's Google client puts on the wire, what it sends when a Claude session continues on Gemini, and a session started on Pi 1.5.2 continuing on 1.10.0 through the host's Anthropic checks.
 - **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.
+
+## Ask the cache for the gaps the loop really has — 23 December 2026
+
+**What a cost profile found** ([journal 243](243-coding-cache-misses.md)). Over six jobs, 38% of coding spend was 22 calls that wrote a whole session to the prompt cache again. Every one came after a gap of more than five minutes since the same role's last call.
+
+- **A borrowed tool's helper can only work while the harness lets it run.** Pi's cache warmer lives in the session object, and the runtime closes the session when a run ends. The idle role, the one that most needed a warm cache, never had one.
+- **A default lifetime is a choice about the workload.** Pi asks for Anthropic's 5-minute cache unless told otherwise. A coding job alternates two sessions and resumes them in new boxes, so its gaps are 6 minutes to hours. Pi has its own option for the 1-hour cache, and it also moves the warmer's schedule, so it was preferred to a host rewrite.
+- **A longer lifetime is not free.** A 1-hour write costs 1.6 times a 5-minute one, on every write. It pays only when enough of the misses fall inside the hour. Work out the break-even from the measured split before calling it a saving.
+- **Log what is refused, or the next measurement cannot tell "not sent" from "refused".** Refused warm calls left no trace.
+
+Evidence boundary:
+
+- **Measured** (by the requesting session, production records): the 22 misses, their gaps and costs, the 16 warmer calls.
+- **Tested:** Pi's requests through the host with 1-hour breakpoints; a resumed session repeats its cached prefix; the host's breakpoint check; the refused-warm log lines.
+- **Not measured:** any real 1-hour cache write or read; the share of round starts within the hour, on which the net saving depends.
