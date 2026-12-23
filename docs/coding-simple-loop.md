@@ -96,6 +96,8 @@ Builders add rows here only with a reason of this kind.
 
 > **Update, 13 November 2026 ([journal 193](journey/193-rebase-backstop-limits.md)):** the last two rows were added by stage D3. The row "The worker owns git for the candidate and a rebase" is built: the worker's cherry-pick for a rebase runs at the start of a box, in its fresh clone, with hooks off and its own identity.
 
+> **Update, 23 December 2026 ([journal 243](journey/243-coding-cache-misses.md)):** a further difference, tested and not yet released: the worker starts Pi with `PI_CACHE_RETENTION=long`, Pi's own option for Anthropic's 1-hour prompt cache, because a role's session sits idle while the other role works and each feedback round resumes the sessions in a new box, gaps the 5-minute default did not survive (22 measured re-writes, about 38% of coding spend). Pi's warmer plans from the same lifetime. The host now refuses a `cache_control` value other than `{ "type": "ephemeral" }` with an optional `ttl` of `"5m"` or `"1h"`, and logs each refused cache-warming request as `coding.cache_warm_refused` with its reason. Whether the change saves money depends on how many round starts fall within the hour; the journal has the arithmetic.
+
 ## What is deleted
 
 - The planning attempt, planner session and model (`leaderModel`, the `leader` role), the plan check and plan repair, the Requirements section, the plan document and attachment.

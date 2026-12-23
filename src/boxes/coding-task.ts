@@ -37,6 +37,11 @@ export function workerEnvironment(
     HOME: process.env.HOME ?? "/home/worker",
     // The worker clones, installs and tests under TMPDIR; the /tmp tmpfs is too small.
     TMPDIR: `${workspace}/tmp`,
+    // Pi's own option for Anthropic's 1-hour prompt cache (pi-ai 1.10.0: `getCacheControl`
+    // writes `ttl: "1h"` on every breakpoint, and the cache warmer schedules from the same
+    // lifetime). A role's session sits idle while the other role works, and a feedback round
+    // resumes both sessions in a new box; the 5-minute default expired in both (journal 243).
+    PI_CACHE_RETENTION: "long",
     CODING_JOB_ID: payload.jobId,
     CODING_ATTEMPT_ID: payload.attemptId,
     CODING_JOB_TOKEN: payload.token,

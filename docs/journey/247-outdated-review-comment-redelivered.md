@@ -1,7 +1,9 @@
-# 242 — Why did the coder get the same review comment twice?
+# 247 — Why did the coder get the same review comment twice?
 
 Work date(s): 2026-12-03, 2026-12-23. Written/revised: 2026-12-03, 2026-12-23.
 Status: tested; not yet reviewed or released (23 December: both mechanisms below).
+
+> **Update, 23 December 2026:** this entry was numbered 242 until 23 December 2026. PR 597 merged a different journal 242 (Chief reads its own traces) seconds before PR 542 merged this one, so this entry, the second to merge, was renumbered to 247, the next number free on main and in open pull requests (243 to 246 were held by PRs 599, 600, 598 and 601).
 
 ## User-visible problem and preceding iteration
 
@@ -86,3 +88,13 @@ Alternative rejected: delivering an approval's body as an informational item tha
 ### Hypothesis, not measured
 
 With both fixes the 8 rounds above would not have started. No production job has run with them.
+
+## Release closure — 2026-12-23
+
+Observed by the session that merged it, 23 December 2026:
+
+- [PR 542](https://github.com/akhilvuputuri/chief-agent/pull/542) merged as `c06bd3d7`, a squash of the reviewed head `dc977330`. An independent review (Claude Opus 5.5) approved that exact head, and CI was green on it.
+- Main's checks passed on `c06bd3d7`.
+- The release workflow's first run failed its "current main" guard: it had been started for `b81b63b9` (PR 597), which was no longer the tip of main. The second run released `c06bd3d7`.
+- The host's release file reads `c06bd3d7…`, and the gateway container was healthy 50 seconds after the restart. An ordinary release: no database or Compose change.
+- Not verified: no coding job has run since, so neither fix has been seen on a real pull request. The one open job (waiting for the owner, no pull request) is unaffected.

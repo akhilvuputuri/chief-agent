@@ -98,9 +98,13 @@ test("the coding task runs the worker with only its attempt identity and reports
   assert.equal(env.CODING_ORIGIN, payload.origin);
   assert.equal(env.TMPDIR, `${dir}/tmp`);
   assert.equal(env.PRIVATE_HOST_SECRET, undefined);
+  // Pi's own long cache retention: the 1-hour prompt cache (journal 243).
+  assert.equal(env.PI_CACHE_RETENTION, "long");
   assert.deepEqual(
     Object.keys(env)
-      .filter((k) => !["PATH", "HOME", "TMPDIR"].includes(k))
+      .filter(
+        (k) => !["PATH", "HOME", "TMPDIR", "PI_CACHE_RETENTION"].includes(k),
+      )
       .filter((k) => !k.startsWith("CODING_"))
       // Set by the runtime itself, not passed in.
       .filter(
