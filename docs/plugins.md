@@ -35,6 +35,8 @@ A package may name a model tier; the reviewed `config/model-policy.json` maps ti
 
 Tools are operation names. The registry refuses an agent whose tools the host has not granted, that are not real operations, or that no agent may have (`NEVER_GRANTED` in `src/plugins.ts`: `agent_run`, report operations, `finish_turn`, `tools_load`, job alignment, work-task control, `memory_set`, skill drafting and activation). Media agents may only read stored sources.
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `tools_load` no longer exists.
+
 ## Supported execution contract
 
 Three contracts exist: `findings/v1` (the general contract, described in [coordinator and agents](agents.md#contracts)), `media/v1` ([media specialist](media-specialist.md)) and `public-research/v1`:

@@ -85,18 +85,6 @@ export const QUERIES = {
     query: () =>
       `${contextFields} | filter event = "context.selected" | sort @timestamp desc`,
   },
-  picker: {
-    group: "runtime",
-    help: "tool-domain picker outcomes, latency and cost, with selected/loaded tool counts",
-    query: () =>
-      `filter event = "tools.picked" or event = "tools.selected" or event = "tools.loaded" | stats count(*) as lines, avg(latencyMs) as avgMs, max(latencyMs) as maxMs, sum(costUsd) as reportedUsd, avg(domainCount) as avgDomains, avg(toolCount) as avgTools by event, state`,
-  },
-  decisions: {
-    group: "runtime",
-    help: "shadow decisions (#127): predictions against what Chief actually did, by consumer",
-    query: () =>
-      `filter event = "decision.shadow" | stats count(*) as lines, avg(score) as avgScore, avg(latencyMs) as avgMs, sum(costUsd) as reportedUsd, avg(unusedCount) as avgUnused, sum(loadedLaterCount) as loadsLater, avg(recalled) as avgRecalled by kind, picker, state, choice, agentType, matched, agree, interrupted`,
-  },
   boot: {
     group: "runtime",
     help: "coding box boot stages: milliseconds from launch to each stage and the first hello",

@@ -3,7 +3,31 @@
 // no turn waits for it and a failure only means there is no second opinion.
 import { readEffortConfig, type EffortConfig } from "./effort.js";
 import type { Spending } from "./spending.js";
-import type { PickerTurn } from "./tool-picker.js";
+import type { Message } from "./model.js";
+
+export interface RecentTurn {
+  user: string;
+  assistant: string;
+}
+
+/** The last user messages, each with the assistant's final reply. */
+export function recentTurns(history: Message[]): RecentTurn[] {
+  const turns: RecentTurn[] = [];
+  for (const message of history) {
+    if (message.role === "user")
+      turns.push({ user: message.content ?? "", assistant: "" });
+    const turn = turns.at(-1);
+    // The saved-details pointer follows long answers; keep the answer itself.
+    if (
+      turn &&
+      message.role === "assistant" &&
+      message.content &&
+      !message.content.startsWith("[Saved answer details:")
+    )
+      turn.assistant = message.content;
+  }
+  return turns;
+}
 
 export type PushbackAnswer =
   | { ok: true; probability: number; latencyMs: number }
@@ -18,7 +42,7 @@ export class PushbackQuestion {
 
   /** Never throws. `previous` must hold the reply being judged. */
   async ask(
-    input: { message: string; previous: PickerTurn[] },
+    input: { message: string; previous: RecentTurn[] },
     ledger?: Spending,
   ): Promise<PushbackAnswer> {
     const { state: s, instructions, criteria } = this.config;

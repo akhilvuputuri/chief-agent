@@ -146,22 +146,6 @@ test("uses the session proxy only when HTTPS_PROXY is set", () => {
   assert.ok(lower.requestHandler.httpsAgent instanceof HttpsProxyAgent);
 });
 
-test("decisions query groups by Jev's own pick and its match", () => {
-  const q = QUERIES.decisions.query();
-  assert.match(q, /event = "decision\.shadow"/);
-  assert.match(
-    q,
-    /by kind, picker, state, choice, agentType, matched, agree, interrupted$/,
-  );
-});
-
-test("picker query summarises decisions without the in-list form", () => {
-  const q = QUERIES.picker.query();
-  assert.match(q, /tools\.picked/);
-  assert.match(q, /by event, state/);
-  assert.doesNotMatch(q, / in \[/);
-});
-
 test("no stats alias reuses the name of a field the query aggregates or groups by", () => {
   // Measured October 2026 (journal 118): `sum(inputTokens) as inputTokens` made
   // Logs Insights omit the column, so the models query showed no token sums.

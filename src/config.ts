@@ -91,9 +91,6 @@ const schema = z.object({
     .enum(["openrouter", "anthropic", "gemini"])
     .default("anthropic"),
   AGENT_MODEL: z.string().default("openai/gpt-5.6-sol"),
-  // Jev picks the tool domains per message; "off" uses the deterministic cues; "all" offers
-  // every available domain on every call, so the cached tool list never changes (journal 107).
-  TOOL_PICKER: z.enum(["jev", "off", "all"]).default("all"),
   // Email memory MVP (docs/mail-recall.md): an in-memory meaning index over the primary
   // mailbox's last 12 months of Primary mail, offered to the coordinator as gmail_recall.
   MAIL_INDEX: z.enum(["on", "off"]).default("on"),
@@ -101,9 +98,6 @@ const schema = z.object({
   LEARNING: z.enum(["on", "off"]).default("on"),
   /** Background embedding for memory_recall (docs/recall.md); "off" leaves keyword search. */
   RECALL_INDEX: z.enum(["on", "off"]).default("on"),
-  // Shadow decisions (#127): Jev predicts beside each turn without changing it. Separate
-  // from TOOL_PICKER so the picker can be turned off while measurement continues.
-  SHADOW_DECISIONS: z.enum(["jev", "off"]).default("jev"),
   // Jev's second opinion on whether a message pushes back on the last reply, for the nightly
   // learner (src/pushback.ts). It never changes a turn; "off" leaves the text rules alone.
   // The effort of conversation turns is `coordinator` in config/reasoning-effort.json.
@@ -207,11 +201,9 @@ export const RUNTIME_SETTINGS = [
   "MODEL_PROVIDER",
   "SEARCH_MODEL",
   "MEDIA_MODEL",
-  "TOOL_PICKER",
   "MAIL_INDEX",
   "LEARNING",
   "RECALL_INDEX",
-  "SHADOW_DECISIONS",
   "PUSHBACK_SIGNAL",
   "TELEGRAM_TOPICS",
   "VOICE_REPLIES",

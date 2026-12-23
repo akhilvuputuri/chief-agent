@@ -358,7 +358,7 @@ test("file_merge joins PDFs in the browser container and refuses other files", a
 
 test("the tools are offered to the coordinator only when the sidecar supports them, and never to plugin agents", async () => {
   const names = (availability: Record<string, boolean>) =>
-    runtimeContext(availability, null, undefined, undefined, true)
+    runtimeContext(availability, null, undefined, true)
       .tools.map((t) => t.name)
       .filter((n) => n === "browser" || n === "file_merge")
       .sort();

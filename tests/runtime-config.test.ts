@@ -92,10 +92,10 @@ test("file values apply, the environment still wins, and overrides are listed by
     MEDIA_MODEL: "google/gemini-3.8-flash",
     VOICE_REPLIES: "true",
     AGENT_BUDGET_MS: "600000",
-    TOOL_PICKER: "jev",
+    PUSHBACK_SIGNAL: "off",
   };
   const c = readConfig(
-    { ...required, VOICE_REPLIES: "false", TOOL_PICKER: "jev" },
+    { ...required, VOICE_REPLIES: "false", PUSHBACK_SIGNAL: "off" },
     runtime,
   );
   assert.equal(c.MEDIA_MODEL, "google/gemini-3.8-flash");
@@ -133,14 +133,18 @@ test("the runtime file refuses secrets, identifiers, unknown names and bad value
     wrongVersion.done();
   }
   // A well-formed file with an invalid value fails when the config is read.
-  assert.throws(() => readConfig(required, { TOOL_PICKER: "maybe" }));
-  assert.throws(() => readConfig(required, { SHADOW_DECISIONS: "maybe" }));
   assert.throws(() => readConfig(required, { PUSHBACK_SIGNAL: "maybe" }));
-  // Shadow decisions have their own switch: turning the picker off leaves them on.
-  assert.equal(
-    readConfig(required, { TOOL_PICKER: "off" }).SHADOW_DECISIONS,
-    "jev",
-  );
+});
+
+test("an environment that still names a removed setting starts, and the setting does nothing", () => {
+  const c = readConfig({
+    ...required,
+    TOOL_PICKER: "jev",
+    SHADOW_DECISIONS: "maybe",
+  });
+  assert.equal("TOOL_PICKER" in c, false);
+  assert.equal("SHADOW_DECISIONS" in c, false);
+  assert.deepEqual(c.overridden, []);
 });
 
 test("the startup log carries setting names only", () => {

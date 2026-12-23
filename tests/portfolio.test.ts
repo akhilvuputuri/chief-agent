@@ -637,7 +637,7 @@ test("portfolio tools are read operations, gated, and owned by a separate agent"
     parcels: true,
     news: true,
   };
-  const off = runtimeContext(base, null, undefined, undefined, true);
+  const off = runtimeContext(base, null, undefined, true);
   const offTypes = JSON.parse(off.context).agentCatalogue.map(
     (a: any) => a.type,
   );
@@ -647,7 +647,6 @@ test("portfolio tools are read operations, gated, and owned by a separate agent"
   const on = runtimeContext(
     { ...base, portfolio: true },
     null,
-    undefined,
     undefined,
     true,
   );
@@ -1721,7 +1720,7 @@ test("drafts belong to a separate brokerage agent, offered only when enabled", (
   assert(!readOperations.has("portfolio_order_draft_delete"));
   const base = { web: true, stocks: true, portfolio: true };
   const types = (availability: Record<string, boolean>) => {
-    const ctx = runtimeContext(availability, null, undefined, undefined, true);
+    const ctx = runtimeContext(availability, null, undefined, true);
     return {
       agents: JSON.parse(ctx.context).agentCatalogue.map((a: any) => a.type),
       tools: ctx.allTools!.map((t) => t.name),

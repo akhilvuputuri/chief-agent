@@ -16,7 +16,6 @@ import {
   finish as gatherFinish,
   browser as gatherBrowser,
 } from "./gathering/schema.js";
-import { TOOL_DOMAINS } from "./tool-domains.js";
 import { publicBrowserCommand } from "./public-browser/commands.js";
 import { IBKR_QUERY_TOOLS } from "./ibkr/catalogue.js";
 import {
@@ -850,12 +849,6 @@ export const action = z.discriminatedUnion("operation", [
       command: publicBrowserCommand,
     })
     .strict(),
-  z
-    .object({
-      operation: z.literal("tools_load"),
-      domains: z.array(z.enum(TOOL_DOMAINS)).min(1).max(TOOL_DOMAINS.length),
-    })
-    .strict(),
 ]);
 export type Action = z.infer<typeof action>;
 /** An image supplied for the current turn only; bytes are never persisted in history or traces. */
@@ -904,16 +897,9 @@ export interface AgentRequest {
   runtime?: {
     context: string;
     tools?: import("./model.js").ToolDefinition[];
-    /** Every enabled definition, for specialist delegation, when tools are domain-limited. */
+    /** Every enabled definition, for the agents, when the coordinator is offered fewer. */
     allTools?: import("./model.js").ToolDefinition[];
   };
-  /** Adds tool domains for the rest of this turn (issue #77). */
-  loadTools?: (domains: string[]) => Promise<{
-    loaded: string[];
-    offered: number;
-    unavailable?: string[];
-    note?: string;
-  }>;
   specialist?: "research" | "job_alignment" | "media" | "agent";
   systemInstructions?: string;
   /** Host-resolved model ID for a child run (from a model tier or a host override), never a raw tool argument. */

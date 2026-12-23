@@ -685,8 +685,6 @@ export class JobTools {
         ? { forgotten: true, key: a.key }
         : { forgotten: false, reason: "No memory is saved under that key" };
     }
-    // Handled by the agent loop; it never reaches the domain dispatcher.
-    if (a.operation === "tools_load") throw new Error("Operation unavailable");
     if (a.operation === "shell") {
       if (!this.shell) throw new Error("The shell is not configured");
       return this.shell.run(

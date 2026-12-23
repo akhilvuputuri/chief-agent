@@ -26,7 +26,7 @@ import { researchReads } from "./research-schema.js";
 import { spending, Spending } from "./spending.js";
 import { recordContext } from "./record-context.js";
 import { compactWork } from "./observations.js";
-import { codingWaitsOnOwner, openLoops } from "./open-loops.js";
+import { openLoops } from "./open-loops.js";
 import { recentCalendarApprovals } from "./calendar-actions.js";
 import {
   Execution,
@@ -46,13 +46,7 @@ import { HOME_SECRETS_ABOUT, SecretStore } from "./home-secrets.js";
 import { redactSecretValues, redactSecretValuesIn } from "./secret-values.js";
 import { scrubTrace } from "./trace-scrub.js";
 import { responsibilityReport } from "./responsibility-schema.js";
-import {
-  domainOf,
-  selectDomains,
-  TOOL_DOMAINS,
-  type ToolDomain,
-} from "./tool-domains.js";
-import { recentTurns, type ToolPicker } from "./tool-picker.js";
+import { domainOf } from "./tool-domains.js";
 import { sameThread, threadId } from "./delivery-routing.js";
 import { SerialQueue } from "./security.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -70,9 +64,8 @@ import { emptySelection, MemoryStore } from "./memory.js";
 import { runFamily } from "./run-family.js";
 import * as otel from "./otel.js";
 import { jevSawExchange, redirectOf, withJev } from "./turn-feedback.js";
-import { recordPickerCheck, type ShadowDecisions } from "./shadow.js";
 import { coordinatorEffort } from "./effort.js";
-import type { PushbackQuestion } from "./pushback.js";
+import { recentTurns, type PushbackQuestion } from "./pushback.js";
 /** Writes that go to Reader through the MCP connection; a pending Reader operation holds back only these. */
 const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
@@ -315,14 +308,7 @@ export class Assistant {
       dailySheet: false,
     },
     private budget: Budget = defaultBudget,
-    private picker?: ToolPicker,
-    private shadow?: ShadowDecisions,
     private pushback?: PushbackQuestion,
-    /**
-     * Offer every available tool domain on every call (TOOL_PICKER "all", journal 107). The
-     * tool list leads the cached prompt, so a list that never changes keeps it reusable.
-     */
-    private stableTools = false,
   ) {
     this.effort = coordinatorEffort();
     this.inbox = new InputInbox(db);
@@ -716,50 +702,6 @@ export class Assistant {
         inputId: inputId ?? null,
         previousContextId: conversation.previousId ?? null,
       });
-      // Issue #77: offer the core tools plus the domains this turn needs.
-      const recentOperations = (
-        await this.db.query(
-          current
-            ? `SELECT c.operation FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id
-               WHERE r.user_id=$1 AND c.started_at > now() - interval '60 minutes'
-               UNION SELECT c.operation FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id
-               WHERE r.user_id=$1 AND r.task_id=$2::uuid`
-            : `SELECT DISTINCT c.operation FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id
-               WHERE r.user_id=$1 AND c.started_at > now() - interval '60 minutes'`,
-          current ? [user, current.id] : [user],
-        )
-      ).rows.map((row) => row.operation as string);
-      const pendingApprovals =
-        (
-          await this.db.query(
-            "SELECT bool_or(operation='calendar_create') AS calendar,bool_or(operation LIKE 'library\\_%') AS library FROM approvals WHERE user_id=$1 AND status='pending' AND expires_at>now()",
-            [user],
-          )
-        ).rows[0] ?? {};
-      // Domains with at least one tool available in this deployment.
-      const availableDomains = new Set(
-        runtimeContext(
-          this.availability,
-          null,
-          undefined,
-          undefined,
-          this.coordinator,
-        )
-          .tools.map((t) => domainOf(t.name))
-          .filter((d): d is ToolDomain => !!d),
-      );
-      const signals = {
-        taskBound: background || !!current,
-        // A coding job waiting on the owner keeps coding tools offered for short replies.
-        pendingCoding:
-          !background &&
-          !this.stableTools &&
-          !!this.availability.coding &&
-          (await codingWaitsOnOwner(this.db, user)),
-        recentOperations,
-        pendingCalendarApproval: pendingApprovals.calendar === true,
-        pendingLibraryApproval: pendingApprovals.library === true,
-      };
       const previousTurns = recentTurns(history);
       if (!background) {
         // Implicit feedback (#323): does this message redirect the answer it follows? The
@@ -825,157 +767,20 @@ export class Assistant {
               }),
             );
       }
-      // Foreground messages ask the picker; background job steps, a missing
-      // picker or a picker failure use the deterministic cues.
-      const pick = async (text: string, earlier = previousTurns) => {
-        if (background || !this.picker) return null;
-        const result = await this.picker.pick(
-          {
-            message: text,
-            previous: earlier,
-            pendingApprovals: [
-              ...(signals.pendingCalendarApproval
-                ? ["calendar event draft awaiting approval"]
-                : []),
-              ...(signals.pendingLibraryApproval
-                ? ["library request awaiting approval"]
-                : []),
-            ],
-            activeTask: current
-              ? String(current.objective ?? "").slice(0, 300) || null
-              : null,
-            recentTools: recentOperations,
-          },
-          availableDomains,
-          new Spending(this.db, user, run),
-        );
-        await execution.trace(
-          "tools.picked",
-          result.ok
-            ? {
-                outcome: "picked",
-                domains: result.domains,
-                probabilities: result.probabilities,
-                latencyMs: result.latencyMs,
-                costUsd: result.costUsd,
-                model: result.model,
-              }
-            : {
-                outcome: result.outcome,
-                latencyMs: result.latencyMs,
-                httpStatus: result.httpStatus,
-              },
-        );
-        return result.ok ? result.domains : null;
-      };
-      // Domains Jev picked for this owner in the last hour stay loaded, so a
-      // conversation keeps its tools. Only picks renew the hold; domains
-      // actually used are held through recentOperations.
-      const heldDomains =
-        background || this.stableTools
-          ? []
-          : (
-              await this.db.query(
-                `SELECT DISTINCT d.domain FROM runtime_runs r
-               JOIN events e ON e.run_id=r.id AND e.user_id=r.user_id
-               CROSS JOIN LATERAL jsonb_array_elements_text(e.data->'domains') d(domain)
-               WHERE r.user_id=$1 AND r.started_at > now() - interval '2 hours'
-                 AND e.created_at > now() - interval '60 minutes'
-                 AND e.type='tools.picked'
-                 AND jsonb_typeof(e.data->'domains')='array'`,
-                [user],
-              )
-            ).rows.map((row) => row.domain as string);
-      const picked = this.stableTools ? null : await pick(message);
-      // Jev sees a clipped message, so a longer one also keeps its word cues.
-      const clipped =
-        [...message].length > (this.picker?.config.state.messageChars ?? 0);
-      const chosen = new Set<string>(
-        this.stableTools
-          ? availableDomains
-          : [
-              ...selectDomains({
-                ...signals,
-                message: picked && !clipped ? "" : message,
-              }),
-              ...heldDomains,
-              ...(picked ?? []),
-            ],
-      );
-      // Canonical order: the same domains always yield the same tool list,
-      // whichever source chose them. Mid-turn loads append after these.
-      const loadedDomains = new Set(
-        TOOL_DOMAINS.filter((d) => chosen.has(d) && availableDomains.has(d)),
-      );
+      // Every available tool on every call (journal 107): the tool list leads the cached prompt,
+      // so a list that never changes keeps it reusable.
       const runtime = runtimeContext(
         this.availability,
         current ? await work.snapshot(user, current.id) : null,
         undefined,
-        loadedDomains,
         this.coordinator,
       );
       await execution.trace("tools.selected", {
-        domains: [...loadedDomains].sort(),
+        domains: [
+          ...new Set(runtime.tools.flatMap((t) => domainOf(t.name) ?? [])),
+        ].sort(),
         offered: runtime.tools.length,
       });
-      // Shadow decisions (#127): asked in parallel with the turn, recorded after the reply,
-      // never awaited by it. Foreground messages only, like the picker.
-      const shadowed =
-        !background && this.shadow
-          ? this.shadow.start(
-              {
-                message,
-                previous: previousTurns,
-                agents: (
-                  (JSON.parse(runtime.context).agentCatalogue ?? []) as {
-                    type: string;
-                    description: string;
-                  }[]
-                ).map(({ type, description }) => ({ type, description })),
-              },
-              new Spending(this.db, user, run),
-            )
-          : undefined;
-      const loadTools = async (domains: string[]) => {
-        const unavailable: string[] = [];
-        for (const domain of domains)
-          if (
-            (TOOL_DOMAINS as readonly string[]).includes(domain) &&
-            availableDomains.has(domain as ToolDomain)
-          )
-            loadedDomains.add(domain as ToolDomain);
-          else unavailable.push(domain);
-        const fresh = runtimeContext(
-          this.availability,
-          null,
-          undefined,
-          loadedDomains,
-          this.coordinator,
-        );
-        runtime.tools = fresh.tools;
-        // Guidance follows the loaded domains (journal 101), so a mid-turn load brings it too.
-        const { toolDomains, domainGuidance } = JSON.parse(fresh.context);
-        runtime.context = JSON.stringify({
-          ...JSON.parse(runtime.context),
-          toolDomains,
-          ...(domainGuidance ? { domainGuidance } : {}),
-        });
-        const loaded = [...loadedDomains].sort();
-        await execution.trace("tools.loaded", {
-          domains: loaded,
-          offered: fresh.tools.length,
-        });
-        return {
-          loaded,
-          offered: fresh.tools.length,
-          ...(unavailable.length
-            ? {
-                unavailable,
-                note: "These domains are not connected in this deployment; tell the user rather than retrying.",
-              }
-            : {}),
-        };
-      };
       const catalogue = await new SkillTools(this.db).call(user, run, {
         operation: "skill_list",
       });
@@ -1112,32 +917,6 @@ export class Assistant {
                   request.images = [...(request.images ?? []), ...input.images];
                 requestSnapshot += `\n\nUser follow-up (${input.id}):\n${input.message}`;
               }
-              // Follow-ups can need other capabilities than the first message.
-              // Each absorbed follow-up gets its own decision, so none is clipped away.
-              const followUpDomains = new Set<ToolDomain>();
-              let earlier = [
-                ...previousTurns,
-                { user: message, assistant: "", tools: [] as string[] },
-              ];
-              for (const input of this.stableTools ? [] : adopted) {
-                const picked = await pick(input.message, earlier);
-                const long =
-                  [...input.message].length >
-                  (this.picker?.config.state.messageChars ?? 0);
-                for (const d of [
-                  ...(picked ?? []),
-                  ...(!picked || long
-                    ? selectDomains({ message: input.message })
-                    : []),
-                ])
-                  if (!loadedDomains.has(d) && availableDomains.has(d))
-                    followUpDomains.add(d);
-                earlier = [
-                  ...earlier,
-                  { user: input.message, assistant: "", tools: [] },
-                ];
-              }
-              if (followUpDomains.size) await loadTools([...followUpDomains]);
               // Do not overwrite a wakeup that arrives during an awaited state read.
               const pendingKey = `${user}:${active.threadId ?? 0}`;
               const pendingVersion = this.inputVersions.get(pendingKey) ?? 0;
@@ -1177,7 +956,6 @@ export class Assistant {
         memories,
         learned,
         runtime,
-        loadTools,
         progress: progress ? (text) => progress(text, run) : undefined,
         execution,
         signal: controller.signal,
@@ -1285,10 +1063,7 @@ export class Assistant {
         const scopedTools = runtimeContext(
           this.availability,
           null,
-          undefined,
-          undefined,
-          false,
-        ).tools.filter((t) => allowed.has(t.name));
+        ).allTools.filter((t) => allowed.has(t.name));
         scopedTools.push({
           name: "responsibility_report",
           description:
@@ -1324,11 +1099,6 @@ export class Assistant {
           )
             await execution.consume("models");
           return execute(input);
-        };
-        request.loadTools = async () => {
-          throw new Error(
-            "Tools outside the confirmed responsibility are unavailable",
-          );
         };
         request.refreshContext = async () => {};
       }
@@ -1464,20 +1234,6 @@ export class Assistant {
       await event(this.db, user, run, "turn.responded", {
         interrupted: output.interrupted ?? false,
       });
-      if (shadowed)
-        void shadowed.then((predictions) =>
-          this.shadow!.record(this.db, user, run, predictions, {
-            // Predictions saw only the first message; analysis can exclude these turns.
-            interrupted:
-              output.interrupted ?? output.stopReason === "interrupted",
-            stopReason: output.stopReason ?? "answer",
-            messages: Math.max(1, consumedIds.length),
-          }),
-        );
-      // With a fixed tool list there is no pick to check; recording one would count every
-      // turn as a "cues" pick with nearly every domain unused.
-      if (!background && !this.stableTools && this.shadow?.config.shadow.picker)
-        void recordPickerCheck(this.db, user, run, domainOf);
       const approvals = (
         await this.db.query(
           `SELECT id,operation,payload FROM approvals WHERE user_id=$1 AND run_id IN ${runFamily()} AND status='pending' AND expires_at>now() ORDER BY created_at`,
@@ -1769,8 +1525,8 @@ export class Assistant {
       this.bridged = {
         key,
         tools: (
-          runtimeContext(this.availability, null, undefined, undefined, true)
-            .allTools ?? []
+          runtimeContext(this.availability, null, undefined, true).allTools ??
+          []
         )
           .filter((tool) => !notBridged(tool.name))
           .map(({ name, description, parameters }) => ({
@@ -1897,7 +1653,6 @@ function notBridged(operation: string) {
   if (
     [
       "finish_turn",
-      "tools_load",
       "agent_run",
       "job_alignment_start",
       "job_alignment_resume",

@@ -5,12 +5,10 @@
 // anything below the confidence bar, or any failure, as "unsure" so the owner is asked with
 // buttons. It never falls back to Reader.
 //
-// The model id comes from config/decisions.json (readDecisionConfig), the same source the
-// shadow decisions use, so Jev's snapshot has one source of truth. config/links.json holds
-// only the questions and thresholds.
+// The model id comes from config/decisions.json; config/links.json holds only the questions and
+// thresholds.
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { readDecisionConfig } from "./shadow.js";
 import type { Spending } from "./spending.js";
 
 const text = z.string().min(1).max(2000);
@@ -38,6 +36,15 @@ export function readLinkConfig(
   } catch (error) {
     throw new Error("Invalid bundled link config", { cause: error });
   }
+}
+
+const decisions = z
+  .object({ schemaVersion: z.literal(1), model: z.string().min(1) })
+  .strict();
+export function readDecisionConfig(
+  url: URL = new URL("../config/decisions.json", import.meta.url),
+) {
+  return decisions.parse(JSON.parse(readFileSync(url, "utf8")));
 }
 
 /** What the host read from the page. Every field is from the page itself, or null. */

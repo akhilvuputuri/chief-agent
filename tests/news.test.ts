@@ -31,10 +31,7 @@ import {
   parseFeed,
   type FeedFetcher,
 } from "../src/news-feed.js";
-import {
-  domainOf as toolDomainOf,
-  selectDomains,
-} from "../src/tool-domains.js";
+import { domainOf as toolDomainOf } from "../src/tool-domains.js";
 
 class FakeReader implements ReaderLink {
   saves: SavedArticle[] = [];
@@ -794,16 +791,8 @@ test("save keyboard is one row of numbered Save buttons within Telegram's callba
   }
 });
 
-test("news tools belong to the news domain and are cued by bulletin requests", () => {
+test("news tools belong to the news domain", () => {
   assert.equal(toolDomainOf("news_settings"), "news");
-  assert.ok(
-    selectDomains({ message: "follow stratechery in my news bulletin" }).has(
-      "news",
-    ),
-  );
-  assert.ok(
-    !selectDomains({ message: "any newsletters from my bank?" }).has("news"),
-  );
 });
 
 test("hostile feed shapes parse in linear time (unclosed or unterminated tags)", () => {

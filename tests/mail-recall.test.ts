@@ -291,13 +291,7 @@ test("gmail_recall takes plain words only and is offered only with the index", (
   assert.ok(names({ gmail: true, mailIndex: true }).includes("gmail_recall"));
   // The coordinator is offered it directly, only with the index (journal 204, Phase 2).
   const coordinator = (mailIndex: boolean) =>
-    runtimeContext(
-      { gmail: true, mailIndex },
-      null,
-      undefined,
-      undefined,
-      true,
-    );
+    runtimeContext({ gmail: true, mailIndex }, null, undefined, true);
   assert.ok(coordinator(true).tools.some((t) => t.name === "gmail_recall"));
   assert.ok(!coordinator(false).tools.some((t) => t.name === "gmail_recall"));
   assert.ok(

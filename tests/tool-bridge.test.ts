@@ -778,7 +778,6 @@ test("what can be called is every enabled tool, an agent's included, and the mod
       { web: true, calendar: true, dailySheet: true, shell: true },
       null,
       undefined,
-      undefined,
       true,
     ).tools.map((t) => t.name);
     assert.ok(!offered.includes("item_list"));
@@ -794,7 +793,6 @@ test("what can be called is every enabled tool, an agent's included, and the mod
       "file_write",
       "file_edit",
       "agent_run",
-      "tools_load",
       "work_start",
       "browser",
       "public_browser",

@@ -426,13 +426,7 @@ test("generic plugin delegation discovers agents, loads only assigned skills laz
       (await db.query("SELECT count(*)::int n FROM runtime_runs")).rows[0].n,
       2,
     );
-    const off = runtimeContext(
-      { web: false },
-      null,
-      undefined,
-      undefined,
-      true,
-    );
+    const off = runtimeContext({ web: false }, null, undefined, true);
     assert(
       !JSON.parse(off.context).agentCatalogue.some(
         (a: { type: string }) => a.type === "research",

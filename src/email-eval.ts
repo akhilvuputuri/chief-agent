@@ -897,7 +897,6 @@ export function coordinatorTools(): ToolDefinition[] {
     { gmail: true },
     null,
     undefined,
-    undefined,
     true,
   ).tools.find((t) => t.name === "skill_read");
   if (!skillRead) throw new Error("The runtime does not define skill_read");
@@ -911,7 +910,7 @@ export function coordinatorTools(): ToolDefinition[] {
  */
 export async function coordinatorContext(skill = "core/email-search") {
   const parsed = JSON.parse(
-    runtimeContext({ gmail: true }, null, undefined, undefined, true).context,
+    runtimeContext({ gmail: true }, null, undefined, true).context,
   );
   if (parsed.domainGuidance?.gmail)
     parsed.domainGuidance.gmail = parsed.domainGuidance.gmail.replaceAll(

@@ -17,6 +17,7 @@ import {
   type IndexRow,
 } from "../src/context-continuity.js";
 import { runtimeContext } from "../src/runtime.js";
+import { domainOf } from "../src/tool-domains.js";
 import type { AgentRequest } from "../src/protocol.js";
 import type { Message } from "../src/model.js";
 
@@ -80,7 +81,6 @@ function request(
       dailySheet: true,
     },
     null,
-    undefined,
     undefined,
     // As the coordinator is offered them in production: without the agents' own tools.
     true,
@@ -1131,7 +1131,8 @@ test("older history stays the same across a turn's calls as its results grow", (
   // The coordinator's core tools only: with every tool definition the fixed part leaves
   // less than the history floor under the soft budget (since the file-space tools, 22
   // November 2026), and the floor alone cannot show the allowance freezing.
-  const runtime = runtimeContext({ web: true }, null, undefined, new Set());
+  const runtime = runtimeContext({ web: true }, null);
+  runtime.tools = runtime.tools.filter((t) => !domainOf(t.name));
   const call = (results: number, historyAllowance?: number) => {
     const turn: Message[] = [user("Do the task")];
     for (let i = 0; i < results; i++)

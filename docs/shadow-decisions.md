@@ -1,5 +1,7 @@
 # Shadow decisions
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** shadow decisions are removed, with `SHADOW_DECISIONS`, the `decisions` log query and the code of the offline eval. Nothing ever acted on a record, and continuity could not be scored. `decision.shadow` rows already stored stay in Postgres; the record fields below describe them.
+
 Shadow mode lets Chief try a decision model on real messages without changing anything the owner sees. For each foreground message, the host asks Jev what it would decide, in parallel with the turn, and records the prediction next to what actually happened. It is the live counterpart of the offline [decision evals](../evals/decisions/README.md) for [issue #127](https://github.com/akhilvuputuri/chief-agent/issues/127) ([journal 50](journey/50-decision-evals.md), [journal 51](journey/51-shadow-decisions.md)).
 
 ## What is shadowed

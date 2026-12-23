@@ -198,7 +198,7 @@ test("the key is in neither a result nor an error, even when agentwatch echoes i
 
 test("it is a core read tool, offered only when the endpoint is configured", () => {
   const offered = (availability: Record<string, boolean>) =>
-    runtimeContext(availability, null, undefined, undefined, true).tools.find(
+    runtimeContext(availability, null, undefined, true).tools.find(
       (t) => t.name === "agentwatch_read",
     );
   assert.equal(offered({}), undefined);

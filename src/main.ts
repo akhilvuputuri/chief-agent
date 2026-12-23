@@ -107,10 +107,8 @@ import { connect, ensureUser, event } from "./db.js";
 import { JobTools } from "./tools.js";
 import { WebTools } from "./providers.js";
 import { Assistant } from "./agent.js";
-import { ToolPicker } from "./tool-picker.js";
 import { LinkTools } from "./links.js";
 import { LinkClassifier } from "./link-classifier.js";
-import { ShadowDecisions } from "./shadow.js";
 import { PushbackQuestion } from "./pushback.js";
 import { closeServer, server } from "./server.js";
 import { stopGateway } from "./gateway-stop.js";
@@ -1085,14 +1083,6 @@ const assistant = new Assistant(
     models: c.AGENT_BUDGET_MODEL_CALLS,
     tools: c.AGENT_BUDGET_TOOL_CALLS,
   },
-  c.TOOL_PICKER === "jev" && c.OPENROUTER_API_KEY
-    ? new ToolPicker(c.OPENROUTER_API_KEY)
-    : undefined,
-  // Shadow decisions (#127) record what Jev would decide; they never change a turn.
-  // Its own switch, so the picker can be turned off while measurement continues.
-  c.SHADOW_DECISIONS === "jev" && c.OPENROUTER_API_KEY
-    ? new ShadowDecisions(c.OPENROUTER_API_KEY)
-    : undefined,
   // The pushback signal for the nightly learner (journal 252). An unreadable config
   // disables it instead of stopping the gateway.
   c.PUSHBACK_SIGNAL === "jev" && c.OPENROUTER_API_KEY
@@ -1105,8 +1095,6 @@ const assistant = new Assistant(
         }
       })()
     : undefined,
-  // A fixed tool list keeps the cached prompt prefix stable (journal 107).
-  c.TOOL_PICKER === "all",
 );
 if (browserTool) {
   // The sidecar is refreshed separately from gateway releases, so ask it now and then.

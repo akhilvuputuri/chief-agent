@@ -51,6 +51,9 @@ Severity labels:
 - A new `db/NNN_*.sql` uses the next free number on `main`. It also needs its line in `compose.yaml`, a `scripts/deploy-*.py` rollout script modelled on the latest one, and that script's test. Without them every later release is refused.
 - A new config file is copied in the Dockerfile; `tests/dockerfile-config.test.ts` enforces this.
 - A change to `config/tool-picker.json` gets matching scenarios in `evals/picker`, and `kite run eval:picker` must run by hand before merge.
+
+  > **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** the picker and its eval are removed; this item no longer applies.
+
 - A feature that needs a migration does not fail on every turn while the migration is pending.
 
 ## Tests

@@ -21,6 +21,8 @@ Other reviewed policy files already in the repo:
 - `config/decisions.json`: the shadow decisions.
 - `config/reasoning-effort.json`: Jev's reasoning-effort question, thresholds and escalation schedule ([reasoning effort](reasoning-effort.md)).
 
+  > **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `config/decisions.json` now holds only the Jev model id that link classification uses, and nothing reads `config/tool-picker.json`. `TOOL_PICKER` and `SHADOW_DECISIONS` are no longer settings: `config/runtime.json` refuses them, and an environment that still carries one starts normally and ignores it. Compose never passed either.
+
   > **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** the file now holds the fixed effort of conversation turns (`coordinator`) and the pushback question. In `config/runtime.json`, `PUSHBACK_SIGNAL` replaces `EFFORT_PICKER`; like it, Compose does not pass it, so the file is authoritative. `AGENT_REASONING_EFFORT` is still passed by Compose and accepts only `medium`; nothing reads it.
 
 ## `config/runtime.json`

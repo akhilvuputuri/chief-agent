@@ -185,6 +185,9 @@ Nothing unchecked is passed on as a quote, link or ref. A salvaged finding keeps
 ## What an agent may do
 
 - **Tools.** Only the definition's tools, intersected with what the registry grants and what is connected. Some operations can never be granted (`NEVER_GRANTED` in `src/plugins.ts`): `agent_run`, report operations, `finish_turn`, `tools_load`, job alignment, work-task control, `memory_set` and skill drafting or activation.
+
+  > **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `tools_load` no longer exists.
+
 - **Authorization.** Each child call goes through `executeAgent` in `src/agent.ts`. The host checks the call against the tool list it recorded in the child's `agent.child_started` event, not against anything the child sends. Then it runs through the same dispatcher, uncertain-write guard and journal as Chief's own calls.
 - **Writes and approvals.** Domain agents can write where their domain allows it. Approval rules do not change: a Calendar draft still needs the owner's Telegram button, and a role deletion still needs `/approve`. Approvals carry the child's run ID. `runFamily` in `src/run-family.ts` makes the coordinator's approval checks, pending-reply state and record context include its children. So Chief's turn ends `awaiting_approval` and the notice is delivered.
 - **No recursion.** An agent cannot start another agent.

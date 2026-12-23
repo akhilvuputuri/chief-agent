@@ -199,7 +199,6 @@ type ContextSelection = {
  */
 export const STABLE_RUNTIME_KEYS = [
   "availability",
-  "toolDomains",
   "domainGuidance",
   "gatheringWorkflow",
   "agentCatalogue",

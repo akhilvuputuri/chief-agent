@@ -9,7 +9,7 @@ const everything = (shellHome: boolean) =>
     get: (_, key) => (key === "shellHome" ? shellHome : true),
   });
 const context = (shellHome = true) =>
-  runtimeContext(everything(shellHome), null, undefined, undefined, true) as {
+  runtimeContext(everything(shellHome), null, undefined, true) as {
     tools: Tool[];
     allTools: Tool[];
   };

@@ -42,6 +42,8 @@ A run's span ID is derived from its run ID (as the backfill derives it), so a sp
 
 Not traced yet: Jev decisions and other direct model calls (`effort.ts`, `tool-picker.ts`, `shadow.ts`), embeddings and coding jobs. Spans of runs that are still open when the process stops are lost; their children then show as orphans.
 
+> **Update, 24 December 2026 ([journal 259](journey/259-remove-shadow-and-picker.md)):** `tool-picker.ts` and `shadow.ts` are removed.
+
 ## Memory
 
 What Chief remembers and what each prompt held, as GenAI memory spans that agentwatch shows on its Memory page and on each model call ([agentwatch's design notes](https://github.com/akhilvuputuri/agentwatch/blob/main/docs/design.md#memory)):

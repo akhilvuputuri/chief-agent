@@ -297,7 +297,6 @@ test("U1 real runtime reads one admitted email, applies parcel provenance, resol
                 "conversation_read",
                 "memory_set",
                 "gmail_thread",
-                "tools_load",
               ].includes(t.name),
             ),
           );
@@ -709,7 +708,7 @@ test("quiet hours respect overnight boundaries, and deterministic meeting urgenc
   );
 });
 test("capability off offers no responsibility tools or domain catalogue", () => {
-  const runtime = runtimeContext({ web: false }, null, undefined, new Set());
+  const runtime = runtimeContext({ web: false }, null);
   assert.ok(!runtime.tools.some((t) => t.name.startsWith("responsibility_")));
   assert.doesNotMatch(runtime.context, /responsibilit/);
   assert.ok(

@@ -511,20 +511,8 @@ test("the browser agent holds this one tool and nothing that reads owner data", 
 });
 
 test("Chief is never offered the browser directly, and the agent appears only when connected", () => {
-  const on = runtimeContext(
-    { publicBrowser: true },
-    null,
-    undefined,
-    undefined,
-    true,
-  );
-  const off = runtimeContext(
-    { publicBrowser: false },
-    null,
-    undefined,
-    undefined,
-    true,
-  );
+  const on = runtimeContext({ publicBrowser: true }, null, undefined, true);
+  const off = runtimeContext({ publicBrowser: false }, null, undefined, true);
   const names = (tools: { name: string }[]) => tools.map((t) => t.name);
   assert.ok(!names(on.tools).includes("public_browser"));
   assert.ok(names(on.allTools).includes("public_browser"));

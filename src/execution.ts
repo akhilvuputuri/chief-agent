@@ -52,7 +52,6 @@ export const readOperations = new Set([
   "mcp_read",
   "mcp_operation",
   "study_list",
-  "tools_load",
   "finish_turn",
   "feed_read",
   "conversation_search",
@@ -180,7 +179,6 @@ const inOrder = new Set([
   "job_alignment_resume",
   "job_alignment_read",
   // They change what the loop does next.
-  "tools_load",
   "finish_turn",
   "agent_report",
   "research_report",

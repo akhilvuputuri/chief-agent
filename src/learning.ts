@@ -1658,7 +1658,7 @@ export class Learner {
    * The reply the owner received: the newest final answer of these runs (a turn's one run, or
    * all of a task's). Text beside a tool call is progress, not the reply. A long answer is
    * followed by a "[Saved answer details: …]" pointer for the model's own use, which is not
-   * the reply either; history search, open loops and the tool picker skip it in the same way.
+   * the reply either; history search, open loops and the pushback question skip it in the same way.
    * Everything here that needs a reply reads it through this.
    */
   private async replyOf(user: string, runIds: string[]) {

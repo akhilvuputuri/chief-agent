@@ -286,20 +286,6 @@ test("a PR that needs operator work still gets its review feedback fixed first",
   assert.match((await inbox(f))[0].text, /the index is missing/);
 });
 
-test("a tool-picker change tells the owner to run the picker eval before merging", async (t) => {
-  const f = await fixture(t, undefined, ["config/tool-picker.json"]);
-  await f.auto.tick();
-  f.setInspection({ checks: "passed" });
-  await f.auto.tick();
-  assert.equal((await f.job()).stage, "awaiting_merge_approval");
-  const card = (
-    await f.db.query(
-      "SELECT payload FROM coding_events WHERE job_id=$1 AND payload ? 'merge'",
-      [f.id],
-    )
-  ).rows[0].payload;
-  assert.match(card.summary, /Before merging:\*\* run `kite run eval:picker`/);
-});
 test("dependency and image changes are called out separately on the Merge card", async (t) => {
   const f = await fixture(t, undefined, [
     "package-lock.json",
