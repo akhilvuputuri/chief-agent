@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "../db.js";
 import type { BrowserClient } from "../gathering/browser-client.js";
 import { BrowserCommandError } from "../tool-errors.js";
+import { botCheckPage } from "../providers.js";
 import {
   BROWSER_AGENT,
   PAGE_TEXT_LIMIT,
@@ -64,6 +65,13 @@ export class PublicBrowser {
         ...page,
         noSource:
           "This session ran a script, so this text cannot be cited as the site's own words.",
+      };
+    // A bot check is not the site's page: it is shown, but never stored or citable (journal 219).
+    if (botCheckPage(text))
+      return {
+        ...page,
+        blocked:
+          'This is a bot check ("verify you are human"), not the page, so nothing was read and it cannot be cited. Do not solve it; use another source, or tell the owner the site blocked the read.',
       };
     // Paging through a long page must not store its whole text once per page.
     const stored = await this.db.query(

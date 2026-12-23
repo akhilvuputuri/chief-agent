@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "./helpers/pglite.js";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FileSpace } from "../src/file-space.js";
 import { telegram } from "../src/telegram.js";
 import { readConfig } from "../src/config.js";
 import { Assistant } from "../src/agent.js";
@@ -323,6 +326,7 @@ test("photos and PDF documents reach the agent as bounded, owner-scoped attachme
       "Second page: TypeScript, Postgres.",
     ]),
     "documents/file_3.pdf": minimalPdf([" "]),
+    "documents/file_4.docx": new Uint8Array(Buffer.from("PK-fake-docx")),
   };
   bot.api.config.use(async (_prev, method, payload) => {
     if (method === "getMe")
@@ -337,6 +341,7 @@ test("photos and PDF documents reach the agent as bounded, owner-scoped attachme
         photo: "photos/file_1.jpg",
         pdf: "documents/file_2.pdf",
         scanned: "documents/file_3.pdf",
+        doc: "documents/file_4.docx",
         evil: "../secret",
       }[id];
       return {
@@ -537,6 +542,223 @@ test("photos and PDF documents reach the agent as bounded, owner-scoped attachme
       ["image.received", "document.extracted", "document.unreadable"],
     );
     assert.equal(events[1].data.pages, 2);
+
+    // With a home, what the owner sends is kept in ~/inbox and the model is told where:
+    // a file of any type reaches Chief, and nothing is turned away for its type.
+    const home = await mkdtemp(join(tmpdir(), "chief-inbox-"));
+    try {
+      (tools as { files: FileSpace }).files = new FileSpace(undefined, home);
+      const inbox = join(home, "inbox");
+      await bot.handleUpdate(
+        update(11, {
+          caption: "Keep this",
+          photo: [
+            {
+              file_id: "photo",
+              file_unique_id: "b",
+              width: 9,
+              height: 9,
+              file_size: 12,
+            },
+          ],
+        }),
+      );
+      assert.equal(requests.length, 3);
+      assert.ok(
+        requests[2].message.includes(
+          `The image file itself is saved at ${join(inbox, "photo.jpg")} in your home directory`,
+        ),
+      );
+      assert.equal(requests[2].images.length, 1);
+      assert.equal(
+        (await readFile(join(inbox, "photo.jpg"))).toString("latin1"),
+        "\xff\xd8fake-jpeg",
+      );
+
+      await bot.handleUpdate(
+        update(12, {
+          caption: "Summarise my CV",
+          document: {
+            file_id: "pdf",
+            file_unique_id: "upd2",
+            file_name: "cv.pdf",
+            mime_type: "application/pdf",
+            file_size: 900,
+          },
+        }),
+      );
+      assert.equal(requests.length, 4);
+      assert.match(
+        requests[3].message,
+        /sourceId=[0-9a-f-]{36}\. The PDF itself is saved at /,
+      );
+      assert.ok(requests[3].message.includes(join(inbox, "cv.pdf")));
+      assert.match(requests[3].message, /--- Page 2 ---/);
+
+      // A scanned PDF is no longer turned away: Chief gets the file and says what it can do.
+      await bot.handleUpdate(
+        update(13, {
+          document: {
+            file_id: "scanned",
+            file_unique_id: "s2",
+            file_name: "scan.pdf",
+            mime_type: "application/pdf",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, 5);
+      assert.match(
+        requests[4].message,
+        /^The user sent this file without a caption\.\n\n\[Attached file: scan\.pdf \(application\/pdf, 1 KB\)\. A PDF of 1 pages with no selectable text/,
+      );
+      assert.ok(requests[4].message.includes(join(inbox, "scan.pdf")));
+
+      // Any other type is saved and handed over, not refused.
+      const before = replies.length;
+      await bot.handleUpdate(
+        update(14, {
+          caption: "Tidy these notes",
+          document: {
+            file_id: "doc",
+            file_unique_id: "d2",
+            file_name: "notes.docx",
+            mime_type:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, 6);
+      assert.match(
+        requests[5].message,
+        /^Tidy these notes\n\n\[Attached file: notes\.docx \(application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document, 1 KB\)\. It is saved at /,
+      );
+      assert.match(requests[5].message, /read it with the shell/);
+      assert.equal(
+        (await readFile(join(inbox, "notes.docx"))).toString(),
+        "PK-fake-docx",
+      );
+      assert.deepEqual(replies.slice(before), ["Seen"]);
+
+      // The same name again is kept beside the first, not over it.
+      await bot.handleUpdate(
+        update(15, {
+          document: {
+            file_id: "doc",
+            file_unique_id: "d3",
+            file_name: "notes.docx",
+            mime_type: "application/msword",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.ok(requests[6].message.includes(join(inbox, "notes (2).docx")));
+      assert.deepEqual((await readdir(inbox)).sort(), [
+        "cv.pdf",
+        "notes (2).docx",
+        "notes.docx",
+        "photo.jpg",
+        "scan.pdf",
+      ]);
+      assert.equal(
+        (
+          await pg.query(
+            "SELECT count(*)::int AS n FROM events WHERE type='file.received'",
+          )
+        ).rows[0]!.n,
+        2,
+      );
+      // The scanned PDF is recorded as unreadable only, as it was when it was refused.
+      assert.deepEqual(
+        (
+          await pg.query(
+            "SELECT type FROM events WHERE type LIKE 'document.%' ORDER BY id",
+          )
+        ).rows.map((r: any) => r.type),
+        [
+          "document.extracted",
+          "document.unreadable",
+          "document.extracted",
+          "document.unreadable",
+        ],
+      );
+
+      // A file larger than Telegram serves is refused with that reason, before any download.
+      const downloads = fetched.length;
+      await bot.handleUpdate(
+        update(16, {
+          document: {
+            file_id: "doc",
+            file_unique_id: "d4",
+            file_name: "huge.docx",
+            mime_type: "application/msword",
+            file_size: 30 * 1024 * 1024,
+          },
+        }),
+      );
+      assert.equal(requests.length, 7);
+      assert.match(
+        replies.at(-1)!,
+        /^huge\.docx is 30\.0 MB, and Telegram lets me download files of at most 20\.0 MB/,
+      );
+      assert.equal(fetched.length, downloads);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+
+    // A home that cannot be written: each file is handled as it is without a home.
+    const broken = await mkdtemp(join(tmpdir(), "chief-inbox-"));
+    try {
+      await writeFile(join(broken, "inbox"), "not a directory");
+      (tools as { files: FileSpace }).files = new FileSpace(undefined, broken);
+      const before = requests.length;
+      await bot.handleUpdate(
+        update(21, {
+          document: {
+            file_id: "doc",
+            file_unique_id: "d5",
+            file_name: "notes.docx",
+            mime_type: "application/msword",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, before);
+      assert.match(replies.at(-1)!, /I can read photos, image files/);
+      await bot.handleUpdate(
+        update(22, {
+          document: {
+            file_id: "scanned",
+            file_unique_id: "s3",
+            file_name: "scan.pdf",
+            mime_type: "application/pdf",
+            file_size: 400,
+          },
+        }),
+      );
+      assert.equal(requests.length, before);
+      assert.match(replies.at(-1)!, /no selectable text/);
+      await bot.handleUpdate(
+        update(23, {
+          caption: "And this",
+          photo: [
+            {
+              file_id: "photo",
+              file_unique_id: "b",
+              width: 9,
+              height: 9,
+              file_size: 12,
+            },
+          ],
+        }),
+      );
+      assert.equal(requests.length, before + 1);
+      assert.match(requests.at(-1).message, /^And this\n\n\[Attached image/);
+      assert.doesNotMatch(requests.at(-1).message, /saved at/);
+    } finally {
+      await rm(broken, { recursive: true, force: true });
+    }
   } finally {
     globalThis.fetch = originalFetch;
     await pg.close();

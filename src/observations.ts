@@ -2,11 +2,21 @@ const DEFAULT_LIMITS = { field: 8000, total: 12000 };
 // Email reads return whole messages, attachment text and a full search page by design
 // (src/gmail.ts bounds each result below `total`); every other tool keeps the default limits.
 const EMAIL_LIMITS = { field: 20_000, total: 110_000 };
+// The shell bounds its own result: the first 12,000 and last 4,000 characters of each stream,
+// with the file that holds the rest named after them (src/shell-tool.ts). Under the default
+// limits a longer output reached the model as the first 10,000 characters of the serialised
+// result, without the end of the output or the file's name (journal 224). This total is
+// above what two full streams serialise to, so the result is never cut a second time.
+const SHELL_LIMITS = { field: 8000, total: 220_000 };
+// file_read shows at most 50,000 characters as serialised (src/home-files.ts).
+const FILE_READ_LIMITS = { field: 60_000, total: 70_000 };
 const LIMITS: Record<string, { field: number; total: number }> = {
   gmail_search: EMAIL_LIMITS,
   gmail_thread: EMAIL_LIMITS,
   gmail_read: EMAIL_LIMITS,
   gmail_attachment: EMAIL_LIMITS,
+  shell: SHELL_LIMITS,
+  file_read: FILE_READ_LIMITS,
 };
 /** Longest payload field and serialised result an operation's projection keeps whole. */
 export function projectionLimits(operation: string) {

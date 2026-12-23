@@ -1,10 +1,218 @@
-## A review comment keeps its identity when a push makes it outdated (3 December 2026)
+## A review comment keeps its identity when a push makes it outdated, and an approval is not feedback (23 December 2026)
 
-- **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`. The text delivered to the coder is unchanged.
-- **Why.** GitHub rewrites a review comment's `line` on later pushes (null when the comment becomes outdated, a new number when lines above it shift), so a comment the coder had just fixed came back under a new id and started another feedback round: 3 of the 6 rounds on coding job `8966bd0f` (PR 535). See [journal 216](journey/216-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
-- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was still on the line it was written against keeps its id; one delivered after it had moved or become outdated, in a thread still unresolved, would be sent once more (no open coding PR has one). No cap, wait or round count was added. No database or Compose change.
-- **Not measured.** A production job after the fix; what the three repeat rounds cost.
+- **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`; the text delivered to the coder is unchanged. A review whose state is `APPROVED` is left out of the feedback; `COMMENTED` and `CHANGES_REQUESTED` reviews and inline comments are read as before.
+- **Why.** GitHub rewrites a review comment's `line` on later pushes, so a comment the coder had just fixed came back under a new id and started another round; and an approval with a body started a round that changed nothing. Measured on production, 16 November to 12 December: 8 such rounds across 4 jobs, $2.86 (15% of coding spend), 714 s of box time and 8 boots. See [journal 242](journey/242-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was on the line it was written against keeps its id. Trusted feedback, the unresolved-thread gate and the Merge card are unchanged. No cap, wait or round count was added. No database or Compose change.
+- **Open across the release.** PRs 517 and 535 have only resolved threads and no approvals (read 23 December), so nothing of theirs is delivered again.
+- **Not measured.** A production job after the fix.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+
+## A coding job can ask, answer and be read whole (13 December 2026)
+
+- **Code.**
+  - The coder's instructions (`coding_runtime_pi/src/runtime.ts`) no longer forbid asking about a plan: it builds without asking unless the owner's request asks to see a plan first.
+  - A done report may carry `threads`, the coder's answer to each review thread. Once CI has passed on the PR's head, `CodingAutomation.answerThreads` (`src/coding/automation.ts`) posts the replies and resolves the threads the coder marked, each answer once, from `thread-answer:` events.
+  - Cards show the coder's summary and question whole.
+  - `inspect` (`src/coding/github-automation.ts`) no longer reads the "Devin Review" status; CI on the exact head decides.
+- **Why.** A review of coding job cd6b97b4 (PR 584) found the job could not show a plan the owner asked for, lost a question to a cut, was reported as passed by a review that never ran, and waited eleven hours on review threads nothing could close. The owner asked for the fixes and decided on 13 December to take Devin out of the gate. See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md).
+- **Review.** Independent review (Claude Opus 5.5) asked for changes on the first version (it could resolve again a thread a person had reopened, and could drop a later answer), approved `57d4e643` with one more case to fix, approved `1b9378d5`, and approved the final `e4d054f6`. The merged head differs from that only by a docs-only change on main.
+- **Release.** [PR 586](https://github.com/akhilvuputuri/chief-agent/pull/586) merged as `8c519aad`; it went out in `1dfd6f6d` (`checks` run 49072961110, `release` run 49073350903). The worker image `sha256:5c55ed31…` (`pi-coding-worker-image` run 49072671060) was pinned by [PR 592](https://github.com/akhilvuputuri/chief-agent/pull/592), merged as `5f8fe019`; it went out in `e191b88e` (`checks` run 49074827875, `release` run 49075238951). Both times the release for the merge commit itself stopped because main had already moved. No database or Compose change.
+- **Worker images.** `previousImages` keeps `537f6c79` and `90cb1dcc`. The pin's reviewer found that dropping `90cb1dcc` can stop the gateway from starting if a job on it is active at the restart, and the host was not read.
+- **Not read.** The host: SSH was refused in the releasing session.
+- **Not measured.** A real job using any of this; whether GitHub lets Chief's App resolve a review thread.
+- **Rollback.** A host rolled back to before `8c519aad` refuses the saved state of a job whose worker has written `threads`; close such jobs first.
+
+## Hydrogen stands in for Haiku on the Gemini step (13 December 2026)
+
+- **Config.** `config/model-policy.json` maps `google/gemini-4-hydrogen` → `gemini-4-hydrogen` ($1.50 input, $7.50 output, $0.075 cached read per million tokens, reported list prices) under `providers.gemini.models`, and Haiku 5.5's stand-in is now Hydrogen. Opus and Sonnet keep Neon.
+- **Why.** The owner decided it on 13 December, after the review noted that Neon is about 30 times Haiku's list price and Haiku is the default tier for child agents; Hydrogen is about 15 times. See the dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration).
+- **Review.** Independent review (Claude Opus 5.5) approved head `bac3abb5`.
+- **Release.** [PR 591](https://github.com/akhilvuputuri/chief-agent/pull/591) merged as `1dfd6f6d`; `checks` run 49072961110 and `release` run 49073350903 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file names `1dfd6f6d`; the deployed policy has both Gemini models and the three stand-ins; `model.routes` shows `geminiKey: false`, the main, standard, fast, judge and media routes on `anthropic-direct` and the second judge on `openrouter`.
+- **Inert, and not measured.** No Gemini key reaches the gateway, and neither Neon nor Hydrogen has been called on the real API.
+
+## Gemini direct provider and the provider chain (13 December 2026)
+
+- **Code.** `src/gemini.ts` is a direct adapter for the Gemini Developer API (`streamGenerateContent`, Google AI Studio key). `src/model-router.ts` gives each model an ordered chain, Anthropic direct, Gemini direct, OpenRouter; only a failure before any output moves on, and each direct provider has its own cooldown. `config/model-policy.json` maps `google/gemini-4-neon` under `providers.gemini` and names it as the stand-in for the three Claude slugs. `MODEL_PROVIDER` gains `gemini`, which starts the chain at Gemini.
+- **Why.** The owner asked on 13 December for Gemini as a third pathway, in the order Anthropic, Gemini, OpenRouter, with an easy switch. See [journal 239](journey/239-gemini-direct-provider.md) and [model providers](model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026).
+- **Review.** Independent review (Claude Opus 5.5) asked for one change at `64656f06` (the Gemini cooldown was keyed by the requested slug, not the model that serves the step) and approved heads `e480ce54`, `434dea5e` and `59d4b83a`.
+- **Release.** [PR 588](https://github.com/akhilvuputuri/chief-agent/pull/588) merged as `f6023fe3`; `checks` run 49067690367 and `release` run 49068088217 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file and the running gateway name `f6023fe3`; `model.routes` shows `geminiKey: false` and the same routes as before.
+- **Inert.** Compose does not pass `GEMINI_API_KEY`. Enabling needs one Compose line and the key in the host's `.env` through a reviewed operator rollout, which is prepared on branch `ops/gemini-key-rollout` and not merged.
+- **Not measured.** Any call to the real Gemini API. The adapter is tested with mocked responses only; the list of what a live check must confirm is in the journal.
+- **Known limits.** Pi coding jobs need a direct Anthropic route, so `MODEL_PROVIDER=gemini` stops Pi coding. Haiku 5.5's stand-in is Neon, about 30 times Haiku's list price. The computed cost does not model the cache-write charge Google announced for 12 January 2027.
+
+## A routine's command may stop its own routine (13 December 2026)
+
+- **Code.** `RoutineTools.call` in `src/routines.ts` allows a `routine_update` from a routine's command on its own routine, and nothing else from a command with no turn. `RoutineScheduler` keeps a command's output when that command stopped its own routine. `src/runtime.ts` tells the model. `evals/replay/run.ts` reports a scenario stopped by its own spending ceiling as such.
+- **Why.** The replay run of 8 December found that a finished check could not switch itself off, and the owner decided on 13 December to allow it. A live run then showed the message was lost when a script reported and stopped in one run. See [journal 237](journey/237-a-command-stops-its-own-routine.md).
+- **Review.** Independent review (Claude Opus 5.5) found the code correct at head `68fcbff6` and asked for two corrections to the journal; it approved head `bc8a9d3e`.
+- **Release.** [PR 585](https://github.com/akhilvuputuri/chief-agent/pull/585) merged as `f6eca1bd`; `checks` run 49065140629 and `release` run 49065479527 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error; the running gateway names `f6eca1bd` and its built code has the new rule.
+- **Not measured.** A routine in production stopping itself.
+- **Known limits.** The allowance is the whole of `routine_update` on the routine's own routine, the command included. If a command changes its routine and the owner then stops the routine during the same run, the command's output is still acted on once.
+
+## A stand-in for Telegram (8 December 2026)
+
+- **Code.** `TELEGRAM_API_ROOT` (optional, `src/config.ts`) sets the Bot API's address, used when building the bot and for file downloads (`src/telegram.ts`). `evals/replay/fake-telegram.ts` is a stand-in Bot API, and the replay world can start Chief's real bot and polling loop against it (`evals/replay/world.ts`, `--telegram` in `run.ts`). `tests/telegram-self-test.test.ts` has four tests with a scripted model.
+- **Why.** The owner asked on 8 December for a way to test Chief through Telegram without testing by hand, and chose this first. See [journal 236](journey/236-a-stand-in-for-telegram.md).
+- **Results.** The four tests pass in the ordinary checks. One live run of the six replay scenarios through the stand-in passed 6 of 6 for $0.69.
+- **Review.** Independent review (Claude Opus 5.5) approved head `57587b09` with three notes on wording, and approved head `9a1fc1d1` with them taken.
+- **Release.** [PR 582](https://github.com/akhilvuputuri/chief-agent/pull/582) merged as `57eb610e`; `checks` run 47986442280 and `release` run 47987089868 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. The new setting is unset in the running gateway.
+- **Found by the live run, not changed.** A routine's command cannot change or cancel its own routine; the question is with the owner.
+- **Known limits.** It shows nothing that only real Telegram does. Voice notes, cards other than a watch's, and the gateway's own code for sending background messages are not covered.
+
+## A restart keeps a watch's check that had not begun (8 December 2026)
+
+- **Code.** `recoverRuntime` in `src/execution.ts` no longer excludes a watch's investigation from the background tasks it keeps at start-up. One that was launched and had not started stays queued; one under way is paused as before.
+- **Why.** A paused investigation blocks its watch from starting another until the owner continues or cancels it, so a release could stop a watch. The owner decided on 8 December that watches should keep working. See [journal 235](journey/235-a-restart-keeps-a-watchs-check.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `558980bd`, asked for one sentence in the journal to be corrected, and approved head `803e5584`.
+- **Release.** [PR 580](https://github.com/akhilvuputuri/chief-agent/pull/580) merged as `797064a2`; `checks` run 47978396095 and `release` run 47979034787 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. Nothing was queued at that restart.
+- **Not measured.** A release that keeps a watch's investigation.
+
+## Older conversation from the cache (7 December 2026)
+
+- **Code.** `src/context.ts` puts the exchange index just before the owner's message and returns `cacheBreaks`, the end of older history and of the previous exchange; `translate` (`src/anthropic.ts`) and `cacheHints` (`src/model.ts`) mark them. Both routes use four explicit marks: the opening system message, the two breaks and the last block before the state message. The owner-message mark and OpenRouter's top-level mark are gone.
+- **Why.** The index changes every turn and sat ahead of older history, so each new owner message wrote older history and the previous exchange to the cache again. See [journal 234](journey/234-older-conversation-from-the-cache.md).
+- **Tests.** `tests/context-cache.test.ts` builds two consecutive owner messages through `HistoryStore`, `context()` and both adapters and checks the prefix at turn N's end-of-exchange mark equals the prefix at turn N+1's end-of-older-history mark. `evals/context` visibility mode was unchanged (31/36 visible, 36/36 reachable).
+- **Review.** Independent review (Claude Opus 5.5) approved head `8ba12005` and asked for two limits to be documented (steered messages, groups skipped near the allowance); it approved the follow-up head `92d54f51`.
+- **Release.** [PR 577](https://github.com/akhilvuputuri/chief-agent/pull/577) merged as `2d582259`; `checks` run 47795468483 and `release` run 47796367970 succeeded; `release:status` reports the exact commit deployed with startup health passed. An ordinary release: no database or Compose change.
+- **Not read.** Production logs: the log reader was refused in the releasing session (invalid security token).
+- **Not measured.** Cache reads after the release; an effort change between messages still misses.
+
+## A replay suite (5 December 2026)
+
+- **Code.** `evals/replay`: a whole Chief on synthetic ground (`world.ts`), six scenarios checked from their outcomes (`scenarios.ts`) and a paid runner with a spending ceiling (`run.ts`, `kite run eval:replay`). `tests/replay-eval.test.ts` runs the scenarios against scripted models. Nothing under `src/` changed.
+- **Why.** The upgrade plan's Phase 7: run the requests Chief got wrong again, automatically. The owner approved the paid suite (D10) on 5 December. See [journal 233](journey/233-a-replay-suite.md).
+- **Results.** Two full runs on `anthropic/claude-opus-5.5` passed 6 of 6, at about $0.65 a run; about $1.48 was spent in all. One earlier single run of `file-undo` failed on an error whose cause was not captured.
+- **Review.** Independent review (Claude Opus 5.5) approved head `dea5ec08` and asked for one fix, a check that could pass on the wrong wording; it approved the fix at head `484d2b95`.
+- **Release.** [PR 575](https://github.com/akhilvuputuri/chief-agent/pull/575) merged as `0d67a927`; `checks` run 47507531342 and `release` run 47507943838 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error.
+- **Not measured.** A pass rate over many runs; the same scenarios on the code before 2 December.
+
+## The restart log line carries the count of kept tasks (5 December 2026)
+
+- **Code.** `keptQueuedTasks` is in the operational log's field list (`src/ops-log.ts`), so `runtime.recovered` writes it.
+- **Why.** The release of PR 573 logged the line without the count: the log writes only fields its list names. See [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md).
+- **Review.** Independent review (Claude Opus 5.5) found the fix right and asked for evidence that nothing had been queued at PR 573's restart, which the log line could not show. Database counts were read and recorded; it approved head `2784a629`.
+- **Release.** [PR 574](https://github.com/akhilvuputuri/chief-agent/pull/574) merged as `e5e59664`; `checks` run 47506033516 and `release` run 47506449008 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. The line carried `keptQueuedTasks` 0 and no `dropped` field.
+
+## A restart keeps background work that had not begun (5 December 2026)
+
+- **Code.** `recoverRuntime` in `src/execution.ts` leaves a background task queued at start-up when it had not started: status queued, no pass run and no run attached. Everything else is paused as before.
+- **Why.** Every release paused every background task, so a routine's occurrence or a `chief wake` turn queued just before one never ran. The owner decided the change on 5 December. See [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md).
+- **Review.** Independent review (Claude Opus 5.5) requested one correction to the journal (what happens to a paused watch) and approved head `f2ea7f98`.
+- **Release.** [PR 573](https://github.com/akhilvuputuri/chief-agent/pull/573) merged as `81d7ff13`; `checks` run 47504648193 and `release` run 47505071648 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning or error. Nothing was queued at that restart: the database shows no background task created in the hour before it and none whose first run came after it.
+- **Found on the host.** The start-up line did not carry `keptQueuedTasks`: the log's field list did not name it, so it was dropped. Corrected in `src/ops-log.ts`, not yet released.
+- **Not measured.** A release that keeps a queued task.
+- **Known limit.** A release still pauses a watch's investigation, and that watch starts no new one until the owner continues or cancels it.
+
+## A routine command's tool calls in the traces (4 December 2026)
+
+- **Code.** `bridgeCall` in `src/agent.ts` starts a trace for the run the host creates when a routine's command first calls a tool, under the service `chief-command`; the scheduler in `src/routines.ts` ends it when the command returns.
+- **Why.** Those calls were recorded in the database and dropped from the trace export, since the run never had a trace. See [journal 231](journey/231-a-commands-calls-in-the-traces.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `dfbd30f1` with nothing to fix.
+- **Release.** [PR 570](https://github.com/akhilvuputuri/chief-agent/pull/570) merged as `d482a618`; `checks` run 47213767841 and `release` run 47214895802 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning.
+- **Not measured.** A trace of a routine's command in production.
+- **Known limit.** Calls from a job a command left running after it returned are not exported, or are exported without their run's span.
+
+## What is waiting on the owner, as a tool (3 December 2026)
+
+- **Code.** `open_loops`, a read tool (`src/tools.ts`, `src/protocol.ts`): it returns the coding jobs that need the owner, the monitoring proposals never confirmed and Chief's own unanswered questions, the same lists a conversation turn is shown.
+- **Why.** Only a conversation turn was shown these, so a scheduled check could not see them. A routine's run can now read them, and a routine's command can with `chief tool open_loops` and no model turn. See [journal 230](journey/230-what-is-waiting-as-a-tool.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `e04c5c3e` with nothing to fix.
+- **Release.** [PR 568](https://github.com/akhilvuputuri/chief-agent/pull/568) merged as `f1b272cd`; `checks` run 47116124893 and `release` run 47117013923 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning.
+- **Not measured.** The tool called in production. No proactive check exists yet: it is a routine Chief creates when asked, and how often is the owner's decision D9.
+
+## A weekly report of how Chief is doing (3 December 2026)
+
+- **Code.** `scripts/weekly-signals.sql` and `tests/weekly-signals.test.ts`: eight read-only queries over the last eight weeks (how turns ended, calls that did not succeed by tool and code, owner messages that signal a miss, replies that push work back, use of the shell, file tools and `chief` commands). It prints no text. No runtime code. See [journal 229](journey/229-weekly-signals.md).
+- **Review.** Independent review (Claude Opus 5.5) requested changes on head `f5899037` (a turn that never replied was counted with the reply before it), then approved `d0077bde`.
+- **Merged.** [PR 567](https://github.com/akhilvuputuri/chief-agent/pull/567) as `72040e19`; `checks` run 47109361722 and `release` run 47110222697 succeeded, redeploying the same application.
+- **First run.** Read-only against production on 3 December. Keep its output off the repository.
+
+## A command asks for a turn (3 December 2026)
+
+- **Code.** `commandWaker` in `src/tool-bridge.ts` and `chief wake` in `bin/chief`: a command queues a background turn of Chief's own whose request is the script's text. Such a run is treated as a routine's run is (`src/agent.ts`, `src/routines.ts`, `src/main.ts`): quiet on the way, allowed to finish with nothing sent, its task done once it has answered, its reply labelled.
+- **Why.** Only a routine's command could start a model turn, by printing. A job left running from a conversation could not have Chief look at its result. See [journal 228](journey/228-a-command-asks-for-a-turn.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `6fcda991` with notes, then the corrected head `907cad49`.
+- **Release.** [PR 565](https://github.com/akhilvuputuri/chief-agent/pull/565) merged as `a6c420d8`; `checks` run 47104769259 and `release` run 47105535036 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning. The `chief` command in the container has `wake`.
+- **Not measured.** A wake from a command in production.
+- **Known limits.** A restart pauses queued and running background tasks, so a wake can be lost. A woken turn that does not end with an answer stays paused.
+
+## A command tells the owner something (3 December 2026)
+
+- **Code.** `commandNotifier` in `src/tool-bridge.ts` and `chief notify` in `bin/chief`: a command sends the owner one message through the bridge and prints nothing. It goes out through `sendWorkMessage`, to the general chat, under a line naming the routine or saying a command sent it; waiting approval cards go out with it.
+- **Why.** A routine's command could send only its whole output, and a job left running in the background could not reach the owner at all. See [journal 227](journey/227-a-command-tells-the-owner.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `4a38c4cd` with three notes, then the corrected head `f2352f20`.
+- **Release.** [PR 563](https://github.com/akhilvuputuri/chief-agent/pull/563) merged as `dfef56eb`; `checks` run 47097954803 and `release` run 47098796042 succeeded. An ordinary release: no database or Compose change.
+- **On the host.** All seven containers healthy, no gateway warning. The `chief` command in the container has `notify`.
+- **Not measured.** A message sent from a command in production.
+
+## A command calls Chief's tools (3 December 2026)
+
+- **Code.** `src/tool-bridge.ts` and `bin/chief`: `chief tool NAME 'JSON'` in a shell command or a routine's command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools. `Assistant.callScoped` holds the checks a model's call gets, and the bridge uses it too. Calls are recorded in `runtime_calls` under the run; a routine's command gets a run that takes the occurrence's id.
+- **Why.** A command holds no credential, so a script could reach only what is public, and anything needing Gmail or the calendar needed a model turn at every run. See [journal 226](journey/226-a-command-calls-chiefs-tools.md).
+- **Review.** Independent review (Claude Opus 5.5) requested changes on head `a5769ab9` (a write that never ran was marked as having an unknown outcome), then approved `4e8578ef` and the final head `aa0e4ba7`.
+- **A hosted failure, traced.** One test failed on Linux runners with an uncaught `write EPIPE`. A probe showed the test closing the bridge about 2 ms before its client's write was acknowledged, although the bridge had read every byte; the test helper was corrected. The error came from the test's client side. Nothing was found in the bridge that the `chief` command could hit, and its own oversized-request test passed on Linux throughout.
+- **Release.** [PR 561](https://github.com/akhilvuputuri/chief-agent/pull/561) merged as `45499884`; `checks` run 47093852385 and `release` run 47094485416 succeeded. An ordinary release: no database or Compose change; the image gains `bin/chief`.
+- **On the host.** All seven containers healthy, no gateway warning. `chief` is on the container's PATH and the socket exists for the gateway's user only.
+- **Not measured.** A tool called from a command in production.
+- **Not built.** `chief notify`. When a quiet scheduled command asks for an approval, its card is sent only with the owner's next exchange; Chief is told to make such a command print.
+
+## Skills Chief writes itself (3 December 2026)
+
+- **Code.** `src/home-skills.ts`: with the persistent home, each of Chief's turns lists the folders in `~/skills` that hold a `SKILL.md` (name, description, file) in the runtime context, with a note on what skills are. Chief writes a skill with the file tools or the shell and reads one with `file_read`. With a home, `skill_draft`, `skill_evaluate` and `skill_activate` are not offered.
+- **Why.** Chief could work out a method with a script but had nowhere to keep it for a later conversation, and a skill was text only and waited for `/approve`. The owner decided on 3 December that skills Chief writes itself need no approval. See [journal 225](journey/225-skills-chief-writes-itself.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `01818973` with one item to fix, then the corrected head `a4c7bf7a`.
+- **Release.** [PR 559](https://github.com/akhilvuputuri/chief-agent/pull/559) merged as `76dc0c62`; `checks` run 47073261708 and `release` run 47074130062 succeeded. An ordinary release: no database, Compose or image change.
+- **On the host.** All seven containers healthy, no gateway warning. The home holds no skill yet.
+- **Not measured.** A skill written, listed or used in production.
+- **Not built.** First skills shipped with the release: Chief writes each from a real request.
+
+## File tools and history for Chief's home (3 December 2026)
+
+- **Code.** `src/home-files.ts`: `file_read`, `file_write` and `file_edit`, a text file by its path. `src/home-history.ts`: with the persistent home, the host commits what changed in `/home/chief` after every shell command and file write (files up to 5 MiB that `~/.gitignore` does not list). `src/observations.ts`: the shell and `file_read` have their own projection limits.
+- **Why.** Chief could only write a file through a quoted shell command, had no undo for what it wrote, and a shell output over 12,000 characters reached the model without its end or the name of the file holding the rest. See [journal 224](journey/224-file-tools-and-history-for-the-home.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `3932156e` with five should-fix items, then the corrected head `d1ad8ab3`.
+- **Release.** [PR 557](https://github.com/akhilvuputuri/chief-agent/pull/557) merged as `123796e7`; `checks` run 47052713028 and `release` run 47053506543 succeeded. An ordinary release: no database, Compose or image change.
+- **On the host.** All seven containers healthy, no gateway warning. The home holds no file and no repository yet; the first shell command or file write makes it.
+- **Not measured.** A file tool, a snapshot or an undo in production.
+- **Not built.** A backup of the home: the nightly backup stays on the same host, and a copy off the host is the owner's decision.
+
+## The nightly backup encrypts as a stream (3 December 2026)
+
+- **Code.** `deploy/backup-database.sh`: `-stream` on the `openssl cms -encrypt` command. `tests/backup-script.test.ts`: a round trip with the script's own options. `src/file-space.ts`: a file's type is guessed from its name when a tool gave only the generic one.
+- **Why.** The encryption read the whole 1 GB dump into memory on the 2 GB host: a 962 MB peak, all swap used, and every application container failing its health checks for 12 to 16 minutes each morning around 11:20 Singapore time. See [journal 223](journey/223-the-backup-held-the-dump-in-memory.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `a1cb32c3` and repeated the measurements.
+- **Release.** [PR 555](https://github.com/akhilvuputuri/chief-agent/pull/555) merged as `988ad100`; `checks` run 47030778182 and `release` run 47031413095 succeeded. An ordinary release. On the host the script the unit runs matches the merged one by SHA-256.
+- **Not measured.** The backup on the new script: its first run is 4 December, about 03:17 UTC. A restore of a real streamed backup with the real key.
+- **For a restore.** Decrypting a dump of this size takes about 4 GB of memory, on the operator's Mac as before.
+- **Unchanged.** The unit, the timer, the recipient key, the cipher, fourteen days kept on the host.
+
+## Files in and out of Chief's home (3 December 2026)
+
+- **Code.** `src/file-space.ts`: with a home, the file space is `~/files` and a `fileId` is a path. `src/telegram.ts`, `src/attachments.ts`: files the owner sends are kept in `~/inbox`, and a type that was refused, or a scanned PDF, reaches the model as a file. `src/runtime.ts`, `src/tools.ts`, `src/browser-tool.ts`, two core skills: the descriptions and notes for a home. `src/protocol.ts`: a `fileId` is any string of up to 1,000 characters.
+- **Why.** A file the owner sent never reached the machine, a file the shell made could not be sent, and a file a tool made could not be worked on. See [journal 222](journey/222-files-in-and-out-of-the-home.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `2a2ec63f` with one should-fix item and the corrected head `8f3ee984`.
+- **Release.** [PR 554](https://github.com/akhilvuputuri/chief-agent/pull/554) merged as `8b2fb408`; `checks` run 47028926715 and `release` run 47029533214 succeeded. An ordinary release with no database or Compose change. On the host the gateway is healthy, carries the new code and logged no warning.
+- **Not measured.** A file sent to or from Chief in production.
+- **Unchanged.** The 20 MiB bound per file through the file tools; the vault; approvals; a host without the home.
+
+## Six fixes found by reading traces (3 December 2026)
+
+- **What merged.** PR 546 (`1106a0ef`): follow-ups and dates in traces. PR 547 (`ae17a238`): the repair accepts a note that spells out shorthand, counts a night with no accepted decision as a try, and a host-supplied date is not an unquoted number. PR 550 (`4326f526`): helper reports accept what is valid, and an interrupted helper returns its work. PR 549 (`a9435672`): a watch can say it could not check, states what it can reach, and its report takes flat fields; tool schemas carry their field descriptions. PR 551 (`d5df7929`): each turn's state shows approval cards and coding jobs as they are. PR 548 (`be32b61f`): a PDF is filed in the vault on its caption or an active collection, not on content alone, and a bot-check page is not a read. Journals [216](journey/216-helper-reports-accept-what-is-valid.md) to [221](journey/221-a-note-may-spell-out-shorthand.md).
+- **Review.** Independent review (Claude Opus 5.5) approved the exact head of each. It requested changes once, on PR 548, for a bot-check phrase that matched ordinary help pages; hosted CI then failed PR 548 on a gathering test that still stated the old routing rule. Both were fixed and re-approved.
+- **Release.** Ordinary releases; no database or Compose change. The six merged within half an hour, so releases for superseded commits stopped at "verify current main", as designed. Run 47015955799 deployed `a9435672` (PRs 546, 547, 550, 549) and run 47018117405 deployed `be32b61f` (PRs 551, 548). Read back at 02:21 UTC: `RELEASE` is `be32b61f`, gateway healthy.
+- **Not measured.** No owner turn, helper run, watch or repair night had used any of it when this was written.
+- **Behaviour the owner may want back.** An uncaptioned invoice PDF now takes the ordinary document path: its text can enter history and no original file is kept. A watch may read `https` links named in its confirmed spec. Both are one-line reversals.
 
 ## A home that lasts, and scheduled commands (3 December 2026)
 
@@ -14,6 +222,8 @@
 - **Not built.** A backup of the home, history, file tools, pruning of occurrence rows.
 - **Not measured.** Anything in the container: the image could not be run where this was built, so the rollout script checks the home before it keeps the release.
 - **Deployment.** Needs the operator rollout `scripts/deploy-chief-home.py` (migration 038 and the Compose change). Not merged or rolled out. Update this entry on release.
+
+> **Update, 3 December 2026: live.** [PR 543](https://github.com/akhilvuputuri/chief-agent/pull/543) merged as `4ce7d90b` after an independent review (Claude Opus 5.5) approved head `a921cf0a` with two should-fix items and then the corrected head `46fb8682`. The owner approved the merge and rollout; `scripts/deploy-chief-home.py` ran from baseline `5b34e14b` and reported the commit deployed, healthy, at migration 38. `checks` run 47011563852 and `release` run 47012268167 then succeeded. The host reports `4ce7d90b`, a healthy gateway with no warning or error, `/home/chief` owned by the gateway's user on the disk, and `pip install` falling back to it. After review: a silent woken run keeps the command's result, a failed command path closes its occurrence, a routine stopped mid-command acts on nothing, and the gateway refuses to start without migration 038. Nothing has used the home or a scheduled command yet. The host's disk is at 84%.
 
 ## Quiet, frequent scheduled runs (3 December 2026)
 

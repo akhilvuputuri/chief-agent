@@ -37,6 +37,8 @@ The owner has a primary mailbox and may have a secondary one; gmail_accounts lis
 
 The file space holds files during a conversation so they can be sent or kept. It is temporary and per owner: held in memory, a file is dropped an hour after it was last used, everything is gone after a restart, each file is at most 20 MiB, and past 100 MiB in all the oldest are dropped first.
 
+Where Chief has a home directory (the `shell` tool's description says so), the file space is the directory `~/files` there instead. A `fileId` is then the file's path; files stay until removed; the shell can read, change and remove them; every file tool also takes the path of any other file of at most 20 MiB, such as one the shell made; and files the owner sends in Telegram are saved in `~/inbox`. The tool descriptions say which applies.
+
 - `gmail_attachment` with `toFile: true` puts the attachment itself, of any type, into the space instead of returning its text, and returns its `fileId`, `name`, `mimeType` and `bytes`. File contents are never shown.
 - `file_list` lists the files in the space.
 - `file_send` sends files to the owner as Telegram documents in this chat and thread, right after the reply; a run that ends without a reply sends nothing.

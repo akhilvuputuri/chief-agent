@@ -36,6 +36,33 @@ test("a quote that differs only in typography matches and returns the source's o
   assert.equal(matchQuote("Open​ daily", "Open daily"), "Open​ daily");
 });
 
+test("Markdown emphasis and link syntax do not stop a true quote from matching, on either side", () => {
+  const stored =
+    'Members **may borrow** up to _eight_ items. See the [loan rules](https://example.com/rules "Rules") for snake_case fees.';
+  // The stored page's own words come back, markup included.
+  assert.equal(
+    matchQuote(stored, "Members may borrow up to eight items."),
+    "Members **may borrow** up to _eight_ items.",
+  );
+  assert.equal(
+    matchQuote(stored, "See the loan rules for snake_case fees"),
+    'See the [loan rules](https://example.com/rules "Rules") for snake_case fees',
+  );
+  // Markup the model copied matches a plain page too.
+  assert.equal(
+    matchQuote("Members may borrow up to eight items.", "**may borrow**"),
+    "may borrow",
+  );
+  // A link's URL is not wording, and an underscore inside a word is kept.
+  assert.equal(matchQuote(stored, "example.com"), undefined);
+  assert.equal(matchQuote(stored, "snake case"), undefined);
+  // Words still may not be changed.
+  assert.equal(
+    matchQuote(stored, "Members may borrow up to nine items"),
+    undefined,
+  );
+});
+
 test("an elided quote over a short span comes back whole, so omitted words stay visible", () => {
   assert.equal(
     matchQuote(page, "Open daily ... Closed on Christmas Day"),

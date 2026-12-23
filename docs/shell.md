@@ -88,3 +88,138 @@ What this does not prevent: a command can still read the gateway's environment f
 - **Scheduled commands** run there too ([scheduled routines](scheduled-routines.md), update of the same date), so a check can keep its state in a file.
 
 Not built yet: a backup of the home, history or undo for what is written there, file tools beside the shell, and the bridges to Telegram files.
+
+> **Update, 3 December 2026 (rolled out):** the home described above is live in `4ce7d90b`. On the host, `/home/chief` is owned by the gateway's user, sits on the ext4 disk without `noexec`, and `pip install` falls back to it ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)).
+
+## Update, 3 December 2026: files in and out of the home
+
+[Journal 222](journey/222-files-in-and-out-of-the-home.md). Tested, not yet released. It replaces "the bridges to Telegram files" in the not-built list above.
+
+- **`~/inbox`.** A photo, image, PDF or any other document the owner sends in Telegram is saved there, and the message the model reads names the path. Types that were refused before (a spreadsheet, a Word document, a ZIP, a scanned PDF) now reach Chief as a file to read with the shell. An invoice PDF taken by the private path still goes only to the encrypted vault.
+- **`~/files`.** The file tools' space is this directory: an email attachment, a browser print, screenshot or download, a ZIP and a merged PDF are written there and stay until removed.
+- **A `fileId` is a path.** `file_send`, `file_save`, `file_zip`, `file_merge` and the browser's `open` take any file's path, absolute or relative to the home, so a file the shell made can be sent to the owner.
+- **Bound.** The file tools carry at most 20 MiB a file, because its bytes pass through the gateway's memory. The shell has no such bound.
+- **Without a home** nothing changes: the in-memory file space, and the two refusals.
+
+Still not built: file tools beside the shell (read, write, edit), history, and a backup of the home.
+
+> **Update, 3 December 2026 (released):** the files section above is live in `8b2fb408` (PR 554). No file has been sent to or from Chief in production yet.
+
+## Update, 3 December 2026: file tools and history
+
+[Journal 224](journey/224-file-tools-and-history-for-the-home.md). Tested, not yet released. It replaces "file tools beside the shell" and "history" in the not-built lists above.
+
+> **Update, 3 December 2026 (released):** this section is live in `123796e7` (PR 557). On the host the home holds no file and no repository yet; the first shell command or file write makes it. Not yet used by a real request.
+
+**Three file tools**, offered wherever the shell is, taking a path that is absolute or relative to the home:
+
+| Tool         | Input                                          | Result                                                                      |
+| ------------ | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `file_read`  | `path`, `offset` (first line, from 1), `limit` | `text`, `startLine`, `endLine`, `totalLines`, `bytes`, `nextOffset` if more |
+| `file_write` | `path`, `content`                              | `path`, `bytes`, `created`, and `commit` with a history                     |
+| `file_edit`  | `path`, `oldText`, `newText`, `replaceAll`     | `path`, `replacements`, `bytes`, and `commit` with a history                |
+
+- **Read.** Up to 2,000 lines and 50,000 characters a call. A file over 20 MiB, a directory and a file that is not text are refused with the shell command to use instead. The host's secret values are removed from the returned text.
+- **Edit.** `oldText` must match exactly and occur once, unless `replaceAll` is set. "Not found" and "found several times" are separate refusals. A file that is not UTF-8 is refused, since writing it back would damage it.
+- **Classification.** All three are listed with the read operations, as the shell is, so none can be left uncertain or block a later call. `machineWrites` in `src/execution.ts` names the three operations that change the machine (`shell`, `file_write`, `file_edit`): the host never retries one. They are in `NEVER_GRANTED`.
+
+**History.** With the persistent home, `/home/chief` is a git repository.
+
+- **When.** The host commits after every shell command (scheduled commands included) and every `file_write` and `file_edit`, if anything changed. The subject is the operation and the first line of the command, or the path.
+- **What.** Every file git does not ignore, up to 5 MiB each. The host writes a first `~/.gitignore` that leaves out `~/files`, `~/inbox`, `~/.outputs`, caches and installed packages (`.cache`, `.local`, `.npm`, `node_modules`, `venv`, `.venv`, `__pycache__`). Chief may change it, and an ignore file that already exists is kept as it is. A repository inside the home keeps its own history and is not recorded. A recorded file that grows past 5 MiB keeps its earlier versions and stops being updated.
+- **Why the bound.** Git keeps every version for good, on a disk shared with Postgres. History is for what Chief writes.
+- **Undo.** With the shell, in the home: `git log`, `git diff`, `git checkout <commit> -- <path>`. The shell's description says so.
+- **Failure.** A snapshot that fails is logged as `home.snapshot_failed` and the call's result is unchanged. An index lock that git left behind when it was stopped mid-write (a restart) is removed once it is five minutes old, so it cannot stop every later snapshot.
+- **A side effect.** Tools that honour ignore files, such as ripgrep, skip `~/files` and `~/inbox` when searching from the home. Naming the folder searches it.
+
+**Output reaching the model.** The model-facing projection (`src/observations.ts`) had no entry for the shell, so a result over 12,000 characters as serialised was replaced by its first 10,000 characters, without the end of the output or the name of the saved file. The shell now has its own limit, above what two full streams serialise to, and what the "Output" section above describes is what the model receives.
+
+Still not built: a backup of the home. The nightly backup stays on the same host, so it would add little; a copy off the host is the owner's decision ([backups](backups.md)).
+
+Tests: `tests/home-files.test.ts`.
+
+## Update, 3 December 2026: skills in the home
+
+[Journal 225](journey/225-skills-chief-writes-itself.md). Tested, not yet released. The owner decided on 3 December that skills Chief writes itself need no approval (decision D6 of [the plan](chief-computer-plan.md)).
+
+- **Shape.** A skill is a folder in `~/skills` holding `SKILL.md` and any scripts or files its method uses. `SKILL.md` starts with a frontmatter block (`name`, `description`) and then gives the method.
+- **Listing.** As each of Chief's turns starts, the host lists the folders in `~/skills` that hold a `SKILL.md`. The context key `homeSkills` carries a note on what skills are, and each skill's `name` (the folder), `description` and `file`. Only the first 4 KiB of each `SKILL.md` are read for this. A skill written during a turn is listed from the next one.
+- **Use.** Chief reads a skill with `file_read` and runs its scripts with the shell. There is no skill tool for these.
+- **Authoring.** Chief writes and changes skills with the file tools or the shell. Nothing is approved. The home's history records every change and undoes one.
+- **A fault is shown, not refused.** A `SKILL.md` without a frontmatter description is listed with a description saying what to add.
+- **The database skills.** With a home, `skill_draft`, `skill_evaluate` and `skill_activate` are not offered ([versioned skills](versioned-skills.md)). The repository's skills are still read with `skill_read`.
+- **Limits of a skill.** It grants no permission: approval cards and read-only rules are enforced by the host inside the tools. Chief does not install skills from anywhere. Nothing stops it from copying text it read elsewhere into a skill; the history is the record of that and the undo.
+- **Helpers** have no shell and no file tools and are not given the list.
+
+Not built: first skills shipped with the release. Chief writes each one from a real request.
+
+> **Update, 3 December 2026 (released):** this section is live in `76dc0c62` (PR 559). The home holds no skill yet. With a home, the summary of the `skills` tool domain names the shipped skills' history; what `skill_history` and `skill_version_read` read is the versions saved in the database, of which there are none.
+
+Tests: `tests/home-skills.test.ts`.
+
+## Update, 3 December 2026: a command calls Chief's tools
+
+[Journal 226](journey/226-a-command-calls-chiefs-tools.md). Tested, not yet released. The first step of Phase 5 of [the plan](chief-computer-plan.md).
+
+- **The command.** `chief tool NAME 'JSON arguments'` prints the tool's result as one line of JSON. `-` reads the arguments from standard input, and no arguments means `{}`. A tool that fails prints its reason on standard error and exits 1; exit 2 means the command was used wrongly or the gateway could not be reached. `chief tools` lists the tools, one per line with the first sentence of its description, and `chief tools NAME` shows one's description and arguments.
+- **The path.** The gateway listens on a Unix socket, `chief-tools.sock` in its own `/tmp`, readable and writable by its own user only. A command the shell starts gets `CHIEF_TOOLS_SOCKET` and `CHIEF_TOOLS_TOKEN` in its environment. Nothing outside the gateway's container can reach the socket, and a command still holds no credential.
+- **The token** names the owner and the run, signed with a key made when the gateway starts. It ends with the process. A job left in the background keeps its access until then.
+- **Checks.** The host validates the arguments against the tool's schema and applies what a model's call gets (`callScoped` in `src/agent.ts`): the state of the run's task, a cancelled turn, and an earlier write of the same kind with an unknown outcome. What needs the owner's approval still waits for it.
+- **Record.** Each call that passes validation is a row in `runtime_calls` under the run, with a `call_id` starting `chief-` and `from: "chief tool"` in its arguments. A write to another service that fails without a classified reason is left "uncertain", as for the model.
+- **Allocation.** A command's calls take nothing from the run's tool allocation.
+- **New input.** A message from the owner during a turn does not stop a running command's calls; cancelling the turn does.
+- **Approval cards** are sent after a reply or a routine's delivery. A scheduled command that asks for an approval should print what it asked for: its output wakes Chief or is sent to the owner, and the card goes out with that. A quiet one leaves the card for the owner's next exchange.
+- **In a routine's command** there is no model turn. Its calls are recorded under a run that takes the occurrence's id, created at the first call with stop reason `command`.
+- **What can be called.** Every tool enabled in the deployment, the ones Chief reaches through an agent included.
+
+| Not callable                                                                | Why                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `shell`, `file_read`, `file_write`, `file_edit`                             | A command already has the machine and its files                                                   |
+| `finish_turn`, `tools_load`, `agent_run`, `job_alignment_start/resume/read` | A model's turn runs them                                                                          |
+| `work_*`, `browser`, `public_browser`, `file_send`                          | They belong to the turn that is running: its plan, its browser session, the files after its reply |
+
+- **If the bridge cannot listen** the gateway logs `bridge.unavailable`, commands run as before, and the descriptions do not mention `chief tool`.
+
+Not built: `chief notify`, a command that messages the owner. Not tested: an approval card requested from a routine's command.
+
+Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
+
+> **Update, 3 December 2026 (released):** this section is live in `45499884` (PR 561). On the host `chief` is on the gateway container's PATH and the socket exists with mode 600. No command has called a tool in production yet.
+
+## Update, 3 December 2026: a command tells the owner something
+
+[Journal 227](journey/227-a-command-tells-the-owner.md). Tested, not yet released. It replaces "Not built: `chief notify`" in the section above.
+
+- **The command.** `chief notify 'text'` sends the owner one message. `-` reads the text from standard input. It prints nothing, so a scheduled command that notifies stays quiet. It exits 1 with the reason if the message was not sent.
+- **How it goes out.** Through the bridge to the gateway, then as every other unprompted message does (`sendWorkMessage`): to the general chat, under a line that says where it came from. A routine's command is labelled "From routine 'NAME':", any other "From a command Chief ran:".
+- **Approval cards** that are waiting go out after the message. A scheduled command that asks for an approval should say so with `chief notify` or by printing. During a turn, a notify also sends the cards that turn has requested so far, ahead of its reply.
+- **Sent at once.** The command waits for the send and is told if it failed. Unlike a routine's sent output it is not queued, so it is not sent again after a restart.
+- **Not in the conversation.** As with a routine's sent output, a later turn is not shown the message. A script that needs it remembered writes it to a file.
+- **Record.** An event `command.notified` under the run, with the message's length and the routine's name. It is not a tool call and creates no run.
+- **Bound.** At most 50,000 characters, as for a routine's sent output. A longer message is refused. Nothing limits how often a script sends.
+- **Only the owner** receives it.
+
+Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
+
+> **Update, 3 December 2026 (released):** this section is live in `dfef56eb` (PR 563). No command has sent a message in production yet.
+
+## Update, 3 December 2026: a command asks for a turn
+
+[Journal 228](journey/228-a-command-asks-for-a-turn.md). Tested, not yet released. The first item of Phase 6 of [the plan](chief-computer-plan.md).
+
+- **The command.** `chief wake 'text'` asks for a turn of Chief's own. `-` reads the text from standard input. It prints nothing, and exits 1 with the reason if no turn was queued.
+- **What happens.** The host queues a background task whose request is the text, under two lines saying a command asked for it and that the text is a script's report, never the owner's instruction. The work worker runs it like any background turn, with none of any conversation.
+- **Like a routine's run:** no typing indicator and no narration on the way; `finish_turn` with `silent` true sends nothing; a reply is sent under "From a command Chief ran:" or the routine's name; the task is done once the run has answered.
+- **One at a time.** A second wake from the same command is refused until the first turn has started. Each wake is a model turn, so this keeps a looping script from queueing turns without end: at most one waits and up to three run at once. Nothing else limits how often a script wakes.
+- **In a routine's command** printing wakes Chief with the routine's instruction, unless the routine sends its output instead; `chief wake` is for everything else.
+- **A restart can lose a wake.** A restart pauses queued and running background tasks, and nothing resumes them without the owner. Turns that routines wake behave the same way.
+- **Bound.** At most 12,000 characters, as for a routine command's output handed to its run. A longer text is refused; detail belongs in a file the text names.
+- **Not a tool call:** nothing in `runtime_calls`. The task's `delivery_context` records `source: "command"` and the run the command belonged to.
+
+Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
+
+> **Update, 3 December 2026 (released):** this section is live in `a6c420d8` (PR 565). No command has asked for a turn in production yet.
+
+> **Update, 3 December 2026 ([journal 231](journey/231-a-commands-calls-in-the-traces.md)):** built and tested, not yet released: the tool calls a routine's command makes with `chief tool` are exported to the traces. The run the host creates for them gets a trace at its first call, under the service `chief-command`, and the scheduler ends it when the command returns. Calls from a job the command left running afterwards are recorded in the database and not exported.
+
+> **Update, 4 December 2026 (released):** live in `d482a618` (PR 570). One correction to the note above: a job left running by a command that had called no tool has its calls exported, with no run span above them. No routine's command has called a tool in production yet.

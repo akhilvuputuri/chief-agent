@@ -196,7 +196,12 @@ export function fileName(name: string) {
   );
 }
 
-/** Financial PDFs and every PDF supplied during active gathering stay out of raw research/history. */
+/**
+ * PDFs the owner supplies as invoices or receipts, and every PDF supplied during active
+ * gathering, stay out of raw research/history. Content alone does not route a PDF here:
+ * until 3 December 2026 an uncaptioned PDF with an invoice-like heading, amounts and
+ * dates went to the vault, where the document reader could not open it (journal 219).
+ */
 export function privateInvoiceIntake(
   caption: string,
   facts: InvoiceFacts,
@@ -216,14 +221,7 @@ export function privateInvoiceIntake(
     !explicitFinancial
   )
     return false;
-  return (
-    explicitFinancial ||
-    strongFinancial ||
-    (facts.invoiceHeading &&
-      facts.amounts.length > 0 &&
-      facts.dates.length > 0) ||
-    active
-  );
+  return explicitFinancial || active;
 }
 
 /** Vendor search aliases do not establish the requested product. */

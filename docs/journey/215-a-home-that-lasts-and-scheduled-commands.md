@@ -1,7 +1,7 @@
 # 215 — Where does Chief keep a script, and why does a check need a model?
 
 Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: tested; not yet reviewed, merged or rolled out. Phase 3 (first part) and Phase 2 items 2.3 and the quiet-run note of [the upgrade plan](../chief-computer-plan.md). Needs the operator rollout below. Design: [the shell](../shell.md), [scheduled routines](../scheduled-routines.md).
+Status: released 3 December 2026 in `4ce7d90b` (PR 543) by the operator rollout; no request or routine has used it yet. Phase 3 (first part) and Phase 2 items 2.3 and the quiet-run note of [the upgrade plan](../chief-computer-plan.md). The operator rollout below has run. Design: [the shell](../shell.md), [scheduled routines](../scheduled-routines.md).
 
 ## User-visible problem and preceding iteration
 
@@ -87,6 +87,27 @@ Compare the uploaded script's and archive's SHA-256 with the merged ones before 
   - **What `send` posts is not in Chief's conversation memory**, since no run produced it. A routine whose message the owner may reply to should use `wake`.
   - **Occurrence rows are not pruned.** A quiet command leaves one small row per run: about 105,000 a year for a check every five minutes. Pruning waits for real numbers.
   - **A command runs for at most 120 seconds**, the shell's default; a routine cannot yet set its own.
+
+### Release closure — 2026-12-03
+
+[PR 543](https://github.com/akhilvuputuri/chief-agent/pull/543) merged as `4ce7d90b`. An independent review (Claude Opus 5.5) approved head `a921cf0a` with two should-fix items and then the corrected, rebased head `46fb8682`. Every PR check that runs on a pull request passed on that head; the image job is skipped there.
+
+The owner approved the merge and the rollout for this change on 3 December. The rollout ran straight after the merge:
+
+- **Before:** main, `BASE` in the script and the host's `RELEASE` were all `5b34e14b`; no run was active and no input was queued; the database was at migration 37; no `chief-home` volume existed.
+- **Files:** a `git archive` of `4ce7d90b`, whose header names that commit, and the script extracted from that archive. Their SHA-256 were compared on the host with the local ones before the run, and both files were removed from the host afterwards.
+- **Run:** started detached from the SSH session, so a dropped connection could not stop it midway. It printed `{"deployed": "4ce7d90b…", "healthy": true, "migration": 38, "home": "/home/chief"}` and exited 0.
+- **Pipeline afterwards:** on main, `checks` run 47011563852 and `release` run 47012268167 succeeded, the ordinary release redeploying the same commit now that the database and Compose match.
+
+Measured on the host over SSH after the rollout:
+
+- `RELEASE_SHA` is `4ce7d90b`, the gateway is healthy, and it logged no warning or error in its first ten minutes (so no `shell.home_unavailable`).
+- `CHIEF_HOME` is `/home/chief`. The directory is owned by `node:node`, on the host's ext4 disk with no `noexec`, and the gateway created `.outputs` in it at startup.
+- `python3 -m pip install --dry-run` with that home answers "Defaulting to user installation" and would install. This was the second thing that could not be checked without a container.
+- The database is at migration 38 and the six new columns exist.
+- Disk: 84% used, 9.6 GB free, down from 12 GB before the image was built on the host.
+
+Not measured: the `shell` tool or a scheduled command used by the model in production. No owner message arrived in that window.
 
 ## Follow-up and next iteration
 

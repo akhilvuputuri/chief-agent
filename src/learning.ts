@@ -13,7 +13,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Database } from "./db.js";
 import { event } from "./db.js";
-import { isLearned, isNote, MemoryChanged, MemoryStore } from "./memory.js";
+import {
+  isLearned,
+  isNote,
+  MemoryChanged,
+  MemoryStore,
+  ROUTINE_FLAGS,
+} from "./memory.js";
 import {
   DECOYS,
   factProbes,
@@ -439,16 +445,25 @@ const PAYMENT = new Map(
  * but `paraphrased` and `loosely_quoted` can change what the owner said or send something
  * somewhere, so they are warnings (memory.ts). A name or payee from outside the quote is not
  * caught: one shared word is enough to save.
+ *
+ * `days` are dates the host supplied (the day of the cited work, an end date): a note names
+ * its occasion by the item's date, which the owner never typed, and before this every dated
+ * note was warned as `unquoted_number` (journal 221). Such a date still makes it paraphrased.
  */
-export function quoteFlags(quote: string, value: string): string[] {
+export function quoteFlags(
+  quote: string,
+  value: string,
+  days: readonly string[] = [],
+): string[] {
   if (quoteSupports(quote, value)) return [];
   const quoted = words(quote);
   const stated = words(value);
+  const undated = words(withoutDays(value, days));
   const negated = (list: string[]) => list.some((w) => NEGATION.has(w));
   const flags = ["paraphrased"];
   if (negated(stated) && !negated(quoted)) flags.push("added_negation");
   const digits = new Set(quoted.filter((w) => /\d/.test(w)));
-  if (stated.some((w) => /\d/.test(w) && !digits.has(w)))
+  if (undated.some((w) => /\d/.test(w) && !digits.has(w)))
     flags.push("unquoted_number");
   const quotedText = norm(quote);
   if (
@@ -459,12 +474,39 @@ export function quoteFlags(quote: string, value: string): string[] {
   if (stated.some((w) => PAYMENT.has(w) && !paid.has(PAYMENT.get(w))))
     flags.push("unquoted_payment");
   const said = new Set(quoted.map(stem));
-  const content = stated.filter(
+  const content = undated.filter(
     (w) => !FRAMING.has(w) && !NEGATION.has(w) && !/\d/.test(w),
   );
   const found = content.filter((w) => said.has(stem(w))).length;
   if (found * 2 < content.length) flags.push("loosely_quoted");
   return flags;
+}
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+/**
+ * A text with each mention of the given days (YYYY-MM-DD) taken out, written as the day
+ * itself or with the month's name: "2026-11-27", "27 November", "27 Nov 2026", "November
+ * 27th, 2026". Any other number stays.
+ */
+export function withoutDays(text: string, days: readonly string[]) {
+  return days.reduce((t, d) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+    const month = m && MONTHS[Number(m[2]) - 1];
+    if (!m || !month) return t;
+    const name = `(?:${month}|${month.slice(0, 3)}\\.?)`;
+    const nth = `0?${Number(m[3])}(?:st|nd|rd|th)?`;
+    const year = `(?:,?\\s+${m[1]})?`;
+    return t.replace(
+      new RegExp(
+        `\\b(?:${d}|${nth}\\s+${name}${year}|${name}\\s+${nth}${year})(?![\\w-])`,
+        "gi",
+      ),
+      " ",
+    );
+  }, text);
 }
 
 export const DURABILITIES = ["standing", "one_off", "time_bound"] as const;
@@ -2138,14 +2180,21 @@ export class Learner {
   /**
    * Current learned facts the judge has faulted, oldest verdict first. Left out: a verdict a
    * repeat or the second model contested, a fact the repair chose to keep, and a key already
-   * repaired as often as allowed. Those stay as they are for the owner.
+   * tried as often as allowed. Those stay as they are for the owner. A try is a rewrite
+   * (source.repairs) or a night that ended with no accepted decision on this revision
+   * (repair.applied "undecided"): counting only rewrites offered a fact every night forever
+   * once the host refused each proposal for it (journal 221).
    */
   private async repairRows(user: string, limit: number) {
     return (
       await this.db.query(
-        `SELECT r.id,r.key,r.value,r.source,r.untrusted_sources,v.verdict,v.reason
+        `SELECT r.id,r.key,r.value,r.source,r.untrusted_sources,v.verdict,v.reason,a.attempts
          FROM memory_heads h
          JOIN memory_revisions r ON r.user_id=h.user_id AND r.id=h.revision_id
+         CROSS JOIN LATERAL (SELECT coalesce((r.source->>'repairs')::int,0)
+           + (SELECT count(*) FROM events u WHERE u.user_id=$1 AND u.type='repair.applied'
+             AND u.data->>'action'='undecided' AND u.data->>'revisionId'=r.id::text)::int
+           AS attempts) a
          CROSS JOIN LATERAL (SELECT e.id,e.data->>'verdict' AS verdict,e.data->>'reason' AS reason,
            l.prompt_version AS version
            FROM events e JOIN learner_runs l ON l.run_id=e.run_id AND l.user_id=e.user_id
@@ -2162,7 +2211,7 @@ export class Learner {
            OR EXISTS (SELECT 1 FROM conversation_messages cm WHERE cm.user_id=$1 AND cm.id::text=m.id)
            OR (m.id LIKE 'request:%' AND EXISTS (SELECT 1 FROM work_tasks t
              WHERE t.user_id=$1 AND t.id::text=substr(m.id,9))))
-         AND coalesce((r.source->>'repairs')::int,0)<$3
+         AND a.attempts<$3
          AND NOT EXISTS (SELECT 1 FROM events k WHERE k.user_id=$1 AND k.type='repair.kept'
            AND k.data->>'revisionId'=r.id::text AND k.run_id IN
              (SELECT run_id FROM learner_runs WHERE user_id=$1 AND prompt_version LIKE 'repair-%'))
@@ -2188,6 +2237,7 @@ export class Learner {
       untrusted_sources: string[];
       verdict: RepairVerdict;
       reason: string | null;
+      attempts: number;
     }>;
   }
 
@@ -2198,7 +2248,11 @@ export class Learner {
    */
   private async repairItems(user: string, limit: number) {
     const items: Array<
-      RepairItem & { source: Record<string, unknown>; untrusted: string[] }
+      RepairItem & {
+        source: Record<string, unknown>;
+        untrusted: string[];
+        attempts: number;
+      }
     > = [];
     for (const r of await this.repairRows(user, limit * 4)) {
       if (items.length >= limit) break;
@@ -2219,6 +2273,7 @@ export class Learner {
         messages,
         source: r.source,
         untrusted: r.untrusted_sources,
+        attempts: r.attempts,
       });
     }
     return items;
@@ -2296,15 +2351,18 @@ export class Learner {
       return "A standing fact needs a quote in which the owner speaks generally and asks nothing, or messages from separate days that each state all of it; otherwise make it one_off";
     if (args.durability !== "standing" && HABIT.test(claim))
       return "A note or a dated fact claims no habit: no prefers, usually, always or the like";
-    // A note may be reworded, but not filled out: most of it must be the owner's words, with
-    // no number, negation, address or payment word of its own, in or out of brackets.
-    if (
-      quoteFlags(args.quote, claim).some((f) => f !== "paraphrased") ||
-      contextFlags(placeContext(args.context, said)).some(
-        (f) => f !== "chief_context",
-      )
-    )
-      return "That adds to what the owner said; say only what the quote says";
+    // A note may be reworded, but not filled out: no number, negation, address or payment
+    // word of its own, in or out of brackets. Rewording alone is routine (ROUTINE_FLAGS): a
+    // note that spells out the owner's shorthand shares few words with it, and refusing that
+    // as loosely_quoted, without saying why, left one fact refused every night (journal 221).
+    const added = [
+      ...new Set([
+        ...quoteFlags(args.quote, claim, repairDays(item, args)),
+        ...contextFlags(placeContext(args.context, said)),
+      ]),
+    ].filter((f) => !ROUTINE_FLAGS.has(f));
+    if (added.length)
+      return `That adds to what the owner said: ${added.map((f) => ADDED[f] ?? f).join("; ")}. Take it out, or quote the owner's words that say it`;
     if (
       args.value === item.value &&
       args.durability === String(item.source.durability ?? "standing") &&
@@ -2441,7 +2499,9 @@ export class Learner {
             ...extra,
           });
         if (!decision) {
+          // A try all the same: it counts toward REPAIR_LIMITS.attempts (repairRows).
           progress.untouched++;
+          await applied("undecided");
           continue;
         }
         const { name, args } = decision;
@@ -2458,7 +2518,8 @@ export class Learner {
           const provenance = {
             repairedFrom: item.revisionId,
             judged: item.verdict,
-            repairs: Number(item.source.repairs ?? 0) + 1,
+            // Earlier undecided nights count too, so a rewrite does not restart the count.
+            repairs: item.attempts + 1,
             learnerRunId: run,
             promptVersion: REPAIR_PROMPT_VERSION,
           };
@@ -2519,7 +2580,11 @@ export class Learner {
               untrustedSources: item.untrusted,
               flags: [
                 ...new Set([
-                  ...quoteFlags(args.quote, claimOf(args.value)),
+                  ...quoteFlags(
+                    args.quote,
+                    claimOf(args.value),
+                    repairDays(item, args),
+                  ),
                   ...contextFlags(context),
                 ]),
               ],
@@ -3782,7 +3847,11 @@ export class Learner {
           flags: [
             // The owner's claim is held to the owner's quote; the brackets have their own.
             ...new Set([
-              ...quoteFlags(args.quote, claimOf(args.value)),
+              // A note names its occasion by the item's date, which the host supplied.
+              ...quoteFlags(args.quote, claimOf(args.value), [
+                ...tasks.map((t) => t.date),
+                ...(args.until ? [args.until] : []),
+              ]),
               ...durabilityFlags(
                 args.quote,
                 claimOf(args.value),
@@ -3967,6 +4036,26 @@ export class Learner {
 }
 
 /** The exchange a repaired fact's bracketed details may come from: its own messages. */
+/** The days the host shows the repair (its messages' days) and a rewrite's end date. */
+function repairDays(
+  item: Pick<RepairItem, "messages">,
+  args: { until?: string },
+): string[] {
+  return [
+    ...item.messages.flatMap((m) => (m.day ? [m.day] : [])),
+    ...(args.until ? [args.until] : []),
+  ];
+}
+
+/** What each flag that changes the owner's meaning adds, as the repair is told it. */
+const ADDED: Record<string, string> = {
+  added_negation: "a negation the quote does not have (added_negation)",
+  unquoted_number: "a number the quote does not have (unquoted_number)",
+  unquoted_contact:
+    "an address or link the quote does not have (unquoted_contact)",
+  unquoted_payment: "a payment word the quote does not have (unquoted_payment)",
+};
+
 function repairExchange(item: Pick<RepairItem, "messages">): Exchange {
   return {
     owner: item.messages.map((m) => m.text),

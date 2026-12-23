@@ -12,6 +12,7 @@ import { recoverRuntime } from "../src/execution.js";
 import { telegram } from "../src/telegram.js";
 import { readConfig } from "../src/config.js";
 import { WorkWorker } from "../src/work-worker.js";
+import { startTracing, stopTracing } from "../src/otel.js";
 import type { Database } from "../src/db.js";
 import type { Generation, ModelAdapter, ToolCall } from "../src/model.js";
 
@@ -367,6 +368,89 @@ test("new foreground input waits for the model checkpoint and retains the latest
       },
     );
   } finally {
+    release.resolve(text("Cleanup"));
+    f.assistant.shutdown();
+    await bounded(
+      Promise.allSettled([first, second].filter(Boolean)),
+      "foreground cleanup",
+    );
+    await f.pg.close();
+  }
+});
+
+test("a follow-up the running turn adopts is in that turn's traced input", async () => {
+  const release = deferred<Generation>();
+  const entered = deferred<Input>();
+  const bodies: string[] = [];
+  startTracing({
+    endpoint: "http://collector/v1/traces",
+    intervalMs: 60_000,
+    fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch,
+    captureContent: true,
+  });
+  let first: ReturnType<Assistant["respondDetailed"]> | undefined;
+  let second: ReturnType<Assistant["respondDetailed"]> | undefined;
+  const f = await fixture({
+    generate: async (input) => {
+      if (latestUser(input) === "Check the slower option") {
+        entered.resolve(input);
+        return release.promise;
+      }
+      return text("I will use the newer option for tomorrow.");
+    },
+  });
+  try {
+    first = f.assistant.respondDetailed("owner", "Check the slower option");
+    await bounded(entered.promise, "first foreground model");
+    const id = await f.assistant.recordInput(
+      "owner",
+      "Use the newer option tomorrow instead",
+    );
+    second = f.assistant.respondDetailed(
+      "owner",
+      "Use the newer option tomorrow instead",
+      undefined,
+      undefined,
+      { id },
+    );
+    release.resolve(text("Stale slower-option answer"));
+    const [answered] = await bounded(
+      Promise.all([first, second]),
+      "corrected foreground turn",
+    );
+    await stopTracing(1000);
+    type Span = {
+      name: string;
+      attributes: { key: string; value: { stringValue?: string } }[];
+    };
+    const value = (span: Span, key: string) =>
+      span.attributes.find((a) => a.key === key)?.value.stringValue;
+    const root = bodies
+      .flatMap(
+        (body) =>
+          JSON.parse(body).resourceSpans[0].scopeSpans[0].spans as Span[],
+      )
+      .find(
+        (span) =>
+          span.name === "invoke_agent chief" &&
+          value(span, "chief.run_id") === answered.runId,
+      )!;
+    const input = JSON.parse(value(root, "gen_ai.input.messages")!) as {
+      role: string;
+      parts: { content: string }[];
+    }[];
+    assert.deepEqual(
+      input.map((m) => [m.role, m.parts[0]!.content]),
+      [
+        ["user", "Check the slower option"],
+        ["user", "Use the newer option tomorrow instead"],
+      ],
+    );
+  } finally {
+    await stopTracing(100);
     release.resolve(text("Cleanup"));
     f.assistant.shutdown();
     await bounded(

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
+import { HomeHistory, historySubject } from "./home-history.js";
 import { isSecretName, redactSecretValues } from "./secret-values.js";
 import { ToolValidationError } from "./tool-errors.js";
 import { scrubTrace } from "./trace-scrub.js";
@@ -160,9 +161,23 @@ export class ShellTool {
    * temporary directory; true for the volume Compose mounts at CHIEF_HOME (journal 215).
    */
   readonly persistent: boolean;
+  /**
+   * The home's history (src/home-history.ts), kept only for a home that lasts: the scratch
+   * home is memory and is emptied on restart.
+   */
+  readonly history?: HomeHistory;
+  /**
+   * The tool bridge (src/tool-bridge.ts), set once it listens: what a command's environment
+   * gains so that `chief tool` can call Chief's tools as the owner and run it belongs to.
+   */
+  bridge?: {
+    grant(scope: { user: string; run: string }): Record<string, string>;
+  };
   constructor(home = join(tmpdir(), "chief"), persistent = false) {
     this.home = home;
     this.persistent = persistent;
+    if (persistent)
+      this.history = new HomeHistory(home, shellEnvironment(home));
   }
   /** Whether bash can be started here. */
   supported() {
@@ -179,7 +194,15 @@ export class ShellTool {
         await rm(path, { force: true }).catch(() => {});
     }
   }
-  async run(input: ShellInput, signal?: AbortSignal): Promise<ShellResult> {
+  /**
+   * `scope` is whose command this is: the owner, and the run that tool calls the command
+   * makes through the bridge are recorded under. Without it the command cannot call tools.
+   */
+  async run(
+    input: ShellInput,
+    signal?: AbortSignal,
+    scope?: { user: string; run: string },
+  ): Promise<ShellResult> {
     await mkdir(join(this.home, ".outputs"), { recursive: true });
     await this.prune();
     const cwd = input.cwd
@@ -205,7 +228,10 @@ export class ShellTool {
       // Its own process group, so a timeout or a cancelled turn ends everything it started.
       const child = spawn("bash", ["-c", input.command], {
         cwd,
-        env: shellEnvironment(this.home),
+        env: {
+          ...shellEnvironment(this.home),
+          ...(scope ? this.bridge?.grant(scope) : {}),
+        },
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -281,6 +307,12 @@ export class ShellTool {
           : {}),
         ...(notices.length ? { notice: notices.join(" ") } : {}),
       };
+      // The command has ended: its timeout and the turn's cancel must not fire during the
+      // snapshot, where they would kill a job the command left running in the background.
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+      // Whatever the command changed in the home is committed, however it ended.
+      await this.history?.snapshot(historySubject("shell", input.command));
       return result;
     } finally {
       if (timer) clearTimeout(timer);

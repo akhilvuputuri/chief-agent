@@ -113,6 +113,8 @@ These are compaction stages 2 and 3 of the plan in the compaction research. They
 - A header tells the model to read a full message with `conversation_read` and a stored result with `observation_read`, and to use `conversation_search` for older exchanges.
 - It is built by code with no model call. The saved-answer-details pointer is not treated as the reply.
 
+> **Update, 7 December 2026 ([journal 234](journey/234-older-conversation-from-the-cache.md)):** the index no longer follows the opening system message. It sits just before the owner's current message, after older history and the previous exchange, because its text changes every turn and had kept everything after it out of the cross-turn cache. Its content is unchanged. The end of older history and the end of the previous exchange carry cache marks, so the next owner message reads both from cache (unless effort changed, more than 5 minutes passed, or the history window moved).
+
 **Measured effect** ([journal 41](journey/41-exchange-index.md); one answer run each on the synthetic eval):
 
 - correct answers rose from 81% to 97%;
@@ -195,6 +197,8 @@ The note tells Chief to:
 - revise or resume a listed job instead of starting a duplicate;
 - mention an expired card only when relevant, without re-sending it. A `due` card is mentioned once, briefly, with an offer to check it now;
 - use a listed question if the current message answers it, and otherwise ask it again briefly when the owner asks for status or the subject comes up.
+
+> **Update, 3 December 2026 ([journal 217](journey/217-cards-and-jobs-as-they-are.md)):** the coding `awaiting` labels now state the job's state instead of telling Chief what to offer ("paused; coding_resume continues it" replaced "paused; offer to resume or start fresh", and likewise for failed jobs, expired or undelivered cards and no-change pauses). The note says coding jobs are raised when the owner asks about jobs or status, or when the current message is about that job, and that a reply about something else does not mention them. A job waiting for Start is shown with state `awaiting_start` (stored as `plan_ready`).
 
 No message is sent proactively. If the owner does not write while a card is due, nothing reminds them.
 

@@ -1,14 +1,232 @@
-# Outdated review comments are not redelivered — tested, not yet released, 3 December 2026
+# Outdated review comments are not redelivered, and an approval is not feedback — tested, not yet released, 23 December 2026
 
-Branch `fix/review-comment-stable-identity`. A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line` ([journal 216](journey/216-outdated-review-comment-redelivered.md)). On coding job `8966bd0f` that change of id sent four handled comments to the coder a second time, in three extra rounds.
+Branch `fix/review-comment-stable-identity` (PR 542, merged with main at `cb0d8dd0`). A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line`. An APPROVED review is no longer treated as feedback ([journal 242](journey/242-outdated-review-comment-redelivered.md)). Measured on production, 16 November to 12 December: the two caused 8 feedback rounds that needed no change across 4 jobs ($2.86, 15% of coding spend, 714 s of box time, 8 boots). The open job PRs 517 and 535 have only resolved threads and no approvals, so nothing of theirs is delivered again.
 
-Next: independent review and release; then read the inbox items of the next job whose coder fixes a Devin finding, where each comment should appear once.
+Next: independent review and release; then check the next job whose coder fixes a review finding, or whose PR the owner approves: each comment should be delivered once, and an approval should start no round.
+
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
+
+Tested against stand-in servers only; the live verification of journal 239 covered Chief's own adapter, not this route. Next: independent review and release; a worker image built from the release and pinned; then the Gemini key rollout (draft PR 590), the live checks listed in the journal, and `MODEL_PROVIDER` to `gemini` when the owner switches. An owner decision before the switch: the reviewer's model when the coder is Neon.
+
+# Gemini direct provider — verified against the real API, 13 December 2026
+
+The adapter, the stand-ins and two replay scenarios were run with the owner's key from a development machine ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)): everything checked behaved as built, no code change was needed, and Gemini's implicit cache read more than 80% of the prompt on a later owner message. Not checked: rate-limit and billing errors, refusals, images, a real fallback between steps of the chain, and production. Production is still unchanged, with no Gemini key.
+
+Next, with the owner: the key in the host's `.env`, then the key rollout (draft PR 590: set `BASE`, review, merge, run). Pi coding on Gemini is unbuilt.
+
+# What a coding job could not say or do — released, 13 December 2026
+
+Live in `e191b88e`: the host change is `8c519aad` (PR 586) and the Pi worker image built from it, `sha256:5c55ed31…`, is pinned by `5f8fe019` (PR 592). See [journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md#release-closure--2026-12-13). A coder may show a plan when the owner asks for one, answers and resolves the review threads it dealt with, and its summary reaches the owner whole. Devin's status is out of the merge gate.
+
+Not yet used by a real job. The host was not read in the releasing session. `previousImages` keeps both `537f6c79` and `90cb1dcc`; drop `90cb1dcc` at a later pin once the host shows no open job on it.
+
+Next: watch the first job that answers a review thread; read job cd6b97b4's reviewer trace. With the owner: a second reviewer to replace Devin, and the all-day wording for `calendar_draft`.
+
+# Gemini stand-ins: Hydrogen for Haiku — released and inert, 13 December 2026
+
+Live in `1dfd6f6d` (PR 591, a dated note in [journal 239](journey/239-gemini-direct-provider.md#follow-up-and-next-iteration)). On the Gemini step Opus and Sonnet are served by Neon and Haiku by Hydrogen. Production is unchanged: no Gemini key reaches the gateway.
+
+Still to do, with the owner: the live check of the adapter, the key in the host's `.env`, then the key rollout (draft PR 590). Pi coding on Gemini is unbuilt.
+
+# What a coding job could not say or do — tested, not yet released, 13 December 2026
+
+Branch `fix/coding-loop-retrospective` ([journal 238](journey/238-what-a-coding-job-could-not-say-or-do.md)). A review of coding job cd6b97b4 (PR 584) found four things Chief's own harness got in the way of, and the owner asked for all four to be fixed:
+
+- The coder may show a plan and wait when the owner's request asks for one.
+- The coder answers each review thread in its report; Chief posts the replies and resolves the threads the coder marked.
+- Cards show the coder's summary and question whole.
+- Devin's review status is no longer a merge gate (owner decision, 13 December 2026: its free review ended).
+
+Next: independent review, merge with no coding job open, gateway release, a new Pi worker image and its pin. Then read the job's reviewer trace from the host, which no session has done yet.
+
+# Gemini direct provider — released and inert, 13 December 2026
+
+Live in `f6023fe3` (PR 588, [journal 239](journey/239-gemini-direct-provider.md)). Production is unchanged: no Gemini key reaches the gateway, and `model.routes` shows the same routes as before with `geminiKey: false`.
+
+Next, with the owner: a live check of the adapter against the real API with the owner's key; the key in the host's `.env`; then the key rollout (branch `ops/gemini-key-rollout`, journal 240 on that branch, not merged). Decisions for the owner: the `fast` tier's stand-in, and Pi coding without Anthropic.
+
+# Gemini direct provider — tested, not yet released, 13 December 2026
+
+Branch `feat/gemini-provider` ([journal 239](journey/239-gemini-direct-provider.md)). The owner asked for Gemini as a third model pathway, because the Anthropic account stops being funded in mid January 2027. `src/gemini.ts` calls the Gemini Developer API with a Google AI Studio key, using Gemini 4 Neon. Each model now has an ordered chain, Anthropic direct, Gemini direct, OpenRouter, moving on only on a failure before any output; the Claude slugs are served on the Gemini step by a stand-in from `providers.gemini` in `config/model-policy.json`. `MODEL_PROVIDER` in `config/runtime.json` chooses where the chain starts (`anthropic`, `gemini` or `openrouter`). Tested with mocked responses; not yet verified against the real API. Inert in production even once released: Compose does not pass `GEMINI_API_KEY`. No database change.
+
+Next: a live check with the owner's key, the full local check, independent review and release; then the key rollout (one Compose line and a `scripts/deploy-gemini-key.py`, not written yet). Pi coding needs a direct Anthropic route, so `MODEL_PROVIDER=gemini` or losing the Anthropic key stops it until a Gemini path is built.
+
+# A scheduled script can switch itself off — released, 13 December 2026
+
+Live in `f6eca1bd` (PR 585, [journal 237](journey/237-a-command-stops-its-own-routine.md)). A routine's command may change or cancel its own routine, and what it printed is still acted on when it stops itself. No routine in production has done so yet.
+
+Next, with the owner: real requests to Chief, and an API id and hash for Telegram's test servers.
+
+# A scheduled script can switch itself off — tested, not yet released, 13 December 2026
+
+Branch `fix/command-changes-own-routine` ([journal 237](journey/237-a-command-stops-its-own-routine.md)). The live run of 8 December found that a routine's command could not cancel its own routine, and the owner decided on 13 December to allow it. A command may now change or cancel its own routine and no other. A second fault showed once that worked: a command that reported and cancelled in one run had its message dropped; its output is now kept. The replay runner also says when its own spending ceiling stopped a scenario, which is very likely what the one unexplained failure of 5 December was. No database, Compose or image-layout change.
+
+Next: independent review and release.
+
+# A stand-in for Telegram — released, 8 December 2026
+
+Live in `57eb610e` (PR 582, [journal 236](journey/236-a-stand-in-for-telegram.md)). Chief's Telegram code can now be tested without the owner: `tests/telegram-self-test.test.ts` in the ordinary checks, and `kite run eval:replay -- --live --telegram` for the replay scenarios. Production is unchanged; `TELEGRAM_API_ROOT` is unset there.
+
+Next, with the owner: whether a routine's command may change its own routine (found by the live run), and an API id and hash for Telegram's test servers.
+
+# A stand-in for Telegram — tested, not yet released, 8 December 2026
+
+Branch `feat/telegram-self-test` ([journal 236](journey/236-a-stand-in-for-telegram.md)). The owner asked for a way to test Chief through Telegram without testing by hand. Chief's real Telegram code now runs against a stand-in Bot API in the replay suite: a scripted owner sends messages and files, reads the chat and taps buttons. Four tests with a scripted model are in the ordinary checks, and `kite run eval:replay -- --live --telegram` passed 6 of 6 on the production model for $0.69. One new optional setting, `TELEGRAM_API_ROOT`; no database, Compose or image-layout change.
+
+Next: independent review and release. Then Telegram's test servers, which need an API id and hash from the owner.
+
+# A restart keeps a watch's unstarted check — released, 8 December 2026
+
+Live in `797064a2` (PR 580, [journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). Nothing was queued at that restart, so it is not yet seen keeping an investigation.
+
+Next, with the owner: real requests to Chief, and a way to test through Telegram without the owner (options were researched on 8 December; none is built).
+
+# A restart keeps a watch's unstarted check — tested, not yet released, 8 December 2026
+
+Branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). A release paused a watch's investigation even when it had not started, and the watch then started no new investigation until the owner continued or cancelled it. It now stays queued and runs after the restart, like other background work; the owner decided this on 8 December. An investigation that was under way is still paused. No database, Compose or image-layout change.
+
+Next: independent review and release.
+
+# Older conversation from the cache — released, 7 December 2026
+
+Live in `2d582259` (PR 577, reviewed head `92d54f51`, [journal 234](journey/234-older-conversation-from-the-cache.md)); the release receipt shows the exact commit deployed and startup health passed. Production logs were not read: the log reader was refused in that session (invalid security token). Cache reads are not yet measured.
+
+Next: run journal 234's `model.completed` query after a week of owner messages. Owner decision: whether to pin effort between consecutive messages, which still invalidates cached history.
+
+# Older conversation from the cache — tested, not yet released, 7 December 2026
+
+Branch `claude/cross-turn-prompt-cache` ([journal 234](journey/234-older-conversation-from-the-cache.md)). The exchange index changes every turn and sat ahead of older history, so each new owner message wrote the whole conversation to the cache again. The index now sits just before the owner's message, and the end of older history and of the previous exchange are marked, so the next message reads them back. Both routes use four explicit marks. No database, Compose or image-layout change. An effort change between messages still misses; pinning effort is the owner's decision.
+
+Next: independent review and release, then the journal's `model.completed` query after a week of messages.
+
+# A replay suite — merged, 5 December 2026
+
+On main in `0d67a927` (PR 575, [journal 233](journey/233-a-replay-suite.md)). `kite run eval:replay -- --live` runs six synthetic scenarios against a complete Chief for about $0.65; two full runs passed 6 of 6.
+
+Next, all with the owner: real requests to Chief, which nothing built since 2 December has had; a standing budget for replay runs; whether a watch's unstarted investigation should stay queued at a restart; and the decisions on retiring tools (D7, D8) after a week of use.
+
+# A replay suite — built and run, not yet merged, 5 December 2026
+
+Branch `feat/replay-suite` ([journal 233](journey/233-a-replay-suite.md)). Six synthetic scenarios in `evals/replay` run whole requests against a complete Chief and check the outcome: the 30 November flight request, a failed write, earlier conversation, a kept skill, a file change undone, and a proactive check. Two full runs on the production model passed 6 of 6 at about $0.65 each; about $1.48 was spent in all. The owner approved the paid suite (D10) on 5 December. Nothing in the gateway changes.
+
+Also released on 5 December: the count of kept tasks in the start-up log line, live in `e5e59664` (PR 574, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)).
+
+Next: independent review and merge. Then the owner's real requests to Chief, which nothing built since 2 December has had yet.
+
+# A restart keeps background work that had not begun — released, 5 December 2026
+
+Live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Nothing was queued at that restart, so it is not yet seen keeping a task. Branch `fix/restart-log-field` adds the count of kept tasks to the start-up log line, which the release showed was dropped; tested, not yet released.
+
+Next: the replay suite, which the owner approved on 5 December.
+
+# A restart keeps background work that had not begun — tested, not yet released, 5 December 2026
+
+Branch `fix/restart-keeps-unstarted-tasks`. Every release paused every background task, so a routine's occurrence or a `chief wake` turn queued just before one was lost. A task that had not started now stays queued and runs after the restart; work under way is paused for `/continue` as before ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). The owner decided this on 5 December. No database, Compose or image-layout change.
+
+Next: independent review and release. Then the replay suite, which the owner approved the same day.
+
+# A routine command's tool calls in the traces — tested, not yet released, 3 December 2026
+
+Branch `feat/command-traces`. A routine's command that calls Chief's tools had no trace, so its calls were dropped from the trace export. The run the host creates for them now has one, under the service `chief-command`, ended when the command returns ([journal 231](journey/231-a-commands-calls-in-the-traces.md)). No database, Compose or image-layout change.
+
+Next: independent review and release.
+
+> **Update, 4 December 2026:** live in `d482a618` (PR 570, reviewed head `dfbd30f1`); the gateway is healthy on it. Nothing shipped on 3 and 4 December has been used by a real request yet. Next needs the owner: a real request, and decisions D7 to D11.
+
+# Chief upgrade plan, Phase 6 (what is waiting, as a tool) — tested, not yet released, 3 December 2026
+
+Branch `feat/open-loops-tool`. `open_loops` is a read tool that returns what is waiting on the owner: coding jobs that need them, monitoring proposals never confirmed, and Chief's own unanswered questions. Until now only a conversation turn was shown these, so a scheduled check could not see them ([journal 230](journey/230-what-is-waiting-as-a-tool.md)). A routine's command can call it with `chief tool open_loops`. No database, Compose or image-layout change.
+
+Next: independent review and release. The proactive check itself is then a routine Chief creates when asked; how often is the owner's decision D9.
+
+> **Update, 3 December 2026:** live in `f1b272cd` (PR 568, reviewed head `e04c5c3e`); the gateway is healthy on it. Not called in production yet.
+
+# Chief upgrade plan, Phase 7 (weekly signals) — a script, nothing to release, 3 December 2026
+
+Branch `feat/weekly-signals`. `scripts/weekly-signals.sql` computes, week by week and from what the host already records, how turns ended, which tool calls failed and with what code, which owner messages signal a miss, which replies push work back, and whether the shell, file tools and `chief` commands are used ([journal 229](journey/229-weekly-signals.md)). It prints no text. A test runs every statement against the migrated test database.
+
+Next: read the coming weeks with it. The most common call that did not succeed over the last eight weeks was a helper's report refused by validation, which journal 216 fixed on 3 December; the `failures` row should show whether that worked. The replay suite waits for the owner's decision D10.
+
+# Chief upgrade plan, Phase 6 (a command asks for a turn) — tested, not yet released, 3 December 2026
+
+Branch `feat/chief-wake`. `chief wake 'text'` in a command queues a background turn of Chief's own with that text, so a job left running can have Chief look at its result. The turn runs as a routine's run does and may end with nothing sent ([journal 228](journey/228-a-command-asks-for-a-turn.md)). No database, Compose or image-layout change.
+
+Next: independent review and release; then a real use. Webhooks and the proactive check wait for the owner's decision D9.
+
+> **Update, 3 December 2026:** live in `a6c420d8` (PR 565, reviewed head `907cad49`); the gateway is healthy on it. No command has asked for a turn in production yet.
+
+# Chief upgrade plan, Phase 5 (a command tells the owner something) — tested, not yet released, 3 December 2026
+
+Branch `feat/chief-notify`. `chief notify 'text'` in a command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it ([journal 227](journey/227-a-command-tells-the-owner.md)). No database, Compose or image-layout change.
+
+Next: independent review and release; then a real use (a background job that reports when it is done). The rest of Phase 5, retiring tools, waits for the owner's decisions D7 and D8.
+
+> **Update, 3 December 2026:** live in `dfef56eb` (PR 563, reviewed head `f2352f20`); the gateway is healthy on it. No command has sent a message in production yet.
+
+# Chief upgrade plan, Phase 5 (a command calls Chief's tools) — tested, not yet released, 3 December 2026
+
+Branch `feat/tool-bridge`. `chief tool NAME 'JSON'` in a command asks the gateway to run one of Chief's tools, over a Unix socket in the gateway's own container, with the checks a model's call gets ([journal 226](journey/226-a-command-calls-chiefs-tools.md)). It works in a routine's command. No database or Compose change; the image gains `bin/chief`.
+
+Next: independent review and release; then `chief notify`, and a real script that uses Gmail from a scheduled command. Retiring any tool waits for the owner's decisions D7 and D8.
+
+> **Update, 3 December 2026:** live in `45499884` (PR 561, reviewed head `aa0e4ba7`); the gateway is healthy on it. No command has called a tool in production yet. Next: `chief notify`, and a real script that uses Gmail from a scheduled command.
+
+# Chief upgrade plan, Phase 4 (skills in the home) — tested, not yet released, 3 December 2026
+
+Branch `feat/home-skills`. The owner decided that skills Chief writes itself need no approval. A skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists them, and Chief reads one with `file_read` ([journal 225](journey/225-skills-chief-writes-itself.md)). With a home the draft-and-approve skill tools are not offered. No database, Compose or image change.
+
+Next: independent review and release; then a real request that makes Chief work something out and keep the method. No first skills are shipped. After this, Phase 5 (a command that lets scripts call Chief's tools, then fewer tools).
+
+> **Update, 3 December 2026:** live in `76dc0c62` (PR 559, reviewed head `a4c7bf7a`); the gateway is healthy on it. Chief has not written a skill yet. Next: a real request that makes Chief work something out and keep the method; then Phase 5.
+
+# Chief upgrade plan, Phase 3 (file tools and history) — tested, not yet released, 3 December 2026
+
+Branch `feat/home-file-tools`. Three tools beside the shell read, write and edit a text file by path. The home is a git repository the host commits to after every shell command and file write, so Chief can undo a change with `git checkout <commit> -- <path>`. A long shell output now reaches the model with its end and the name of the file holding the rest ([journal 224](journey/224-file-tools-and-history-for-the-home.md)). No database, Compose or image change.
+
+Next: independent review and release; then a real request that writes and changes a script. Not built: a backup of the home (a copy off the host is the owner's decision). After this, Phase 4 (skills as folders in the home).
+
+> **Update, 3 December 2026:** live in `123796e7` (PR 557, reviewed head `d1ad8ab3`); the gateway is healthy on it. No request has used the tools or the history yet. Next: a real request; then Phase 4 (skills as folders in the home).
+
+# The nightly backup stalled the host every morning — fix tested, not yet released, 3 December 2026
+
+Branch `fix/backup-streams`. The backup's encryption read the whole 1 GB dump into memory on the 2 GB host, so every application container failed its health checks for 12 to 16 minutes around 11:20 Singapore time, every day. The script now encrypts as a stream ([journal 223](journey/223-the-backup-held-the-dump-in-memory.md)). An ordinary release installs it.
+
+Next: independent review and release; then read the first nightly run's memory peak and duration (about 03:15 UTC). The owner's decisions still open: the request bodies in `coding_model_calls`, and how many days of backups stay on the host.
+
+> **Update, 3 December 2026:** live in `988ad100` (PR 555, reviewed head `a1cb32c3`); the script the unit runs on the host matches the merged one. The first nightly run on it is 4 December at about 03:17 UTC: read `journalctl -u hermes-backup.service` afterwards for the memory peak and duration.
+
+# Chief upgrade plan, Phase 3 (bridges): files in and out of the home — tested, not yet released, 3 December 2026
+
+Branch `feat/home-files`. With a home, the file tools' space is `~/files` and a `fileId` is a path, so the shell and the file tools see the same files and `file_send` can send anything the shell made. Files the owner sends in Telegram are kept in `~/inbox`, and a type that was refused before now reaches Chief as a file ([journal 222](journey/222-files-in-and-out-of-the-home.md)). No database or Compose change.
+
+Next: independent review and release; then a real file sent from Telegram. After that, file tools beside the shell, history and the backup of the home.
+
+> **Update, 3 December 2026:** live in `8b2fb408` (PR 554, reviewed head `8f3ee984`); the gateway is healthy and logged no warning. No file has been sent to or from Chief in production yet.
+
+# Fixes found by reading two fortnights of traces — live in `be32b61f`, 3 December 2026
+
+Six changes, each from an issue filed after reading production traces in agentwatch (30 October to 22 November), all merged and released on 3 December after independent review:
+
+- Helper reports and interrupted helpers ([journal 216](journey/216-helper-reports-accept-what-is-valid.md), PR 550, issue 508).
+- Approval cards and coding jobs in each turn's state ([journal 217](journey/217-cards-and-jobs-as-they-are.md), PR 551, issue 509).
+- Follow-ups and dates in traces ([journal 218](journey/218-traces-carry-what-the-turn-acted-on.md), PR 546, part of issue 512).
+- Sent PDFs and bot-check pages ([journal 219](journey/219-a-sent-pdf-can-be-read.md), PR 548, issue 510).
+- Watches that could not check ([journal 220](journey/220-a-watch-says-when-it-could-not-check.md), PR 549, issue 507).
+- The repair stuck on one fact ([journal 221](journey/221-a-note-may-spell-out-shorthand.md), PR 547, part of issue 515).
+
+Not measured: none has been used by an owner turn or a nightly run yet. Next: read the first traces and the first repair night on them. Still open: spans for approval decisions and unprompted messages, and judging scheduled runs (issue 512); the judge's "ignored" verdict, procedures and trust labels (issue 515, with the memory decisions the owner has not taken); the fixed part of the prompt (issue 511, with the upgrade plan's Phase 5). For the owner to weigh: an uncaptioned invoice PDF is now an ordinary readable document, not a vault file (journal 219); a watch may read links its confirmed spec names (journal 220); the approval card's 15-minute life is unchanged.
 
 # Chief upgrade plan, Phases 2 and 3: a home that lasts, and scheduled commands — tested, waiting for the operator rollout, 3 December 2026
 
 Branch `feat/home-and-script-routines`. A named volume becomes Chief's home, so files, scripts and installed tools survive releases and can be executed; a routine may carry a command that the host runs with no model turn ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)).
 
 Next: independent review. Then it waits for the owner: this change has a migration and a Compose change, so it is merged only when `scripts/deploy-chief-home.py` can be run straight after (the journal has the commands). Host hygiene (plan item 0.11) also waits for the owner.
+
+> **Update, 3 December 2026:** live in `4ce7d90b` (PR 543, reviewed head `46fb8682`), rolled out with the owner's approval; the gateway is healthy and the home is set as the shell's working directory. No request or routine has used it yet. Next: a real request (the flight check of 30 November) and its routine's history; then the rest of Phase 3 (file bridges, file tools, history, backup) and Phase 4. Host hygiene still waits for the owner, and the disk is now at 84%.
+
+> **Update, 3 December 2026 (host disk):** the owner approved removing the unused images on the host; disk use is 62% (22 GB free), down from 83%, with every running image and every `rollback` tag kept ([plan, item 0.11](chief-computer-plan.md#phase-0-unblock-and-remove-the-causes-behind-sunday)). The backup and `coding_model_calls` parts of that item still wait for the owner.
 
 # Chief upgrade plan, Phase 2 (first part): quiet, frequent scheduled runs — tested, not yet released, 3 December 2026
 

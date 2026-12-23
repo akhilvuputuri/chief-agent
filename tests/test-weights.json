@@ -11,6 +11,7 @@
   "tests/boxes.test.ts": 18,
   "tests/cache-key.test.ts": 4.6,
   "tests/calendar-approval.test.ts": 7.1,
+  "tests/calendar-revoke.test.ts": 3,
   "tests/canvases.test.ts": 8.2,
   "tests/coding-agent-git-controller.test.ts": 8.1,
   "tests/coding-agent-github.test.ts": 1.7,
@@ -73,6 +74,7 @@
   "tests/evals.test.ts": 0,
   "tests/fetch-hygiene.test.ts": 0.4,
   "tests/gathering.test.ts": 5.6,
+  "tests/gemini.test.ts": 0.1,
   "tests/gmail-accounts.test.ts": 0.1,
   "tests/gmail.test.ts": 0.2,
   "tests/history.test.ts": 33.4,
@@ -153,5 +155,6 @@
   "tests/uncertain-cli.test.ts": 3,
   "tests/work-selection.test.ts": 3.6,
   "tests/work.test.ts": 9.3,
-  "tests/coding-one-session.test.ts": 12
+  "tests/coding-one-session.test.ts": 12,
+  "tests/coding-pi-gemini.test.ts": 2.6
 }

@@ -18,10 +18,12 @@ import { createHash, randomBytes } from "node:crypto";
 import type { ModelMessage } from "./model.js";
 import { finishName, opsLog, providerName } from "./ops-log.js";
 import {
+  type ChatMessage,
   chatMessage,
   contentText,
   messagesJson,
   toolArguments,
+  userMessage,
   userMessageJson,
 } from "./otel-content.js";
 
@@ -697,11 +699,24 @@ export function runConversation(run: string, conversation: string) {
   }
 }
 
-/** The owner's message for a turn's root span, when content is captured. */
+/**
+ * A message the owner sent for a turn, added to its root span's input when content is
+ * captured: the first message, then each follow-up the running turn adopts, in order.
+ */
 export function runContent(run: string, message: string) {
   if (!contentCaptured()) return;
   try {
-    if (runs.has(run)) hold(`run-in:${run}`, userMessageJson(message));
+    if (!runs.has(run)) return;
+    const earlier = take(`run-in:${run}`);
+    hold(
+      `run-in:${run}`,
+      earlier === undefined
+        ? userMessageJson(message)
+        : messagesJson([
+            ...(JSON.parse(earlier) as ChatMessage[]),
+            userMessage(message),
+          ]).json,
+    );
   } catch {
     /* Tracing is not the action ledger. */
   }
@@ -966,12 +981,11 @@ export function modelSpan(s: ModelSpanInput): ExportSpan {
     error: failed,
     attributes: {
       "gen_ai.operation.name": "chat",
-      // The direct pathway marks its usage (src/model-router.ts); a fallback is OpenRouter's.
-      "gen_ai.provider.name":
-        usage?.route === "anthropic-direct" ||
-        (failed && diagnostics?.route === "anthropic-direct")
-          ? "anthropic"
-          : "openrouter",
+      // A direct pathway marks its usage (src/model-router.ts); a fallback names whichever
+      // step served it. gcp.gemini is OpenTelemetry's name for the Gemini Developer API.
+      "gen_ai.provider.name": routeProvider(
+        usage?.route ?? (failed ? diagnostics?.route : undefined),
+      ),
       "gen_ai.request.model": requested ?? served,
       "gen_ai.response.model": served,
       "gen_ai.usage.input_tokens": finiteCount(usage?.prompt_tokens),
@@ -1325,6 +1339,12 @@ const finiteCount = (v: unknown) => {
   const n = finiteNumber(v);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
 };
+const routeProvider = (route: unknown) =>
+  route === "anthropic-direct"
+    ? "anthropic"
+    : route === "gemini-direct"
+      ? "gcp.gemini"
+      : "openrouter";
 
 function failureType(data: Record<string, unknown>) {
   const diagnostics = data.diagnostics as Record<string, unknown> | undefined;

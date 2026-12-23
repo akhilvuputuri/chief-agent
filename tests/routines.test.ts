@@ -14,6 +14,8 @@ import { action } from "../src/protocol.js";
 import { WorkWorker } from "../src/work-worker.js";
 import { recoverRuntime } from "../src/execution.js";
 import type { ShellResult } from "../src/shell-tool.js";
+import { commandNotifier, commandWaker } from "../src/tool-bridge.js";
+import { taskDelivery } from "../src/delivery-routing.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -262,6 +264,84 @@ test("restart preserves occurrence and pauses execution instead of repeating unc
     );
     await new RoutineScheduler(f.db, () => true).tick();
     assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 1);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a restart keeps a background task that had not started, and pauses one that had", async () => {
+  const f = await fixture();
+  try {
+    // A routine's occurrence, launched and waiting for the worker.
+    const r = await f.create();
+    await f.db.query(
+      "UPDATE agent_routines SET next_run=now()-interval '1 minute' WHERE id=$1",
+      [r.id],
+    );
+    await new RoutineScheduler(f.db, () => true).tick();
+    const routineTask = (await f.db.query("SELECT id FROM work_tasks")).rows[0]
+      .id;
+    // A turn a command asked for with `chief wake`, also waiting.
+    await commandWaker(f.db)(
+      { user: "a", run: randomUUID() },
+      "The export finished.",
+    );
+    const task = (
+      context: Record<string, unknown>,
+      status = "queued",
+      passes = 0,
+    ) => {
+      const id = randomUUID();
+      return f.db
+        .query(
+          "INSERT INTO work_tasks(id,user_id,objective,request,status,passes,delivery_context) VALUES($1,'a','x','x',$2,$3,$4::jsonb)",
+          [id, status, passes, JSON.stringify(context)],
+        )
+        .then(() => id);
+    };
+    // Under way in one sense or another: a pass already ran, a run exists, or it was running.
+    const hadPass = await task({}, "queued", 1);
+    const hadRun = await task({});
+    await f.db.query(
+      "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason) VALUES($1,'a',$2,'stopped','answer')",
+      [randomUUID(), hadRun],
+    );
+    const running = await task({}, "running", 1);
+    const active = await task({}, "active");
+    // A watch's investigation that had not started is kept as well (journal 235).
+    const watch = await task({ source: "responsibility" });
+
+    await recoverRuntime(f.db);
+    const state = async (id: string) => {
+      const row = (
+        await f.db.query(
+          "SELECT status,pause_reason FROM work_tasks WHERE id=$1",
+          [id],
+        )
+      ).rows[0];
+      return [row.status, row.pause_reason];
+    };
+    const woken = (
+      await f.db.query(
+        "SELECT id FROM work_tasks WHERE delivery_context->>'source'='command'",
+      )
+    ).rows[0].id;
+    assert.deepEqual(await state(routineTask), ["queued", null]);
+    assert.deepEqual(await state(woken), ["queued", null]);
+    assert.deepEqual(await state(watch), ["queued", null]);
+    for (const id of [hadPass, hadRun, running, active])
+      assert.deepEqual(await state(id), ["paused", "restart"], id);
+
+    // The worker then runs the three that were kept, and nothing else.
+    const ran: string[] = [];
+    await new WorkWorker(
+      f.db,
+      async (_user, id) => {
+        ran.push(id);
+        return "done";
+      },
+      async () => {},
+    ).tick();
+    assert.deepEqual(ran.sort(), [routineTask, woken, watch].sort());
   } finally {
     await f.pg.close();
   }
@@ -772,6 +852,131 @@ test("real Assistant: a routine's run is told it may stay silent, stops its own 
   }
 });
 
+test("real Assistant: a turn a command asked for is told so, may end silently, and its reply is labelled", async () => {
+  const { Assistant } = await import("../src/agent.js");
+  const { JobTools } = await import("../src/tools.js");
+  const f = await fixture();
+  try {
+    const wake = commandWaker(f.db);
+    assert.deepEqual(
+      await wake(
+        { user: "a", run: randomUUID() },
+        "The price of X crossed 100. The owner asked to hear only above 120.",
+      ),
+      { result: { queued: true } },
+    );
+    const seen: any[] = [];
+    const assistant = new Assistant(
+      f.db,
+      {
+        run: async (req) => {
+          const ctx = JSON.parse(req.runtime!.context);
+          seen.push(ctx);
+          return {
+            reply: "Below 120; nothing to tell.",
+            history: req.history,
+            stopReason: "answer",
+            silent: true,
+          };
+        },
+      },
+      new JobTools(f.db, { call: async () => ({}) }),
+      { web: false },
+    );
+    const sent: any[] = [];
+    const delivery = new RoutineDelivery(f.db, async (_user, payload) => {
+      sent.push(payload);
+    });
+    const worker = new WorkWorker(
+      f.db,
+      (u, id) => assistant.resumeDetailed(u, id),
+      async () => {},
+      (u, id, p) => delivery.capture(u, id, p),
+    );
+    await worker.tick();
+    await delivery.tick();
+    // The turn was a background one, told what started it and that it may stay silent, and
+    // given the command's text as its task.
+    assert.equal(seen[0].conversation.lane, "job");
+    assert.match(
+      seen[0].conversation.delivery,
+      /asked for by a command \(chief wake\)/,
+    );
+    assert.match(seen[0].conversation.delivery, /silent true/);
+    assert.match(JSON.stringify(seen[0].work), /crossed 100/);
+    // Silent: nothing is sent or saved for sending, and the task is finished.
+    assert.equal(sent.length, 0);
+    assert.equal(
+      (await f.db.query("SELECT count(*)::int n FROM work_deliveries")).rows[0]
+        .n,
+      0,
+    );
+    assert.deepEqual((await f.db.query("SELECT status FROM work_tasks")).rows, [
+      { status: "done" },
+    ]);
+
+    // With something to say: one message, labelled as coming from a command, and done.
+    await wake({ user: "a", run: randomUUID() }, "The price of X is 125.");
+    // This run answers without asking to stay silent, so its reply is sent.
+    const speaking = new Assistant(
+      f.db,
+      {
+        run: async (req) => ({
+          reply: "X is at 125 now.",
+          history: req.history,
+          stopReason: "answer",
+        }),
+      },
+      new JobTools(f.db, { call: async () => ({}) }),
+      { web: false },
+    );
+    await new WorkWorker(
+      f.db,
+      (u, id) => speaking.resumeDetailed(u, id),
+      async () => {},
+      (u, id, p) => delivery.capture(u, id, p),
+    ).tick();
+    await delivery.tick();
+    assert.deepEqual(
+      sent.map((p) => [p.sourceLabel, p.reply, p.destination]),
+      [["From a command Chief ran:", "X is at 125 now.", { kind: "general" }]],
+    );
+    assert.deepEqual(
+      (await f.db.query("SELECT status FROM work_tasks ORDER BY created_at"))
+        .rows,
+      [{ status: "done" }, { status: "done" }],
+    );
+
+    // A wake from a routine's command: its turn's reply carries the routine's name.
+    await launched(f, "Price watch");
+    const occurrence = (
+      await f.db.query(
+        "SELECT o.id FROM routine_occurrences o JOIN agent_routines r ON r.id=o.routine_id WHERE r.name='Price watch'",
+      )
+    ).rows[0].id;
+    await wake({ user: "a", run: occurrence }, "X is at 130.");
+    const fromRoutine = (
+      await f.db.query(
+        "SELECT id,objective,delivery_context FROM work_tasks WHERE delivery_context->>'routine'='Price watch'",
+      )
+    ).rows[0];
+    assert.equal(fromRoutine.objective, "Woken by routine 'Price watch'");
+    assert.deepEqual(fromRoutine.delivery_context, {
+      source: "command",
+      run: occurrence,
+      routine: "Price watch",
+    });
+    const labelled = await taskDelivery(f.db, "a", fromRoutine.id, {
+      reply: "X is at 130 now.",
+      reason: "answer",
+    });
+    assert.equal(labelled.sourceLabel, "From routine 'Price watch':");
+    assert.deepEqual(labelled.destination, { kind: "general" });
+  } finally {
+    await f.pg.close();
+  }
+});
+
 test("a routine that keeps failing tells the owner once, and again after it has worked", async () => {
   const f = await fixture();
   try {
@@ -926,16 +1131,25 @@ async function scheduledCommand(
     [routine.id],
   );
   const delivery = new RoutineDelivery(f.db, async () => {});
+  // Whose command each run was said to be (the tool bridge's scope, journal 226).
+  const scopes: unknown[] = [];
   const shell = {
-    run: async (input: { command: string }) => ({
-      exitCode: 0,
-      timedOut: false,
-      durationMs: 1,
-      cwd: "/home/chief",
-      stdout: "",
-      stderr: "",
-      ...(await run(input.command)),
-    }),
+    run: async (
+      input: { command: string },
+      _signal?: AbortSignal,
+      scope?: { user: string; run: string },
+    ) => (
+      scopes.push(scope),
+      {
+        exitCode: 0,
+        timedOut: false,
+        durationMs: 1,
+        cwd: "/home/chief",
+        stdout: "",
+        stderr: "",
+        ...(await run(input.command)),
+      }
+    ),
   };
   const scheduler = (ms = 0) =>
     new RoutineScheduler(
@@ -953,7 +1167,7 @@ async function scheduledCommand(
         [routine.id],
       )
     ).rows;
-  return { routine, tools, delivery, scheduler, occurrences };
+  return { routine, tools, delivery, scheduler, occurrences, scopes };
 }
 
 test("a routine with a command runs it with no model turn, and a quiet result leaves only its record", async () => {
@@ -977,6 +1191,24 @@ test("a routine with a command runs it with no model turn, and a quiet result le
     assert.equal(o.output, "");
     assert.ok(o.finished_at);
     assert.equal(o.task_id, null);
+    // The command runs as the routine's owner; tools it calls are recorded under a run
+    // that takes the occurrence's id.
+    assert.deepEqual(c.scopes, [{ user: "a", run: o.id }]);
+    // A message that command sends with `chief notify` names the routine it came from.
+    const told: { reply: string; sourceLabel?: string }[] = [];
+    const notify = commandNotifier(f.db, async (_user, delivery) => {
+      told.push(delivery);
+    });
+    assert.deepEqual(await notify({ user: "a", run: o.id }, "Gate B4 now."), {
+      result: { sent: true },
+    });
+    assert.deepEqual(
+      told.map((d) => [d.sourceLabel, d.reply]),
+      [["From routine 'Flight check':", "Gate B4 now."]],
+    );
+    // Another owner's command cannot borrow the name.
+    await notify({ user: "b", run: o.id }, "x");
+    assert.equal(told[1]!.sourceLabel, "From a command Chief ran:");
     assert.equal((await f.db.query("SELECT * FROM work_tasks")).rows.length, 0);
     assert.equal(
       (await f.db.query("SELECT * FROM routine_deliveries")).rows.length,

@@ -460,15 +460,49 @@ Evidence boundary:
 - **Measured locally, against a stand-in server:** the request comparison, and a 1.1.0 session continued on 1.5.2 whose requests pass the host's allowlist.
 - **Not measured:** a real coding job on 1.5.2; the effect of Pi's shorter system prompt on a job.
 
-**The same comment twice (3 December, [journal 216](216-outdated-review-comment-redelivered.md)).** A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before Devin had resolved the thread. On job `8966bd0f`, 3 of 6 feedback rounds delivered only repeats.
+## A job must be able to ask, answer and finish — 13 December 2026
+
+**What a review of one job found** ([journal 238](238-what-a-coding-job-could-not-say-or-do.md)). Coding job cd6b97b4 shipped its feature, and needed the owner four times because of things the harness did:
+
+- **An instruction written to stop one behaviour forbade another.** "Never ask the owner to approve a plan" was added after a job asked for approval nobody wanted. It then stopped a coder from showing a plan the owner had asked for. An instruction about the owner should say what happens when the owner asks for the opposite.
+- **A summary is not a question.** The coder left a question in a done report and a card cut it off. Cuts on text that is already bounded where it is written hide things; a question goes in an ask.
+- **A gate that reads a state, not a result, can pass on nothing.** Devin's status was `success` with the text "review skipped". The owner removed the gate.
+- **A gate needs someone who can open it.** The merge waited on review threads, and neither the coder (no GitHub access) nor the server (reads only) could close one. The coder now decides each thread in its report and the server carries it out.
+
+Evidence boundary:
+
+- **Measured:** the timeline from GitHub's record of PR 584 and the code at `48ff5df0`.
+- **Tested:** the changed prompt, the report's answers, replies posted once, and the merge loop, with scripted models and a faked GitHub.
+- **Not measured:** a real job using any of the four; whether the GitHub App is allowed to resolve a thread; why the internal reviewer approved the first candidate.
+
+## A second provider for Pi jobs — 13 December 2026
+
+**What changed** ([journal 241](241-pi-coding-on-gemini.md)). A Pi job could reach its model only at Anthropic. It can now reach Gemini the same way: Pi's own Google client in the box, the host adding the key and relaying the stream. The runtime moved from Pi 1.5.2 to 1.10.0 for the catalogue entries.
+
+- **A second protocol showed which parts of the first were the protocol.** The queue for the job's model slot, the claim, cancellation, the deadline and the record did not depend on Anthropic. The request checks, the error shape, the stream reader and the pricing did. The split was found by adding the second route, not designed beforehand.
+- **Let the dependency say which client a model needs.** The worker is told the provider's own model id and looks it up in Pi's catalogue. A new assignment field would have had to stay readable by every pinned worker image.
+- **A model's limits come with the model.** The worker gave Pi the job's output allowance as the model's limit, which was right while every model allowed 128,000 tokens. Gemini 4 Neon allows 65,536, and Google refuses a request for more.
+- **The upgrade drifted a borrowed tool again.** Pi's `find` description now promises that `*.ts` matches at any depth; the worker's own `glob` did not do that. The same lesson as `grep` in Pi 1.5.2: after an upgrade, compare the text the model is sent.
+- **No fallback is a decision, with a cost.** A job stays on one provider because thinking and thought signatures do not cross providers (measured: Pi drops them). The cost is that a dead Anthropic key with `MODEL_PROVIDER=anthropic` stops Pi jobs until the provider is switched.
+
+Evidence boundary:
+
+- **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 18 refused request shapes; the Anthropic route's tests unchanged.
+- **Measured:** what Pi 1.10.0's Google client puts on the wire, what it sends when a Claude session continues on Gemini, and a session started on Pi 1.5.2 continuing on 1.10.0 through the host's Anthropic checks.
+- **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.
+
+## The same comment twice, and an approval as a request — 23 December 2026
+
+**What changed** ([journal 242](242-outdated-review-comment-redelivered.md)). A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before the thread was resolved. Separately, every non-pending review on the head was feedback, so an approval with a short body started a round. Together, measured on production from 16 November to 12 December: 8 rounds that needed no change across 4 jobs, $2.86 and 8 box boots.
 
 - An identity must be built only from fields the other system never changes by itself. Read which fields a provider rewrites (here `line` and `position`, with `original_line` kept) before hashing a whole record.
 - The text shown to the model and the key that says "already delivered" are two things. Building one from the other ties delivery to every detail of presentation.
 - When a job repeats work, look for what made the input look new before adding anything that counts or limits the repeats.
+- Read what an input asks for, not only that it arrived. An approval is a review, but it asks for nothing.
 - The first write-up said the two line fields are equal until a comment is outdated. The reviewer found comments in this repository where they differ while the comment is current. A statement about another system's data needs a look at more than the one incident's rows.
 
 Evidence boundary:
 
-- **Measured:** the eight inbox items and six rounds on production (job `8966bd0f`); the fields GitHub returns for PR 535's comments now.
-- **Tested locally:** the real PR reader feeding the real automation starts no round for an outdated comment and does for a new or edited one; both tests fail on the old identity.
-- **Not measured:** a production job after the fix; the cost of the repeat rounds.
+- **Measured:** the repeat deliveries and the approval round on production (jobs `8966bd0f`, `ea667364`, `cd6b97b4`); the fields GitHub returns for PR 535's comments; the threads and reviews of the open PRs 517 and 535.
+- **Tested locally:** the real PR reader feeding the real automation starts no round for an outdated comment or an approval and does for a new or edited comment; the tests fail on main's code.
+- **Not measured:** a production job after the fix.

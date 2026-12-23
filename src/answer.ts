@@ -58,7 +58,7 @@ export const finishSchema = answerSchema.extend({
     .boolean()
     .optional()
     .describe(
-      "Only in a run of a scheduled routine: true when this run found nothing the owner needs to hear. Nothing is sent; reply is then one line saying what was checked. Ignored anywhere else.",
+      "Only in a run of a scheduled routine, or a run a command asked for with chief wake: true when this run found nothing the owner needs to hear. Nothing is sent; reply is then one line saying what was checked. Ignored anywhere else.",
     ),
 });
 export type Answer = z.infer<typeof answerSchema>;

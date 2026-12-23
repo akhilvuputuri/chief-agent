@@ -84,8 +84,8 @@ const monitoringWindow = z
   })
   .strict();
 const text = z.string().min(1).max(20000);
-// A file space handle (src/file-space.ts).
-const fileId = z.string().regex(/^f-[a-f0-9]{12}$/);
+// A file space handle, or with a home directory a file's path (src/file-space.ts).
+const fileId = z.string().min(1).max(1000);
 /** The coordinator's shell (src/shell-tool.ts): one command run with bash on Chief's machine. */
 export const shellAction = z
   .object({
@@ -236,6 +236,9 @@ export const action = z.discriminatedUnion("operation", [
   researchReport,
   mediaReport,
   calendarDraft.extend({ operation: z.literal("calendar_draft") }).strict(),
+  z
+    .object({ operation: z.literal("calendar_revoke"), approvalId: id })
+    .strict(),
   libraryCheck,
   libraryAvailability,
   libraryShelf,
@@ -731,6 +734,33 @@ export const action = z.discriminatedUnion("operation", [
     .strict(),
   browserAction,
   shellAction,
+  // The file tools beside the shell (src/home-files.ts): a text file on Chief's machine by
+  // its path, absolute or relative to the home.
+  z
+    .object({
+      operation: z.literal("file_read"),
+      path: z.string().min(1).max(1000),
+      // The first line to show, counted from 1; the first line when omitted.
+      offset: z.number().int().min(1).optional(),
+      limit: z.number().int().min(1).max(2000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("file_write"),
+      path: z.string().min(1).max(1000),
+      content: z.string().max(200_000),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("file_edit"),
+      path: z.string().min(1).max(1000),
+      oldText: z.string().min(1).max(100_000),
+      newText: z.string().max(100_000),
+      replaceAll: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       operation: z.literal("gmail_thread"),
@@ -776,6 +806,8 @@ export const action = z.discriminatedUnion("operation", [
     })
     .strict(),
   z.object({ operation: z.literal("memory_list") }).strict(),
+  // What is waiting on the owner (src/open-loops.ts), for a run that has no conversation.
+  z.object({ operation: z.literal("open_loops") }).strict(),
   // The owner said to forget something, or that it is wrong: the key is retired as theirs,
   // so the learner does not bring it back (docs/learning.md#correcting-memory-in-conversation).
   // A forgotten fact comes back only by saving it again; a forgotten procedure only through a

@@ -1,7 +1,7 @@
-# 216 — Why did the coder get the same review comment twice?
+# 242 — Why did the coder get the same review comment twice?
 
-Work date(s): 2026-12-03. Written/revised: 2026-12-03.
-Status: tested; not yet reviewed or released.
+Work date(s): 2026-12-03, 2026-12-23. Written/revised: 2026-12-03, 2026-12-23.
+Status: tested; not yet reviewed or released (23 December: both mechanisms below).
 
 ## User-visible problem and preceding iteration
 
@@ -51,3 +51,38 @@ See [coding-agent lessons](coding-agent-lessons.md), "The same comment twice".
 ## Follow-up and next iteration
 
 Read the inbox items of the next job whose coder pushes a fix for a Devin finding: each comment should appear once. Devin's reply on a thread is itself a comment and would be delivered if the automation looked between the reply and the thread being resolved; that has not been observed and is not changed here.
+
+## Update, 23 December 2026: renumbered to 242, merged with main, and an approval is not feedback
+
+### Renumbering and merge
+
+The branch was never merged, and main gained its own journals 216 to 241, so this entry is now 242 (it was 215, then 216). Main at `cb0d8dd0` was merged into the branch with no force push. Main had changed the same loop in the meantime ([journal 238](238-what-a-coding-job-could-not-say-or-do.md), PR 586): an inline comment's text now carries its `comment_id`, its item carries its `thread`, and comments in resolved threads are dropped. All of that is kept. Journal 238 already hashed the text as it was before `comment_id` was added, so the stable identity applies on top of it unchanged: the id is the hash of the GitHub id, last edit and `{author, path, original_line, body}`.
+
+### Measured (production, 16 November to 12 December)
+
+Rounds of a coding job's PR feedback loop that started for feedback needing no change: 8 rounds across 4 jobs, $2.86 of model cost (15% of all coding spend in the period), 714 s of box time and 8 box boots. Each started a new box, ran the coder and the reviewer, and re-published an unchanged head. Two mechanisms, both in `src/coding/github-automation.ts`:
+
+1. **An outdated inline comment came back as new feedback** (the subject of this entry). Jobs `8966bd0f` (Devin findings 0001 and 0002 delivered at 13:00 and again at 13:12), `ea667364` (three Devin findings at 08:54 and again at 09:09) and `cd6b97b4` (two of the owner's inline comments at 17:14 and again at 17:23), each time with the PR's head unchanged.
+2. **An approving review was treated as feedback.** The loop took every review on the head that was not `PENDING`. On job `cd6b97b4` the owner's APPROVE review with a short body, at 17:47 UTC on 11 December, started round `33d744af`, in which the coder changed nothing.
+
+### Diagnosis and change for the approval
+
+An approval asks for no change, so its body is not a request to the coder. `inspect` now leaves out reviews whose state is `APPROVED`; `COMMENTED` and `CHANGES_REQUESTED` reviews are feedback as before. Inline comments submitted with an approving review are review comments, read from the PR's comment list rather than from the review, so they still reach the coder. Nothing else changed: who counts as trusted feedback, the unresolved-thread gate and the Merge card are as they were, and no cap, wait or round count was added.
+
+Alternative rejected: delivering an approval's body as an informational item that starts no round. It would need a new kind of inbox item for text the owner meant as a sign-off; the owner can still send a request through Chief or leave a comment.
+
+### PRs open across the release
+
+- **Measured (23 December, GitHub API):** the two open coding-job PRs, 517 and 535, have 4 review threads each, all resolved, and only `COMMENTED` reviews. Resolved threads are not read since journal 238, so no recorded id of theirs can change, and dropping approvals removes nothing they have.
+- A comment delivered while it was on its original line keeps its id (tested: the id equals the one the earlier code gave it). A comment in an unresolved thread that was delivered while already moved or outdated would be sent once more after the release; no open PR has one. The job waiting for the owner has no PR, so neither change touches it.
+- An approval delivered before the release stays in that job's inbox as it was; it is simply not offered again.
+
+### Tests (23 December, local, Node 22.23.4)
+
+- `tests/coding-github-automation.test.ts`: an APPROVED review with a body gives no feedback, while an inline comment submitted with it, a `COMMENTED` review and a `CHANGES_REQUESTED` review do. Journal 238's identity test now gives its fixture comment the `original_line` GitHub always returns.
+- `tests/coding-pi-owner-merge.test.ts`: the owner's approval of the waiting head starts no round and adds no inbox item.
+- With main's `src/coding/github-automation.ts` restored, the three new or changed tests fail (the ids differ, the approval is delivered, the job is queued); with the fix, both files pass (64 of 64).
+
+### Hypothesis, not measured
+
+With both fixes the 8 rounds above would not have started. No production job has run with them.

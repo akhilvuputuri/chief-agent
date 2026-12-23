@@ -37,6 +37,8 @@ Every output goes into the file space and comes back as a handle (`fileId`, `nam
 
 The file space holds files during a conversation. It is temporary and per owner: held in memory, a file is dropped an hour after it was last used, everything is gone after a restart, each file is at most 20 MiB, and past 100 MiB in all the oldest are dropped first. Email attachments arrive there with `gmail_attachment` and `toFile: true`.
 
+Where Chief has a home directory (the `shell` tool's description says so), the file space is the directory `~/files` there instead. A `fileId` is then the file's path; files stay until removed; the shell can read, change and remove them; every file tool also takes the path of any other file of at most 20 MiB, such as one the shell made; and files the owner sends in Telegram are saved in `~/inbox`. The tool descriptions say which applies.
+
 - `file_merge` joins PDFs, in the order given, into one new PDF.
 - `file_zip` bundles files of any type into one ZIP.
 - `file_send` sends files to the owner as Telegram documents in this chat, right after the reply.

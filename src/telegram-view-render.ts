@@ -78,7 +78,7 @@ async function detail(
     return `${row.title}\n${row.kind} · ${row.status}\nDue: ${stamp(row.due_at)}\n\n${row.content || "No additional content."}`;
   if (ref.kind === "schedule")
     return `${row.kind} · ${row.status}\n${row.content}\n\nSchedule: ${row.schedule}\nNext run: ${stamp(row.next_run)}\nLast delivered: ${stamp(row.last_delivered)}\n${row.last_error ?? ""}`;
-  return `Calendar draft · ${row.status}\nExpires: ${stamp(row.expires_at)}\n\n${json(row.payload.draft)}\n\nThis is a read-only view. Only the original approval card can authorize creation.`;
+  return `Calendar draft · ${row.status === "denied" && row.payload.execution === "revoked" ? "revoked" : row.status}\nExpires: ${stamp(row.expires_at)}\n\n${json(row.payload.draft)}\n\nThis is a read-only view. Only the original approval card can authorize creation.`;
 }
 async function records(
   db: Database,
@@ -151,7 +151,7 @@ async function records(
     }[collection];
     rows = (
       await db.query(
-        `SELECT id,${config.title} AS title,status FROM ${config.table} WHERE user_id=$1 ${collection === "drafts" ? "AND operation='calendar_create'" : ""} ${p.filter ? "AND " + config.filter : ""} ORDER BY ${p.sort ? "created_at DESC,id" : config.order} LIMIT $2 OFFSET $3`,
+        `SELECT id,${config.title} AS title,${collection === "drafts" ? "CASE WHEN status='denied' AND payload->>'execution'='revoked' THEN 'revoked' ELSE status END" : "status"} AS status FROM ${config.table} WHERE user_id=$1 ${collection === "drafts" ? "AND operation='calendar_create'" : ""} ${p.filter ? "AND " + config.filter : ""} ORDER BY ${p.sort ? "created_at DESC,id" : config.order} LIMIT $2 OFFSET $3`,
         [user, pageSize + 1, p.page * pageSize],
       )
     ).rows;

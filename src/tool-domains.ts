@@ -15,6 +15,8 @@ export const CORE_OPERATIONS = new Set([
   "memory_set",
   "memory_forget",
   "memory_list",
+  // What waits on the owner, for a routine's run or a command (src/open-loops.ts).
+  "open_loops",
   "web_search",
   "web_read",
   "skill_list",
@@ -36,6 +38,10 @@ export const CORE_OPERATIONS = new Set([
   "browser",
   // The coordinator's shell (src/shell-tool.ts): any command on Chief's own machine.
   "shell",
+  // The file tools beside it (src/home-files.ts): a text file by its path.
+  "file_read",
+  "file_write",
+  "file_edit",
 ]);
 
 export const TOOL_DOMAINS = [

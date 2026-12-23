@@ -8,6 +8,7 @@ import { LinkResolver, postEvidenceSchema } from "./link-resolution.js";
 import { PublicBrowser } from "./public-browser/client.js";
 import { BrowserTool } from "./browser-tool.js";
 import { ShellTool } from "./shell-tool.js";
+import { FileSpace } from "./file-space.js";
 import { McpTools, loadMcpRegistry, parseMcpCredentials } from "./mcp.js";
 import { Gathering } from "./gathering/controller.js";
 import { FileVault } from "./gathering/vault.js";
@@ -17,6 +18,8 @@ import { formatTelegram } from "./telegram-format.js";
 import { recordFeedSent } from "./telegram-feeds.js";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ToolBridge, commandNotifier, commandWaker } from "./tool-bridge.js";
 import { CodingController } from "./coding/controller.js";
 import type { SandboxProvider } from "./coding/provider.js";
 import { GitHubPublisher } from "./coding/github.js";
@@ -55,6 +58,7 @@ import { PublicFeedFetcher } from "./news-feed.js";
 import { CustomAgent } from "./custom-agent.js";
 import { FallbackAlerts, ModelRouter } from "./model-router.js";
 import { AnthropicMessagesGateway } from "./anthropic.js";
+import { GeminiGenerateGateway } from "./gemini.js";
 import {
   resolveAgentModel,
   resolveJudgeModel,
@@ -63,6 +67,7 @@ import {
   resolvePriceCeilings,
   readModelPolicy,
   resolveAnthropicModel,
+  resolveGeminiModel,
 } from "./model-policy.js";
 import { recoverRuntime } from "./execution.js";
 import { TelegramViews } from "./telegram-views.js";
@@ -173,9 +178,9 @@ const priceCeilings = resolvePriceCeilings({
   input: c.OPENROUTER_MAX_INPUT_PRICE,
   output: c.OPENROUTER_MAX_OUTPUT_PRICE,
 });
-// Every model call's provider: OpenRouter, or Anthropic direct for policy-mapped models
-// once ANTHROPIC_API_KEY is set (src/model-router.ts).
-// Tells the owner when a Claude call falls back to OpenRouter; Telegram is wired in below.
+// Every model call's providers: Anthropic direct and Gemini direct for policy-mapped models
+// once their keys are set, then OpenRouter (src/model-router.ts).
+// Tells the owner when a direct call falls back to the next provider; Telegram is wired in below.
 const fallbackAlerts = new FallbackAlerts();
 const models = new ModelRouter({
   onFallback: (notice) => fallbackAlerts.notice(notice),
@@ -183,6 +188,7 @@ const models = new ModelRouter({
   openRouterKey: c.OPENROUTER_API_KEY,
   anthropicKey: c.ANTHROPIC_API_KEY,
   anthropicWorkspaceId: c.ANTHROPIC_WORKSPACE_ID,
+  geminiKey: c.GEMINI_API_KEY,
   ceilings: priceCeilings,
 });
 const db = connect(c.DATABASE_URL);
@@ -670,6 +676,9 @@ if (c.CODING_RUNTIME === "on") {
   const codingAnthropic = new AnthropicMessagesGateway(c.ANTHROPIC_API_KEY, {
     workspaceId: c.ANTHROPIC_WORKSPACE_ID,
   });
+  const codingGemini = c.GEMINI_API_KEY
+    ? new GeminiGenerateGateway(c.GEMINI_API_KEY)
+    : undefined;
   coding = new CodingController(
     db,
     settings,
@@ -732,11 +741,19 @@ if (c.CODING_RUNTIME === "on") {
           author: { name: c.CODING_COMMIT_NAME, email: c.CODING_COMMIT_EMAIL },
         }
       : undefined,
-    // Pi coding models are reached only through the direct Anthropic route (journal 190).
+    // Pi coding models are reached through the direct Anthropic route (journal 190) or,
+    // when Gemini is a model's first direct step, the Gemini route (journal 241).
     {
       route: (model) => models.anthropicRoute(model),
       send: (body, wire, signal) => codingAnthropic.send(body, wire, signal),
     },
+    codingGemini
+      ? {
+          route: (model) => models.geminiRoute(model),
+          send: (nativeModel, body, signal) =>
+            codingGemini.send(nativeModel, body, signal),
+        }
+      : undefined,
   );
 }
 // Read-only IBKR holdings (issue #146): off unless explicitly enabled with its migration.
@@ -850,6 +867,32 @@ const shellCandidate = shellHome
   ? new ShellTool(shellHome, true)
   : new ShellTool();
 const shellTool = shellCandidate.supported() ? shellCandidate : undefined;
+// The tool bridge (src/tool-bridge.ts): a socket in this container through which a command
+// calls Chief's tools with `chief tool`. If it cannot listen, commands still run; they
+// only cannot call tools, and the shell's description does not mention it.
+const toolBridge = shellTool
+  ? await (async () => {
+      const bridge = new ToolBridge(join(tmpdir(), "chief-tools.sock"), {
+        tools: () => assistant.bridgeTools(),
+        call: (scope, operation, args) =>
+          assistant.bridgeCall(scope, operation, args),
+        // `chief notify`: the message goes out as other unprompted messages do.
+        notify: commandNotifier(db, (user, delivery) =>
+          sendWorkMessage(user, delivery),
+        ),
+        // `chief wake`: a background turn, run by the work worker below.
+        wake: commandWaker(db),
+      });
+      try {
+        await bridge.listen();
+        shellTool.bridge = bridge;
+        return bridge;
+      } catch (error) {
+        opsLog("bridge.unavailable", "warn", errorFields(error));
+        return undefined;
+      }
+    })()
+  : undefined;
 // The coordinator's browser shares the container (docs/public-browser.md).
 const browserTool = publicBrowserRpc
   ? new BrowserTool(
@@ -967,6 +1010,7 @@ const availability: Record<string, boolean> = {
   ...(gathering ? { gathering: true } : {}),
   ...(shellTool ? { shell: true } : {}),
   ...(shellTool?.persistent ? { shellHome: true } : {}),
+  ...(toolBridge ? { toolBridge: true } : {}),
 };
 const assistant = new Assistant(
   db,
@@ -1011,7 +1055,11 @@ const assistant = new Assistant(
     publicBrowser,
     linkTools,
     media,
-    undefined,
+    // With a persistent home, tools write files to ~/files and file ids are paths.
+    new FileSpace(
+      undefined,
+      shellTool?.persistent ? shellTool.home : undefined,
+    ),
     browserTool,
     googleConnect,
     shellTool,
@@ -1534,10 +1582,11 @@ const workWorker = new WorkWorker(
     // A scheduled routine's run sends its reply or nothing (journal 214). It shows no typing
     // indicator and sends no narration on the way: a check that runs every few minutes and
     // has nothing to say would otherwise still show activity each time.
+    // A run a command asked for with `chief wake` is the same (journal 228).
     if (
       (
         await db.query(
-          "SELECT 1 FROM routine_occurrences WHERE task_id=$1 AND user_id=$2",
+          "SELECT 1 FROM routine_occurrences WHERE task_id=$1 AND user_id=$2 UNION ALL SELECT 1 FROM work_tasks WHERE id=$1 AND user_id=$2 AND delivery_context->>'source'='command'",
           [id, user],
         )
       ).rows.length
@@ -1702,6 +1751,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
       if (boxTimer) clearInterval(boxTimer);
       shutdown.abort();
       assistant.shutdown();
+      void toolBridge?.close();
       const result = await stopGateway({
         stopIntake: async () => runner?.stop(),
         handlersRunning: () => runner?.size() ?? 0,
@@ -1745,7 +1795,7 @@ opsLog("gateway.started", "info", { nodeVersion: process.version });
 opsLog("config.loaded", "info", {
   envSettings: c.overridden,
 });
-// The effective provider per model role, and whether an Anthropic key is present (never it).
+// The effective provider per model role, and whether each direct key is present (never it).
 const tierModel = (tier: "fast" | "standard") => {
   try {
     return resolveAgentModel(tier, mainModel).model;
@@ -1758,6 +1808,7 @@ const routeOf = (model: string | undefined) =>
 opsLog("model.routes", "info", {
   modelProvider: c.MODEL_PROVIDER,
   anthropicKey: !!c.ANTHROPIC_API_KEY,
+  geminiKey: !!c.GEMINI_API_KEY,
   mainRoute: routeOf(mainModel),
   standardRoute: routeOf(tierModel("standard")),
   fastRoute: routeOf(tierModel("fast")),
@@ -1765,15 +1816,29 @@ opsLog("model.routes", "info", {
   judgeSecondRoute: routeOf(judgeSecondModel),
   mediaRoute: routeOf(c.MEDIA_MODEL || mainModel),
 });
-// The direct route meant to be on but off for the main model is a silent switch to OpenRouter
-// (owner request, journal 164): say so once per start, without the key or its absence detail.
+// A direct route meant to be on but off for the main model is a silent switch to the next
+// provider (owner request, journal 164): say so once per start, without the key or its absence
+// detail.
+const mainRoute = routeOf(mainModel);
+const nextProvider =
+  mainRoute === "gemini-direct"
+    ? "Gemini, which uses your Gemini credit"
+    : "OpenRouter, which uses OpenRouter credit";
 if (
   c.MODEL_PROVIDER === "anthropic" &&
   resolveAnthropicModel(mainModel, readModelPolicy()) &&
-  routeOf(mainModel) !== "anthropic-direct"
+  mainRoute !== "anthropic-direct"
 )
   void notifyOwner(
-    `Chief started without the direct Claude route for ${mainModel}: ${c.ANTHROPIC_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Anthropic API key"}. Every Claude call is going through OpenRouter, which uses OpenRouter credit.`,
+    `Chief started without the direct Claude route for ${mainModel}: ${c.ANTHROPIC_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Anthropic API key"}. Every Claude call is going through ${nextProvider}.`,
+  );
+if (
+  c.MODEL_PROVIDER === "gemini" &&
+  resolveGeminiModel(mainModel, readModelPolicy()) &&
+  mainRoute !== "gemini-direct"
+)
+  void notifyOwner(
+    `Chief started without the direct Gemini route for ${mainModel}: ${c.GEMINI_API_KEY ? "its list price is above the price ceilings" : "the gateway has no Gemini API key"}. Every call for it is going through ${nextProvider}.`,
   );
 // Low-rate liveness record: its absence in CloudWatch means the gateway or the
 // log path stopped, not that nothing happened.

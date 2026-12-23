@@ -1,7 +1,8 @@
 /**
  * Tolerant quote grounding. A quote must be the source's own words, in order, from one
  * source; only typography that models routinely change is ignored: whitespace runs, curly
- * versus straight quote marks, dash variants and invisible characters. "..." or "…" may stand
+ * versus straight quote marks, dash variants, invisible characters and Markdown emphasis and
+ * link syntax (the link text stays; its brackets and URL do not). "..." or "…" may stand
  * for omitted words between exact pieces. Every match starts and ends on a word boundary (in
  * scripts written with spaces), where an apostrophe or hyphen between letters and a "." or ","
  * between digits do not end a word. An elided quote whose source span is short is returned
@@ -34,6 +35,36 @@ export const MAX_ELIDED_SPAN = 600;
 const QUALIFIER =
   /\b(?:not|no|never|cannot|none|nothing|nobody|neither|nor|nowhere|only|except|excluding|unless|without)\b|n't\b/i;
 
+/** A Markdown link or image: only its text is the page's words, not the brackets or URL. */
+const MARKDOWN_LINK = /!?\[([^\]\n]*)\]\([^)\s]*(?:\s+"[^"\n]*")?\)/g;
+
+/**
+ * UTF-16 offsets of Markdown markup that is not wording: emphasis markers (`*`, and `_` at a
+ * word edge) and link syntax around the link text. Stored pages keep this markup; a quote
+ * copied from the rendered page does not.
+ */
+function markupOffsets(input: string) {
+  const skip = new Set<number>();
+  for (const m of input.matchAll(MARKDOWN_LINK)) {
+    const open = m.index! + m[0].indexOf("[") + 1;
+    for (let i = m.index!; i < open; i++) skip.add(i);
+    for (let i = open + m[1]!.length; i < m.index! + m[0].length; i++)
+      skip.add(i);
+  }
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "*") skip.add(i);
+    else if (
+      ch === "_" &&
+      !(
+        WORD_CHAR.test(input[i - 1] ?? "") && WORD_CHAR.test(input[i + 1] ?? "")
+      )
+    )
+      skip.add(i);
+  }
+  return skip;
+}
+
 /**
  * The normalised text, with the original UTF-16 span of every normalised unit so a match can
  * be mapped back to the source's own words.
@@ -42,12 +73,13 @@ export function normalizeForQuote(input: string) {
   const parts: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
+  const markup = markupOffsets(input);
   let index = 0;
   let space = false;
   for (const ch of input) {
     const at = index;
     index += ch.length;
-    if (INVISIBLE.has(ch)) continue;
+    if (INVISIBLE.has(ch) || markup.has(at)) continue;
     if (/\s/.test(ch)) {
       if (space) ends[ends.length - 1] = index;
       else {

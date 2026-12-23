@@ -425,6 +425,9 @@ export class ResponsibilityWorker {
       now = this.clock();
     const resolved = await this.terminal(s, f);
     const key = hash([
+      // Its own key: never a duplicate of a real finding, and the streak rule below
+      // (not the 24-hour fact dedupe) decides when the owner hears it.
+      ...(f.couldNotCheck ? ["could_not_check", s.task_id] : []),
       s.spec.parcelIds.length ? "parcels" : "finding",
       s.spec.parcelIds.length
         ? (
@@ -492,6 +495,21 @@ export class ResponsibilityWorker {
     }
     if (duplicate)
       decision = { decision: "drop", reason: "duplicate_fact", due: null };
+    if (f.couldNotCheck) {
+      // Never stored as "nothing changed". The owner hears the first run of a streak;
+      // later runs that also could not check stay quiet until a check works again.
+      const last = (
+        await this.db.query(
+          `SELECT reason FROM responsibility_findings WHERE responsibility_id=$1 AND user_id=$2 AND task_id IS NOT NULL ORDER BY created_at DESC,id DESC LIMIT 1`,
+          [s.responsibility_id, s.user_id],
+        )
+      ).rows[0]?.reason;
+      decision =
+        last === "could_not_check"
+          ? { decision: "quiet", reason: "could_not_check", due: null }
+          : { ...attention(s.spec, "now", now), reason: "could_not_check" };
+      f.reply = `I couldn’t check “${s.spec.title}” this time, so this is not a report that nothing changed. I’ll keep trying on schedule and won’t repeat this until a check works.\n${f.reply}`;
+    }
     if (resolved) {
       decision = attention(
         s.spec,

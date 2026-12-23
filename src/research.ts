@@ -429,7 +429,7 @@ export async function runResearchSpecialist(
                 status: "blocked",
                 summary:
                   output?.stopReason === "interrupted"
-                    ? "Specialist paused for newer input; completed source reads remain available"
+                    ? "Specialist paused for newer input before it reported; its completed source reads, if any, are listed in observedSources"
                     : "Specialist stopped without a validated report",
                 evidence: [],
               })),

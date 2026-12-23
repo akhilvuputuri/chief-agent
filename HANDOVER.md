@@ -1,3 +1,21 @@
+# Pi coding on Gemini — tested, not yet released, 13 December 2026
+
+- **What ([journal 241](docs/journey/241-pi-coding-on-gemini.md), [model providers](docs/model-providers.md#pi-coding-on-gemini-13-december-2026)):** a Pi coding job's model can be served by Gemini. The worker runs Pi's own Google client against `/coding/worker/:id/pi/{coder,reviewer}/v1beta/models/<id>:streamGenerateContent`; the host checks the request, sets the thinking level and output cap, adds `GEMINI_API_KEY` and relays the stream (`src/coding/pi-gemini.ts`, `piGenerate` in `src/coding/controller.ts`). A model uses Anthropic when that is its first direct step, else its Gemini mapping or stand-in; no fallback between them. The runtime pins Pi 1.10.0.
+- **State:** branch `feat/pi-coding-on-gemini`. Tested against stand-in servers; no coding request has reached the real Gemini API. Anthropic Pi jobs behave as before.
+- **Next:** review and release; build and pin the worker image; the key rollout (draft PR 590) and the journal's live checks; then `MODEL_PROVIDER` to `gemini`.
+- **Limitation:** a job on a worker image older than this change cannot run on Gemini until it is moved to the current image.
+
+# Gemini direct provider — tested, not yet released, 13 December 2026
+
+- **What ([journal 239](docs/journey/239-gemini-direct-provider.md), [model providers](docs/model-providers.md#gemini-direct-and-the-provider-chain-13-december-2026)):** a third model pathway, the Gemini Developer API with a Google AI Studio key (`GEMINI_API_KEY`), in `src/gemini.ts`. `ModelRouter` builds an ordered chain per model: Anthropic direct, Gemini direct, OpenRouter. Only a failure before any output moves on; `"fallback": false` ends the chain; each direct provider has its own cooldown. `providers.gemini` in `config/model-policy.json` maps `google/gemini-4-neon` and makes it the stand-in for the three Claude slugs. `MODEL_PROVIDER` (`config/runtime.json`) is `anthropic` (all three), `gemini` (skips Anthropic) or `openrouter`. The owner asked for this on 13 December because the Anthropic account stops being funded in mid January 2027.
+- **State:** branch `feat/gemini-provider`. Tested with mocked responses (`tests/gemini.test.ts` and the router, policy, log and trace tests); not yet verified against the real API; not released. Inert in production even once released: Compose does not pass `GEMINI_API_KEY`.
+- **Next:** a live check with the owner's key (the list in the journal), the full local check, independent review and release; then the key rollout, one Compose line and a reviewed `scripts/deploy-gemini-key.py` (not written yet).
+- **Limitation:** Pi coding jobs need a direct Anthropic route, so `MODEL_PROVIDER=gemini` or losing the Anthropic key stops Pi coding until a Gemini path is built.
+
+> **Update, 13 December 2026 (released):** live in `f6023fe3` (PR 588) and inert: the host's `model.routes` shows `geminiKey: false` and unchanged routes. Still to do: a live check of the adapter with the owner's key, then the key rollout on branch `ops/gemini-key-rollout`.
+
+> **Update, 13 December 2026 (verified live):** the live check is done, from a development machine with the owner's key ([journal 239](docs/journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. Haiku's stand-in is now Hydrogen (PR 591). What remains is the key in the host's `.env` and the rollout in draft PR 590.
+
 # Upgrade plan and Phase 0 — in progress, 2 December 2026
 
 - **Direction (owner, 30 November 2026):** Chief owns the always-on machine it runs on and should be able to run anything there; coding boxes are extra compute, not an isolation layer. [The upgrade plan](docs/chief-computer-plan.md) turns that into phases and lists the decisions that are the owner's. This supersedes "No automatic shell execution" further down this file for the shell described in the plan; self-deployment is unchanged. No shell is built yet.
@@ -10,6 +28,74 @@
 > **Update, 3 December 2026:** Phase 0 is live apart from host hygiene (item 0.11), which waits for the owner: journal 212 in `2927a00b` (PR 539). The shell ([journal 213](docs/journey/213-chief-gets-a-shell.md), [design](docs/shell.md)) is live in `baa8f5e2` (PR 540); the model has not used it in production yet. Quiet, frequent scheduled runs ([journal 214](docs/journey/214-quiet-frequent-scheduled-runs.md)) are tested, not yet released. After that the plan needs one operator rollout for a database and a Compose change (scheduled commands with no model turn, a persistent home).
 
 > **Update, 3 December 2026 (later):** that change is built ([journal 215](docs/journey/215-a-home-that-lasts-and-scheduled-commands.md)): branch `feat/home-and-script-routines`, rollout script `scripts/deploy-chief-home.py`. Do not merge it without running the rollout straight after; until the rollout runs, the release refuses every later merge.
+
+> **Update, 3 December 2026 (rolled out):** merged as `4ce7d90b` (PR 543) and rolled out the same day with the owner's approval; migration 038 is installed and the `chief-home` volume is mounted at `/home/chief`. The warning above no longer applies. Quiet, frequent routines ([journal 214](docs/journey/214-quiet-frequent-scheduled-runs.md)) are live too. No real request has used the shell, the home or a scheduled command yet. Host hygiene (plan item 0.11) still waits for the owner; the disk is at 84%.
+
+> **Update, 3 December 2026 (host disk):** the unused images on the host were removed with the owner's approval: 62% of the disk used, 22 GB free. What was removed and kept is in [the plan](docs/chief-computer-plan.md), under item 0.11; the backup and `coding_model_calls` parts of that item still wait for the owner.
+
+> **Update, 3 December 2026 (files):** the next part of Phase 3 is built on branch `feat/home-files` ([journal 222](docs/journey/222-files-in-and-out-of-the-home.md)): files the owner sends are kept in `~/inbox`, tools write to `~/files`, and a `fileId` is a path. Tested, not yet released; an ordinary release.
+
+> **Update, 3 December 2026 (files, released):** live in `8b2fb408` (PR 554). Not yet used by a real message.
+
+> **Update, 3 December 2026 (backup):** the nightly backup held the whole dump in memory and stalled the host for 12 to 16 minutes every morning ([journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md)). The fix, one flag in `deploy/backup-database.sh`, is on branch `fix/backup-streams`: tested, not yet released. After its release, read the next run with `journalctl -u hermes-backup.service`.
+
+> **Update, 3 December 2026 (backup, released):** live in `988ad100` (PR 555). To do: after 4 December 03:17 UTC, read `journalctl -u hermes-backup.service` on the host and record the memory peak and duration in [journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md).
+
+> **Update, 3 December 2026 (file tools and history):** the next part of Phase 3 is built on branch `feat/home-file-tools` ([journal 224](docs/journey/224-file-tools-and-history-for-the-home.md)): `file_read`, `file_write` and `file_edit` beside the shell, and the home as a git repository the host commits to after every command and file write. Tested, not yet released; an ordinary release.
+
+> **Update, 3 December 2026 (file tools and history, released):** live in `123796e7` (PR 557). Not yet used by a real request. One test, `tests/calendar-approval.test.ts` ("a draft carries its deadline…"), has failed once in each of the last two full local runs and passes alone; not diagnosed.
+
+> **Update, 3 December 2026 (skills in the home):** Phase 4 is built on branch `feat/home-skills` ([journal 225](docs/journey/225-skills-chief-writes-itself.md)). The owner answered decision D6 with "Yes, no approval": Chief writes its own skills as folders in `~/skills` (a `SKILL.md` and its scripts), each turn's context lists them, and with a home the draft-and-approve skill tools are not offered. Tested, not yet released; an ordinary release. No first skills are shipped.
+
+> **Update, 3 December 2026 (skills in the home, released):** live in `76dc0c62` (PR 559). Chief has not written a skill yet; the first real request that makes it keep a method is the test. The full local check passed on this change, calendar test included.
+
+> **Update, 3 December 2026 (a command calls Chief's tools):** the first step of Phase 5 is built on branch `feat/tool-bridge` ([journal 226](docs/journey/226-a-command-calls-chiefs-tools.md)): `chief tool NAME 'JSON'` in a shell command or a routine's command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools with the checks a model's call gets. Tested, not yet released; an ordinary release that adds `bin/chief` to the image. `chief notify` is not built.
+
+> **Update, 3 December 2026 (a command calls Chief's tools, released):** live in `45499884` (PR 561). No command has called a tool in production yet. Next: `chief notify`; retiring any tool waits for the owner's decisions D7 and D8.
+
+> **Update, 3 December 2026 (a command tells the owner something):** `chief notify 'text'` is built on branch `feat/chief-notify` ([journal 227](docs/journey/227-a-command-tells-the-owner.md)): a command sends the owner one message through the bridge, labelled with where it came from, and prints nothing. Tested, not yet released; an ordinary release.
+
+> **Update, 3 December 2026 (a command tells the owner something, released):** live in `dfef56eb` (PR 563). Neither bridge command (`chief tool`, `chief notify`) has been used in production yet; a real request is the test. Retiring any tool waits for the owner's decisions D7 and D8.
+
+> **Update, 3 December 2026 (a command asks for a turn):** `chief wake 'text'` is built on branch `feat/chief-wake` ([journal 228](docs/journey/228-a-command-asks-for-a-turn.md)): a command queues a background turn of Chief's own, which runs as a routine's run does and may end silently. One such turn per command waits at a time. Tested, not yet released; an ordinary release.
+
+> **Update, 3 December 2026 (a command asks for a turn, released):** live in `a6c420d8` (PR 565). None of the three bridge commands (`chief tool`, `chief notify`, `chief wake`) has been used in production yet. Known limits: a restart pauses queued and running background tasks, and a woken turn that does not end with an answer stays paused.
+
+> **Update, 3 December 2026 (weekly signals):** `scripts/weekly-signals.sql` ([journal 229](docs/journey/229-weekly-signals.md)) prints, per week and with no text, how turns ended, failed tool calls by code, owner messages that signal a miss, replies that push work back, and use of the shell, file tools and `chief` commands. Run it read-only with `psql -At -F ' | '`; keep its output off the repository. Its first run showed a helper's report refused by validation as the most common call that did not succeed over eight weeks; that is the fault journal 216 fixed the same day, so later weeks should show it fall.
+
+> **Update, 3 December 2026 (what is waiting, as a tool):** `open_loops` is built on branch `feat/open-loops-tool` ([journal 230](docs/journey/230-what-is-waiting-as-a-tool.md)): a read tool returning what is waiting on the owner, so a routine's run or a routine's command (`chief tool open_loops`) can check it. Tested, not yet released; an ordinary release.
+
+> **Update, 3 December 2026 (what is waiting, as a tool, released):** live in `f1b272cd` (PR 568). Nothing shipped on 3 December (shell use, file tools, skills, `chief tool`, `chief notify`, `chief wake`, `open_loops`) has been used by a real request yet. What waits for the owner: a real request; decisions D7 and D8 (retiring tools), D9 (how often a proactive check runs, webhooks), D10 (a paid replay suite); whether a restart should resume background tasks it paused.
+
+> **Update, 3 December 2026 (a command's calls in the traces):** built on branch `feat/command-traces` ([journal 231](docs/journey/231-a-commands-calls-in-the-traces.md)): the tool calls a routine's command makes are exported to the traces under the service `chief-command`. Tested, not yet released; an ordinary release.
+
+> **Update, 4 December 2026 (a command's calls in the traces, released):** live in `d482a618` (PR 570). Still to do after 4 December 03:17 UTC: read the first nightly backup on the streaming script (see the backup note above). Besides D7 to D10 above, D11 (a bigger host) also waits for the owner.
+
+> **Update, 4 December 2026 (backup, first streamed run):** the nightly backup of 4 December ran in 4 minutes 14 seconds with a 188 MB memory peak and no swap; the four runs before it took 12 to 16 minutes with about 1 GB of each ([journal 223](docs/journey/223-the-backup-held-the-dump-in-memory.md#the-first-nightly-run--2026-12-04)). The file is the same size. Not done: a restore of a streamed backup with the real key, which only the owner can do.
+
+> **Update, 5 December 2026 (restart keeps unstarted work):** on branch `fix/restart-keeps-unstarted-tasks` ([journal 232](docs/journey/232-a-restart-keeps-work-that-had-not-begun.md)): at a restart a background task that had not started stays queued instead of being paused; the owner decided this on 5 December. Tested, not yet released. The owner also answered the other open points that day: the proactive check runs morning and evening (Chief sets it up when asked), a paid replay suite may be built (D10), and the host is not upgraded (D11).
+
+> **Update, 5 December 2026 (released):** the restart change is live in `81d7ff13` (PR 573). On branch `fix/restart-log-field`: the start-up log line's count of kept tasks, which the log's field list had dropped. Still to put to the owner: a release pauses a watch's investigation and that watch waits for `/continue` or a cancel; whether an unstarted one should stay queued too.
+
+> **Update, 5 December 2026 (replay suite):** on branch `feat/replay-suite` ([journal 233](docs/journey/233-a-replay-suite.md)): `evals/replay`, six synthetic scenarios that run whole requests against a complete Chief; `kite run eval:replay -- --live` runs them for about $0.65. Two full runs passed 6 of 6. Run it by hand after a change to how Chief behaves and record the result; the owner has not set a standing budget.
+
+> **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). What comes next on the upgrade plan waits for the owner: real requests to Chief, a budget for replay runs, the watch question above, and D7/D8. Two small items need no decision and are not started: pruning old routine occurrences (the plan has it wait for real numbers), and the capacity report in the heartbeat log.
+
+> **Update, 8 December 2026 (watches at a restart):** on branch `fix/restart-keeps-unstarted-watch-checks` ([journal 235](docs/journey/235-a-restart-keeps-a-watchs-check.md)): the watch question from 5 December is answered. The owner said watches should keep working, so a watch's investigation that had not started is kept queued at a restart. Tested, not yet released.
+
+> **Update, 8 December 2026 (released):** the watch change is live in `797064a2` (PR 580). The owner also asked for a way to test Chief through Telegram without testing by hand. Options were researched that day and none is built: a fake Bot API behind grammY's `apiRoot`, Telegram's test environment, bot-to-bot messages, or a second user account.
+
+> **Update, 8 December 2026 (stand-in for Telegram):** the owner chose the first. On branch `feat/telegram-self-test` ([journal 236](docs/journey/236-a-stand-in-for-telegram.md)): `evals/replay/fake-telegram.ts` and the replay world's `telegram` option run Chief's real Telegram code against a stand-in Bot API; `tests/telegram-self-test.test.ts` covers a message, topics, a file and an approval card in the ordinary checks. Use it before asking the owner to test something in Telegram. Tested, not yet released.
+
+> **Update, 8 December 2026 (released):** the stand-in for Telegram is live in `57eb610e` (PR 582); the setting is unset in production. Open with the owner: a routine's command cannot change or cancel its own routine (`RoutineTools.call` in `src/routines.ts` refuses it), which the live run found; and Telegram's test servers, which need an API id and hash from the owner.
+
+> **Update, 13 December 2026 (a script stops its own routine):** the owner said yes. On branch `fix/command-changes-own-routine` ([journal 237](docs/journey/237-a-command-stops-its-own-routine.md)): a routine's command may change or cancel its own routine, and what it printed is still sent when it stops itself. Tested, not yet released. Still open with the owner: an API id and hash for Telegram's test servers.
+
+> **Update, 13 December 2026 (released):** live in `f6eca1bd` (PR 585). When running the replay suite, give `--max-dollars` 3 or more: a ceiling near 1 refuses a call by its worst case and the scenario stops (the runner now says so).
+
+> **Update, 13 December 2026 (coding loop, [journal 238](docs/journey/238-what-a-coding-job-could-not-say-or-do.md)):** on branch `fix/coding-loop-retrospective`, from a review of coding job cd6b97b4 (PR 584): a coder may show a plan when the owner asks for one, answers and resolves review threads through its report, and its summary reaches the owner whole; Devin's status is out of the merge gate by the owner's decision. Host and worker change together, so the release needs a worker image and pin with no coding job open. Still unread: that job's traces on the host.
+
+> **Update, 13 December 2026 (coding loop, released):** live in `e191b88e`: host change `8c519aad` (PR 586), worker image `sha256:5c55ed31…` pinned by `5f8fe019` (PR 592) with `537f6c79` and `90cb1dcc` both kept in `previousImages` (the earlier note to remove `90cb1dcc` still stands, once the host shows no open job on it). Not yet used by a real job, and the host was not read: check `coding.thread_answer_failed` in the logs after the first job that answers a review thread. Still unread: job cd6b97b4's traces.
 
 # Dependency advisories — live in `1335f6d`, 11 November 2026
 

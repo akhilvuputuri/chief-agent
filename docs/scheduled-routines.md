@@ -99,3 +99,21 @@ A routine may carry a `command`. The host then runs it with bash in Chief's home
 - **Needs a shell.** `routine_create` refuses a command where bash cannot start.
 
 Not built: a per-routine time limit, and pruning of occurrence rows.
+
+> **Update, 3 December 2026 (rolled out):** scheduled commands are live in `4ce7d90b` with migration 038 ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md#release-closure--2026-12-03)). No routine has carried a command in production yet.
+
+> **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** built and tested, not yet released: a routine's command can call Chief's tools with `chief tool` ([the shell](shell.md#update-3-december-2026-a-command-calls-chiefs-tools)), so a check that needs Gmail or the calendar no longer needs a model turn at every run. The calls are recorded under a run that takes the occurrence's id.
+
+> **Update, 3 December 2026 (released):** live in `45499884` (PR 561). An approval card is sent with a reply or a routine's delivery, so a command that asks for an approval should print what it asked for.
+
+> **Update, 3 December 2026 ([journal 227](journey/227-a-command-tells-the-owner.md)):** built and tested, not yet released: a routine's command can send the owner a message with `chief notify 'text'` and print nothing, so it can tell the owner one thing without its whole output being sent or waking Chief ([the shell](shell.md#update-3-december-2026-a-command-tells-the-owner-something)). The message is labelled with the routine's name.
+
+> **Update, 3 December 2026 ([journal 228](journey/228-a-command-asks-for-a-turn.md)):** built and tested, not yet released: the work worker also runs turns a command asked for with `chief wake` ([the shell](shell.md#update-3-december-2026-a-command-asks-for-a-turn)). Such a run is treated as a routine's run is: quiet on the way, allowed to finish silently, and its task marked done once it has answered. A routine's own command still wakes Chief by printing.
+
+> **Update, 5 December 2026 ([journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)):** built and tested, not yet released: a routine's occurrence that was queued when the gateway restarted is no longer paused. It stays queued and its run starts after the restart. One that was already running is still stopped and paused.
+
+> **Update, 5 December 2026 (released):** live in `81d7ff13` (PR 573, [journal 232](journey/232-a-restart-keeps-work-that-had-not-begun.md)). Not yet seen in production: no occurrence was queued at that restart.
+
+> **Update, 13 December 2026 ([journal 237](journey/237-a-command-stops-its-own-routine.md)):** built and tested, not yet released, by the owner's decision of 13 December: a routine's command may change or cancel its own routine with `chief tool routine_update`, and no other routine. That is every field the tool takes, the command and the instruction included, as the routine's own background turn already may. A command that stops its own routine still has what it printed sent or passed to a run, so a check can report and switch itself off in one go. A routine stopped by the owner while its command runs still says nothing.
+
+> **Update, 13 December 2026 (released):** live in `f6eca1bd` (PR 585, [journal 237](journey/237-a-command-stops-its-own-routine.md)). Not yet seen in production.

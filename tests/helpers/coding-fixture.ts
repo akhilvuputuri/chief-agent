@@ -42,6 +42,7 @@ import { CustomAgent } from "../../src/custom-agent.js";
 import { JobTools } from "../../src/tools.js";
 import Anthropic from "@anthropic-ai/sdk";
 import type { CodingAnthropic } from "../../src/coding/pi-messages.js";
+import type { CodingGemini } from "../../src/coding/pi-gemini.js";
 import {
   messagesResponse,
   type FakeBlock,
@@ -182,6 +183,8 @@ export async function fixture(
     settings?: typeof settings;
     /** Replaces the fixture's Anthropic route (every fixture model maps to claude-opus-5-5). */
     anthropic?: CodingAnthropic;
+    /** A Gemini route for models the Anthropic route does not take (journal 241). */
+    gemini?: CodingGemini;
   } = {},
 ) {
   const pg = await migratedPGlite();
@@ -340,6 +343,7 @@ export async function fixture(
     false,
     undefined,
     anthropic,
+    options.gemini,
   );
   // coding_start leaves a job waiting for the owner's Start (journal 191). Most controller
   // tests need a started job, so the fixture records the owner's Start directly; pass
@@ -351,7 +355,7 @@ export async function fixture(
       objective: "Fix a synthetic bug",
       context: "Synthetic evidence",
     })) as any;
-    if (!waiting && result.state === "plan_ready") {
+    if (!waiting && result.state === "awaiting_start") {
       await db.query(
         "UPDATE coding_jobs SET mode='implement',state='queued',stage='queued',summary='Started by the owner; implementation queued' WHERE id=$1",
         [result.id],
@@ -440,7 +444,7 @@ export async function startCard(
     objective,
     context: "Synthetic scope",
   });
-  assert.equal(job.state, "plan_ready");
+  assert.equal(job.state, "awaiting_start");
   assert.equal(job.stage, "awaiting_start");
   await f.c.tick();
   await f.c.tick();

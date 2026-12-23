@@ -357,13 +357,25 @@ test("model logs name the direct pathway, its fallbacks and the startup routes",
     const routes = sanitize("model.routes", "info", {
       modelProvider: "anthropic",
       anthropicKey: false,
-      mainRoute: "openrouter",
+      geminiKey: true,
+      mainRoute: "gemini-direct",
       fastRoute: "openrouter",
       judgeRoute: "anthropic-direct",
     })!;
     assert.equal(routes.anthropicKey, false);
+    assert.equal(routes.geminiKey, true);
+    assert.equal(routes.mainRoute, "gemini-direct");
     assert.equal(routes.judgeRoute, "anthropic-direct");
     assert.equal("dropped" in routes, false);
+    const moved = sanitize("model.provider_fallback", "warn", {
+      model: "anthropic/claude-opus-5.5",
+      reason: "billing",
+      from: "anthropic-direct",
+      to: "gemini-direct",
+    })!;
+    assert.equal(moved.from, "anthropic-direct");
+    assert.equal(moved.to, "gemini-direct");
+    assert.equal("dropped" in moved, false);
     assert.equal("dropped" in direct, false);
   } finally {
     log.restore();
@@ -637,6 +649,11 @@ test("restart recovery reports counts of uncertain writes and failed work", asyn
   await db.query("UPDATE runtime_runs SET state='running' WHERE id=$1", [run]);
   await execution.beginCall("c1", "calendar_draft", {});
   await execution.beginCall("c2", "gmail_search", {});
+  // Background work that had not started: kept, and counted in the line (journal 232).
+  await db.query(
+    "INSERT INTO work_tasks(id,user_id,objective,request,status) VALUES($1,'owner','x','x','queued')",
+    [randomUUID()],
+  );
   const log = capture();
   try {
     await recoverRuntime(db);
@@ -646,6 +663,9 @@ test("restart recovery reports counts of uncertain writes and failed work", asyn
     assert.equal(line.uncertainCalls, 1);
     assert.equal(line.interruptedCalls, 1);
     assert.equal(line.failedRuns, 1);
+    assert.equal(line.keptQueuedTasks, 1);
+    // Every field the line was given is one the log accepts.
+    assert.equal(line.dropped, undefined);
   } finally {
     log.restore();
   }

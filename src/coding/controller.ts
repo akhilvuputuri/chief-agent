@@ -70,7 +70,8 @@ import { seal, open } from "../secret-box.js";
 import { errorFields, opsLog } from "../ops-log.js";
 import { ModelError } from "../model.js";
 import Anthropic from "@anthropic-ai/sdk";
-import { anthropicUsage, type AnthropicPrices } from "../anthropic.js";
+import { anthropicUsage } from "../anthropic.js";
+import { geminiUsage } from "../gemini.js";
 import {
   assembleStream,
   messagesRequest,
@@ -81,10 +82,20 @@ import {
   type CodingAnthropic,
   type MessagesReply,
 } from "./pi-messages.js";
+import {
+  assembleGenerateStream,
+  generateRequest,
+  geminiRefusal,
+  geminiReport,
+  GeminiUpstreamError,
+  relayedGeminiError,
+  type CodingGemini,
+} from "./pi-gemini.js";
 import { rejectionReason } from "./rejection-reason.js";
 import { CodingModelFailure, type CodingFailureCode } from "./model-failure.js";
 import { boxView } from "./box-sandbox.js";
 import { runtimeMemory } from "./memory-schema.js";
+import { shownCodingJob } from "../open-loops.js";
 
 /**
  * Worker text (plans, findings, check output, summaries) is made storable: Postgres
@@ -139,7 +150,39 @@ const AUTOMATIC_REVISIONS = [
   "mr-feedback:%",
   "rebase:%",
 ];
-/** Pi model requests one job may have in flight or waiting (see `piMessages`). */
+/**
+ * What differs between the two protocols a Pi job's model call may use (Anthropic Messages,
+ * journal 190; Google generateContent, journal 241). Everything else about a call (its place
+ * in the job's queue, the claim, cancellation, the deadline and the record) is shared.
+ */
+type PiWire = {
+  provider: "Anthropic" | "Gemini";
+  /** The slug of the model that serves the call, when it may differ from the job's (a stand-in). */
+  servedModel?: string;
+  /** Recorded with the request, beside the model the job names. */
+  recorded?: Record<string, unknown>;
+  /** An error in the shape the worker's client reads. */
+  refusal: (message: string, status?: number) => MessagesReply;
+  /** Resolves with the provider's streamed reply; rejects on an error reply or no reply. */
+  send: (signal: AbortSignal) => Promise<Response>;
+  /** The provider's own error reply to relay, or undefined for a failure without one. */
+  upstreamError: (
+    error: unknown,
+  ) =>
+    | { reply: MessagesReply; code: CodingFailureCode; status: number }
+    | undefined;
+  /** Reads the host's copy of the stream into the provider's response and its priced usage. */
+  assemble: (
+    body: ReadableStream<Uint8Array>,
+    onResponseId: (id: string) => void,
+  ) => Promise<{
+    message?: unknown;
+    complete: boolean;
+    failure?: CodingFailureCode;
+    usage?: Record<string, unknown>;
+  }>;
+};
+/** Pi model requests one job may have in flight or waiting (see `piCall`). */
 const PI_QUEUE = 4;
 /**
  * Progress-only coding notices (`e` a coding_events row, `j` its job), folded into the
@@ -246,7 +289,7 @@ export class CodingController {
    * of every box started for it since then, from the boxes' own records (journal 193). The
    * owner asks by a Start, a resume (of a stopped job or a stopped PR), a reply that restarts
    * a stopped job, a fix request on its PR, or a message kept while it published; GitHub
-   * feedback from Devin or CI does not.
+   * feedback from reviewers or CI does not.
    */
   private async machineMs(job: CodingJob) {
     const used = await this.db.query(
@@ -313,8 +356,10 @@ export class CodingController {
       tokens: AgentGitHubTokens;
       author: { name: string; email: string };
     },
-    /** Pi jobs call Claude only through this direct Anthropic route (journal 190). */
+    /** Pi jobs call Claude through this direct Anthropic route (journal 190). */
     private anthropic?: CodingAnthropic,
+    /** Pi jobs whose model Gemini serves call it through this route (journal 241). */
+    private gemini?: CodingGemini,
   ) {
     this.requirements = new CodingRequirements(db, allowed, clock, (job) =>
       this.begin(job),
@@ -379,7 +424,8 @@ export class CodingController {
     for (const call of calls) {
       let report: any;
       try {
-        // The sealed result is the message Anthropic returned (journal 190).
+        // The sealed result is the message Anthropic returned (journal 190), or the response
+        // Google returned (journal 241).
         const response = JSON.parse(
           open(
             this.resultKey(),
@@ -388,12 +434,13 @@ export class CodingController {
             this.resultScope({ ...job, attempt_id: call.attempt_id }, call.id),
           ),
         );
-        report = response.content?.find(
-          (b: any) =>
-            b?.type === "tool_use" &&
-            b.name === "report" &&
-            b.input?.kind === "review",
-        )?.input;
+        report =
+          response.content?.find(
+            (b: any) =>
+              b?.type === "tool_use" &&
+              b.name === "report" &&
+              b.input?.kind === "review",
+          )?.input ?? geminiReport(response, "review");
       } catch {
         /* An unreadable journal entry is not approval. */
         continue;
@@ -546,6 +593,7 @@ export class CodingController {
       delete row.runtime_phase;
       row.mergeFlow = row.merge_flow ?? "draft_only";
       delete row.merge_flow;
+      Object.assign(row, shownCodingJob(row));
     }
     if (id && !rows.length) throw new Error("Coding job unavailable");
     if (!id) return rows;
@@ -576,7 +624,8 @@ export class CodingController {
     return {
       ...job,
       ...(box ? { box } : {}),
-      plan: stored.checkpoint.plan,
+      // A job that has not started has no plan; an empty field read as a plan still to come.
+      ...(stored.checkpoint.plan ? { plan: stored.checkpoint.plan } : {}),
       ...(stored.checkpoint.piState?.reportDocument
         ? {
             reportDocument: {
@@ -1032,7 +1081,7 @@ export class CodingController {
               : job.stage === "manual_review" || job.stage === "merge_declined"
                 ? `This job's PR stopped for owner attention (${job.summary}). It will not continue automatically and Chief cannot merge it in this state; explain the reason, then the owner can act on GitHub or start a new job.`
                 : job.settings.prWorkflow === "owner_merge"
-                  ? "This job already has a PR and continues on its own: Chief handles Devin and MR feedback, runs review and CI again, then sends the owner a Merge / Keep open card. Main moving does not change it; a merge conflict is rebased onto main and reviewed again. Nothing to resume or revise; report its stage from coding_status."
+                  ? "This job already has a PR and continues on its own: Chief handles MR feedback, runs review and CI again, then sends the owner a Merge / Keep open card. Main moving does not change it; a merge conflict is rebased onto main and reviewed again. Nothing to resume or revise; report its stage from coding_status."
                   : job.settings.autoMerge
                     ? "This job already has a PR and continues through its automatic merge workflow; report its stage from coding_status."
                     : "This job already has a draft PR; it predates the owner-merge workflow, so it can only be merged on GitHub or replaced by a new job.",
@@ -1417,16 +1466,27 @@ export class CodingController {
     }
     return job;
   }
-  /** Pi jobs call Claude directly at Anthropic (journal 190): refuse a model without that route. */
+  /**
+   * The route a Pi job's model is called through, and the provider's own id for it: Anthropic
+   * when the model is called there, else Gemini (its own mapping or its stand-in). A job never
+   * moves between the two inside a call or a session (journal 241).
+   */
+  private piRoute(model: string) {
+    const anthropic = this.anthropic?.route(model);
+    if (anthropic) return { provider: "anthropic" as const, ...anthropic };
+    const gemini = this.gemini?.route(model);
+    return gemini ? { provider: "gemini" as const, ...gemini } : undefined;
+  }
+  /** Pi jobs call their models directly (journals 190 and 241): refuse a model with no route. */
   private assertDirectPiModels(
     settings: Pick<CodingSettings, "runtime" | "model" | "reviewerModel">,
     outcome: string,
   ) {
     if (settings.runtime !== "pi") return;
     for (const model of new Set([settings.model, settings.reviewerModel]))
-      if (!this.anthropic?.route(model))
+      if (!this.piRoute(model))
         throw new ToolValidationError(
-          `Coding jobs call Claude directly at Anthropic, and ${model} is not a Claude model Chief calls directly (config/model-policy.json lists them, such as anthropic/claude-opus-5.5 and anthropic/claude-sonnet-5.5). ${outcome}`,
+          `Coding jobs call their models directly at Anthropic or Gemini, and ${model} is not a model Chief calls directly (config/model-policy.json lists them, such as anthropic/claude-opus-5.5, anthropic/claude-sonnet-5.5 and google/gemini-4-neon). ${outcome}`,
         );
   }
   private agentTokens = new Map<string, AgentToken>();
@@ -1495,7 +1555,7 @@ export class CodingController {
             nativeModels: Object.fromEntries(
               [job.settings.model, job.settings.reviewerModel].flatMap(
                 (model) => {
-                  const route = this.anthropic?.route(model);
+                  const route = this.piRoute(model);
                   return route ? [[model, route.nativeModel]] : [];
                 },
               ),
@@ -1967,31 +2027,20 @@ export class CodingController {
       signal: AbortSignal;
     },
   ): Promise<MessagesReply> {
-    const refuse = async (error: unknown) => {
-      await this.recordRejection(job, {
-        phase: "model",
-        code: "worker_request_rejected",
-        httpStatus: 400,
-        reason: rejectionReason(error),
-      }).catch(() => false);
-      return refusal(
-        error instanceof Error
-          ? error.message
-          : "Coding request rejected; inspect job state before retrying",
-      );
-    };
+    const refuse = (error: unknown) => this.piRefuse(job, error, refusal);
     const selected =
       role === "reviewer" ? job.settings.reviewerModel : job.settings.model;
     let body: Record<string, unknown>;
     let betas: string[];
-    let route: ReturnType<CodingAnthropic["route"]>;
+    let route: NonNullable<ReturnType<CodingAnthropic["route"]>>;
     let purpose: "agent" | "compaction" | "cache_warm" | undefined;
     try {
       if (job.settings.runtime !== "pi")
         throw new Error("Native Pi endpoint requires a Pi job");
-      route = this.anthropic?.route(selected);
-      if (!route)
+      const direct = this.anthropic?.route(selected);
+      if (!direct)
         throw new Error("Pi coding model has no direct Anthropic route");
+      route = direct;
       if (
         request.purpose !== undefined &&
         request.purpose !== "agent" &&
@@ -2035,6 +2084,205 @@ export class CodingController {
           "A cache-warming request must replay the role's previous request",
         );
     }
+    const version = Array.isArray(request.version)
+      ? request.version[0]
+      : request.version;
+    const prices = route.prices;
+    return this.piCall(job, role, {
+      selected,
+      body,
+      purpose,
+      candidate: request.candidate,
+      signal: request.signal,
+      wire: {
+        provider: "Anthropic",
+        recorded: { shape },
+        refusal,
+        send: (signal) =>
+          this.anthropic!.send(
+            body,
+            {
+              betas,
+              ...(version && /^\d{4}-\d{2}-\d{2}$/.test(version)
+                ? { version }
+                : {}),
+            },
+            signal,
+          ),
+        upstreamError: (error) =>
+          error instanceof Anthropic.APIError &&
+          !(error instanceof Anthropic.APIConnectionError) &&
+          typeof error.status === "number"
+            ? {
+                reply: relayedError(error),
+                code: upstreamFailureCode(error.status, error.type),
+                status: error.status,
+              }
+            : undefined,
+        assemble: async (stream, onResponseId) => {
+          const { message, complete, error } = await assembleStream(
+            stream,
+            (event) => {
+              if (event.type === "message_start" && event.message.id)
+                onResponseId(event.message.id);
+            },
+          );
+          const apiError =
+            error instanceof Anthropic.APIError ? error : undefined;
+          return {
+            message,
+            complete,
+            ...(apiError
+              ? { failure: upstreamFailureCode(apiError.status, apiError.type) }
+              : {}),
+            ...(message?.usage
+              ? { usage: anthropicUsage(message, prices) }
+              : {}),
+          };
+        },
+      },
+    });
+  }
+  /**
+   * One Pi model call to Gemini (journal 241): the request goes to Google as Pi built it,
+   * apart from the thinking level and output cap this job decides, and Google's stream comes
+   * back to the worker unchanged. The URL names the model, which must be the one the role's
+   * route serves; a model Anthropic serves is called on the Messages route, never here.
+   */
+  async piGenerate(
+    job: CodingJob,
+    role: "coder" | "reviewer",
+    raw: unknown,
+    request: {
+      /** The model id in the request's URL. */
+      model: string;
+      purpose?: string | string[];
+      /** A reviewer request: the artifact hash its round is about, carried out of band. */
+      candidate?: string | string[];
+      /** Aborts when the worker's connection closes. */
+      signal: AbortSignal;
+    },
+  ): Promise<MessagesReply> {
+    const selected =
+      role === "reviewer" ? job.settings.reviewerModel : job.settings.model;
+    let body: Record<string, unknown>;
+    let route: NonNullable<ReturnType<CodingGemini["route"]>>;
+    let purpose: "agent" | "compaction" | undefined;
+    try {
+      if (job.settings.runtime !== "pi")
+        throw new Error("Native Pi endpoint requires a Pi job");
+      const direct = this.anthropic?.route(selected)
+        ? undefined
+        : this.gemini?.route(selected);
+      if (!direct) throw new Error("Pi coding model has no Gemini route");
+      route = direct;
+      if (request.model !== route.nativeModel)
+        throw new Error("Model is not the job's pinned role selection");
+      // Pi warms no cache for a Gemini model, so there is no cache-warming purpose here.
+      if (
+        request.purpose !== undefined &&
+        request.purpose !== "agent" &&
+        request.purpose !== "compaction"
+      )
+        throw new Error("Invalid model request purpose");
+      purpose = request.purpose;
+      body = generateRequest(raw, {
+        effort: job.settings.effort,
+        maxTokens: outputAllowance(job.settings, role),
+      });
+    } catch (error) {
+      return this.piRefuse(job, error, geminiRefusal);
+    }
+    const { nativeModel, servedModel, prices } = route;
+    return this.piCall(job, role, {
+      selected,
+      body,
+      purpose,
+      candidate: request.candidate,
+      signal: request.signal,
+      wire: {
+        provider: "Gemini",
+        servedModel,
+        // The request body does not name the model (the URL does), so the record does.
+        recorded: { nativeModel, servedModel },
+        refusal: geminiRefusal,
+        send: async (signal) => {
+          const response = await this.gemini!.send(nativeModel, body, signal);
+          if (!response.ok)
+            throw new GeminiUpstreamError(
+              response.status,
+              await response.text().catch(() => ""),
+              response.headers.get("retry-after") ?? undefined,
+            );
+          return response;
+        },
+        upstreamError: (error) =>
+          error instanceof GeminiUpstreamError
+            ? {
+                reply: relayedGeminiError(error),
+                code: upstreamFailureCode(error.status, undefined),
+                status: error.status,
+              }
+            : undefined,
+        assemble: async (stream, onResponseId) => {
+          const { response, complete, error } = await assembleGenerateStream(
+            stream,
+            onResponseId,
+          );
+          return {
+            message: response,
+            complete,
+            ...(error
+              ? { failure: upstreamFailureCode(error.status, undefined) }
+              : {}),
+            ...(response?.usageMetadata
+              ? { usage: geminiUsage(response.usageMetadata, prices) }
+              : {}),
+          };
+        },
+      },
+    });
+  }
+  /** Records a refused Pi model request and answers it in the shape the worker's client reads. */
+  private async piRefuse(
+    job: CodingJob,
+    error: unknown,
+    refusal: PiWire["refusal"],
+  ) {
+    await this.recordRejection(job, {
+      phase: "model",
+      code: "worker_request_rejected",
+      httpStatus: 400,
+      reason: rejectionReason(error),
+    }).catch(() => false);
+    return refusal(
+      error instanceof Error
+        ? error.message
+        : "Coding request rejected; inspect job state before retrying",
+    );
+  }
+  /**
+   * The part of a Pi model call both protocols share: its turn in the job's queue, the claim
+   * of the job's model slot, the send, the relay of the provider's stream and the record.
+   */
+  private async piCall(
+    job: CodingJob,
+    role: "coder" | "reviewer",
+    call: {
+      /** The model the job names for the role. */
+      selected: string;
+      /** The checked request, as it is sent. */
+      body: Record<string, unknown>;
+      purpose?: "agent" | "compaction" | "cache_warm";
+      candidate?: string | string[];
+      signal: AbortSignal;
+      wire: PiWire;
+    },
+  ): Promise<MessagesReply> {
+    const { selected, body, purpose, wire } = call;
+    const request = { candidate: call.candidate, signal: call.signal };
+    const refusal = wire.refusal;
+    const refuse = (error: unknown) => this.piRefuse(job, error, refusal);
     // One call at a time per job: each request queues behind the ones before it (a real
     // call and Pi's cache warming can arrive together) instead of being refused (journal 192).
     // A job has at most PI_QUEUE requests in flight or waiting. Pi sends one turn at a time,
@@ -2089,12 +2337,12 @@ export class CodingController {
           role,
           // The exact request, serialised once for its hash (no key-sorted copy).
           createHash("sha256").update(JSON.stringify(body)).digest("hex"),
-          // The readable copy; the request itself goes to Anthropic exactly.
+          // The readable copy; the request itself goes to the provider exactly.
           JSON.stringify(
             storable({
               ...(purpose ? { purpose } : {}),
               requestedModel: selected,
-              shape,
+              ...wire.recorded,
               // The candidate the reviewer's round names; an approval binds to it.
               ...(role === "reviewer" &&
               typeof request.candidate === "string" &&
@@ -2217,30 +2465,13 @@ export class CodingController {
         }
         return refusal("Coding request cancelled before model dispatch");
       }
-      const version = Array.isArray(request.version)
-        ? request.version[0]
-        : request.version;
-      response = await this.anthropic!.send(
-        body,
-        {
-          betas,
-          ...(version && /^\d{4}-\d{2}-\d{2}$/.test(version)
-            ? { version }
-            : {}),
-        },
-        signal,
-      );
+      response = await wire.send(signal);
     } catch (error) {
       try {
-        if (
-          error instanceof Anthropic.APIError &&
-          !(error instanceof Anthropic.APIConnectionError) &&
-          typeof error.status === "number"
-        ) {
-          await fail(upstreamFailureCode(error.status, error.type), {
-            providerStatus: error.status,
-          });
-          return relayedError(error);
+        const upstream = wire.upstreamError(error);
+        if (upstream) {
+          await fail(upstream.code, { providerStatus: upstream.status });
+          return upstream.reply;
         }
         if (signal.aborted) {
           await fail(abortCode());
@@ -2267,7 +2498,7 @@ export class CodingController {
       role,
       purpose,
       selected,
-      prices: route.prices,
+      wire,
       started,
       body: toHost,
       signal,
@@ -2296,7 +2527,7 @@ export class CodingController {
       role: "coder" | "reviewer";
       purpose?: "agent" | "compaction" | "cache_warm";
       selected: string;
-      prices: AnthropicPrices;
+      wire: PiWire;
       started: number;
       body: ReadableStream<Uint8Array>;
       signal: AbortSignal;
@@ -2331,7 +2562,7 @@ export class CodingController {
                 role: call.role,
                 callId: call.callId,
                 responseId,
-                provider: "Anthropic",
+                provider: call.wire.provider,
                 elapsedMs: Date.now() - call.started,
                 receivedBytes: bytes,
               }),
@@ -2350,22 +2581,19 @@ export class CodingController {
       }),
     );
     try {
-      const { message, complete, error } = await assembleStream(
+      const { message, complete, failure, usage } = await call.wire.assemble(
         counted,
-        (event) => {
-          if (event.type === "message_start")
-            responseId = event.message.id?.slice(0, 160);
+        (id) => {
+          responseId = id.slice(0, 160);
         },
       );
-      // A stream that reached message_stop finished, whatever happened afterwards (the worker
-      // closing its finished connection aborts the signal too).
+      // A stream that reached its end (Anthropic's message_stop, Google's finish reason)
+      // finished, whatever happened afterwards (the worker closing its finished connection
+      // aborts the signal too).
       const aborted = !complete && call.signal.aborted;
       const abortCode = aborted ? call.abortCode() : undefined;
       // The stream is over: free the slot before recording, so Pi's next request is not refused.
       await call.release();
-      const usage = message?.usage
-        ? anthropicUsage(message, call.prices)
-        : undefined;
       if (complete && message && !aborted) {
         await this.db.query(
           "UPDATE coding_model_calls SET state='complete',result=$2::jsonb,result_box=$3 WHERE id=$1",
@@ -2381,16 +2609,10 @@ export class CodingController {
           ],
         );
       } else {
-        const apiError =
-          error instanceof Anthropic.APIError ? error : undefined;
-        await call.fail(
-          abortCode
-            ? abortCode
-            : apiError
-              ? upstreamFailureCode(apiError.status, apiError.type)
-              : "model_disconnected",
-          { httpStatus: 200, ...(responseId ? { responseId } : {}) },
-        );
+        await call.fail(abortCode ?? failure ?? "model_disconnected", {
+          httpStatus: 200,
+          ...(responseId ? { responseId } : {}),
+        });
       }
       // A started generation is billed whether or not it finished.
       if (usage)
@@ -2405,8 +2627,12 @@ export class CodingController {
                 role: call.role,
                 ...(call.purpose ? { purpose: call.purpose } : {}),
                 model: call.selected,
+                ...(call.wire.servedModel &&
+                call.wire.servedModel !== call.selected
+                  ? { servedModel: call.wire.servedModel }
+                  : {}),
                 usage,
-                provider: "Anthropic",
+                provider: call.wire.provider,
                 ...(complete && !aborted ? {} : { incomplete: true }),
               }),
             ),
@@ -3323,9 +3549,9 @@ export class CodingController {
             `${j.attempt_id}:pr`,
             published.tree ?? null,
             j.settings.autoMerge
-              ? "Draft PR prepared; checking CI, Devin and MR feedback before guarded merge."
+              ? "Draft PR prepared; checking CI and MR feedback before guarded merge."
               : j.settings.prWorkflow
-                ? "Draft PR prepared; collecting CI, Devin and MR feedback before asking the owner to merge."
+                ? "Draft PR prepared; collecting CI and MR feedback before asking the owner to merge."
                 : "Draft PR prepared; CI and independent review of its head remain required.",
             // The approved candidate's notice is folded into the status message, so the coder's
             // summary travels with the PR notice (journal 115).
@@ -3592,7 +3818,7 @@ export class CodingController {
           ? `${units(goal, 300)}\n\nCoder: ${id(j.settings.model)}. Reviewer: ${id(j.settings.reviewerModel)}.`
           : undefined;
         // Without the owner-merge workflow no Merge card repeats the coder's summary, so the
-        // first PR notice carries it (bounded like the Merge card).
+        // first PR notice carries it, whole like the Merge card.
         const coderSummary =
           !req &&
           !merge &&
@@ -3611,11 +3837,14 @@ export class CodingController {
           caption ??
             [
               `Coding job ${e.job_id}`,
+              // In full: the summary and the question are bounded where they are written
+              // (a report's summary is at most 4,000 characters), and a long message is
+              // sent in parts. A cut here once hid the coder's question (journal 238).
               typeof e.payload.summary === "string"
-                ? e.payload.summary.slice(0, 1500)
+                ? e.payload.summary
                 : undefined,
               typeof e.payload.question === "string"
-                ? e.payload.question.slice(0, 2000)
+                ? e.payload.question
                 : undefined,
               // The answers are listed in full too: a button may shorten its label.
               ask
@@ -3625,7 +3854,7 @@ export class CodingController {
                 : undefined,
               e.payload.url,
               typeof coderSummary === "string" && coderSummary
-                ? `Coder's own summary (not verified by Chief): ${Array.from(coderSummary).slice(0, 800).join("")}`
+                ? `Coder's own summary (not verified by Chief): ${coderSummary}`
                 : undefined,
             ]
               .filter(Boolean)

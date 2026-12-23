@@ -374,6 +374,54 @@ test("an ask is one short question with up to three options; the error names wha
     () => reportDocument({ kind: "review", summary: "s", detail: "d" } as any),
     /verdict/,
   );
+  // A coder's answers to review threads (journal 238): part of a done report and its identity.
+  const plain = reportDocument({ kind: "done", summary: "s", detail: "d" });
+  const answered = reportDocument({
+    kind: "done",
+    summary: "s",
+    detail: "d",
+    threads: [{ comment: 7, reply: "Fixed in sum.js" }],
+  });
+  assert.deepEqual(answered.threads, [
+    { comment: 7, reply: "Fixed in sum.js", resolve: false },
+  ]);
+  assert.notEqual(answered.hash, plain.hash);
+  // A report without answers is the document it always was.
+  assert.equal("threads" in plain, false);
+  assert.equal(
+    reportDocument({ kind: "done", summary: "s", detail: "d", threads: [] })
+      .hash,
+    plain.hash,
+  );
+  // A stored document validates as itself.
+  assert.equal(reportDocument(answered).hash, answered.hash);
+  for (const threads of [
+    [{ comment: 0, reply: "x" }],
+    [{ comment: 7, reply: " " }],
+    [{ comment: 7, reply: "x".repeat(2001) }],
+    [{ comment: 7, reply: "x", resolve: "yes" }],
+    Array.from({ length: 101 }, (_, i) => ({ comment: i + 1, reply: "x" })),
+  ])
+    assert.throws(
+      () =>
+        reportDocument({
+          kind: "done",
+          summary: "s",
+          detail: "d",
+          threads,
+        } as any),
+      /threads must be at most 100 answers/,
+    );
+  assert.throws(
+    () =>
+      reportDocument({
+        kind: "ask",
+        summary: "s",
+        ask: "Which?",
+        threads: [{ comment: 7, reply: "x" }],
+      }),
+    /threads belong to kind done/,
+  );
 });
 
 test("the reviewer cannot edit, and its review needs a verdict", async () => {
@@ -644,9 +692,10 @@ test("a coder session runs Pi's own prompt, execution mode and bash as shipped",
   assert.deepEqual(timeouts, [undefined]);
 });
 
-test("the coder's prompt says the owner started the job and no plan approval exists", async () => {
+test("the coder's prompt says the owner started the job, and that a plan the owner asks for comes first", async () => {
   // Job 46463771 opened by asking "Approve this plan?" after the owner's Start, following the
-  // repository's AGENTS.md workflow for development agents (journal 199).
+  // repository's AGENTS.md workflow for development agents (journal 199). Job cd6b97b4 was
+  // asked by the owner to plan first and could not, because the prompt forbade it (journal 238).
   const f = await fixture();
   const seen: Context[] = [];
   const r = f.runtime(
@@ -661,13 +710,22 @@ test("the coder's prompt says the owner started the job and no plan approval exi
   assert.match(prompt, /The owner has already started this job/);
   assert.match(
     prompt,
-    /never ask the owner to approve a plan or confirm an approach, even where the repository's instructions tell agents to get plans approved/,
+    /build without asking for a plan or an approach to be approved, even where the repository's instructions tell agents to get plans approved/,
   );
   assert.match(
     prompt,
-    /Ask only when a decision is genuinely the owner's: a requirement that is unclear or contradictory, or a choice that changes the scope/,
+    /The owner's own request comes first: when it asks to see a plan, or to be asked something, before you change anything, do that with report kind ask/,
   );
-  assert(!roleText.reviewer.includes("plan approval"));
+  assert.match(
+    prompt,
+    /Otherwise ask only when a decision is genuinely the owner's: a requirement that is unclear or contradictory, or a choice that changes the scope/,
+  );
+  assert.doesNotMatch(prompt, /never ask the owner/);
+  // A question left in a done report's text never reaches the owner as a question.
+  assert.match(prompt, /never only in the text of a done report/);
+  assert.match(prompt, /list it in threads with a reply/);
+  assert(!roleText.reviewer.includes("approved, even where"));
+  assert(!roleText.reviewer.includes("threads"));
 });
 
 test("parallel tool calls overlap and checkpoints wait for the whole batch", async () => {
@@ -765,6 +823,53 @@ test("grep is confined to the workspace and truncates like stock grep", async ()
   assert.match(await run({ limit: 1000 }), /50\.0KB limit reached/);
   await assert.rejects(run({ path: ".env" }));
   await assert.rejects(run({ path: "../" }));
+});
+
+test("find's pattern follows the tool's description: relative to the search directory, names at any depth", async () => {
+  const f = await fixture();
+  for (const dir of ["repo/src", "src"]) {
+    await mkdir(join(f.workspace, dir), { recursive: true });
+    await writeFile(join(f.workspace, dir, "a.ts"), "x\n");
+  }
+  await writeFile(join(f.workspace, "repo", "top.ts"), "x\n");
+  const find = tools(
+    await new Workspace(await realpath(f.workspace)).initialize(),
+    "reviewer",
+    localExecutor(f.workspace, join(f.root, "home")),
+    () => {},
+  ).find((t) => t.name === "find")!;
+  // The description is Pi's own; these are the sentences the worker's glob has to honour.
+  assert.match(
+    (find.parameters as any).properties.pattern.description,
+    /relative to the search directory.*Without '\/'.*matches file names at any depth/,
+  );
+  const run = async (input: Record<string, unknown>) =>
+    (
+      (
+        await find.execute(
+          "f",
+          input as any,
+          undefined,
+          undefined,
+          undefined as any,
+        )
+      ).content[0].text as string
+    )
+      .split("\n")
+      .sort()
+      .join("\n");
+  // Without a slash the pattern matches file names at any depth under the search directory.
+  assert.equal(
+    await run({ path: "repo", pattern: "*.ts" }),
+    "src/a.ts\ntop.ts",
+  );
+  // With a slash it is anchored at the search directory, with or without a leading "./".
+  assert.equal(await run({ path: "repo", pattern: "src/*.ts" }), "src/a.ts");
+  assert.equal(await run({ path: "repo", pattern: "./src/*.ts" }), "src/a.ts");
+  assert.equal(
+    await run({ pattern: "**/src/*.ts" }),
+    "repo/src/a.ts\nsrc/a.ts",
+  );
 });
 
 test("grep's glob is relative to its path, as the tool's description says", async () => {

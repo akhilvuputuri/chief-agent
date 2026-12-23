@@ -29,6 +29,17 @@ export type Report = {
   ask?: string;
   /** Up to three answers the owner can tap. */
   options?: string[];
+  /** A coder's answers to pull request review threads, by the id of a comment in each. */
+  threads?: ThreadAnswer[];
+};
+/**
+ * What the coder decided about one review thread: the reply Chief posts there, and whether
+ * Chief then resolves it.
+ */
+export type ThreadAnswer = {
+  comment: number;
+  reply: string;
+  resolve?: boolean;
 };
 /**
  * One role's Pi session in one workspace. A task is run many times; each run sends one
@@ -67,9 +78,12 @@ export type StartRequest = {
   request?: string;
 };
 export type ModelConfig = {
-  /** An Anthropic model id from Pi's catalogue, such as claude-opus-5-5. */
+  /**
+   * A model id from Pi's catalogue: an Anthropic one such as claude-opus-5-5 or a Google one
+   * such as gemini-4-neon.
+   */
   model: string;
-  /** Messages API origin; a gateway when the box must not hold the Anthropic key. */
+  /** The API's origin; a gateway when the box must not hold the provider's key. */
   baseUrl?: string;
   apiKey?: string;
   reasoning?: "low" | "medium" | "high";

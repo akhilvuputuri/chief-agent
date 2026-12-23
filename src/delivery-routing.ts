@@ -69,9 +69,13 @@ export async function taskDelivery(
     ...(owner
       ? {}
       : {
-          sourceLabel: saved.name
-            ? `From routine '${String(saved.name).slice(0, 120)}':`
-            : "From background work:",
+          sourceLabel:
+            (saved.name ?? (context.source === "command" && context.routine))
+              ? `From routine '${String(saved.name ?? context.routine).slice(0, 120)}':`
+              : // A turn a command asked for with `chief wake` (src/tool-bridge.ts).
+                context.source === "command"
+                ? "From a command Chief ran:"
+                : "From background work:",
         }),
   } satisfies Delivery;
 }

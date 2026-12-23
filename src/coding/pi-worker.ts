@@ -15,8 +15,9 @@ import {
   CodingRuntime,
   TaskStore,
   Workspace as PiWorkspace,
-  anthropicModel,
+  nativeModel,
   localExecutor,
+  reportLimits,
   type Executor,
   type Task,
 } from "@chief-agent/pi-runtime";
@@ -69,7 +70,7 @@ const assignmentSchema = z.object({
   mode: z.enum(["plan", "implement"]),
   baseSha: z.string().regex(/^[a-f0-9]{40}$/),
   settings: codingSettings,
-  /** The Anthropic id of each of the job's models (journal 190). */
+  /** The provider's own id of each of the job's models (journals 190 and 241). */
   nativeModels: z.record(z.string().max(120), z.string().max(120)).optional(),
   agentGit: z
     .object({
@@ -349,9 +350,10 @@ export async function runPiWorker(
     const config = assignment.settings;
     const model = role === "reviewer" ? config.reviewerModel : config.model;
     const native = assignment.nativeModels?.[model];
-    if (!native) throw new Error("Coding model has no direct Anthropic route");
-    // Pi's own Anthropic client; the host adds the key and relays Anthropic's stream.
-    return anthropicModel({
+    if (!native) throw new Error("Coding model has no direct route");
+    // Pi's own client for the model's provider (Anthropic or Google); the host adds the
+    // provider's key and relays its stream (journals 190 and 241).
+    return nativeModel({
       model: native,
       baseUrl: `${workerOrigin}/coding/worker/${assignment.id}/pi/${role}`,
       apiKey: workerToken,
@@ -478,6 +480,23 @@ export async function runPiWorker(
   ): NonNullable<Checkpoint["piState"]> => {
     const reviewed = extra.reviewed ?? saved.piState?.reviewed;
     const report = extra.report ?? saved.piState?.reportDocument;
+    // The coder's latest answer to each review thread (journal 238). The reviewer's report
+    // replaces the coder's in reportDocument, so the answers are kept here for the host.
+    const answers = new Map(
+      (saved.piState?.threads ?? []).map((t) => [t.comment, t]),
+    );
+    if (extra.report?.kind === "done")
+      for (const t of extra.report.threads ?? []) {
+        // Removed first, so a comment answered again moves to the end: the latest is last.
+        answers.delete(t.comment);
+        answers.set(t.comment, {
+          comment: t.comment,
+          reply: t.reply,
+          resolve: t.resolve === true,
+          report: extra.report.hash,
+        });
+      }
+    const threads = [...answers.values()].slice(-reportLimits.threads);
     // Conflicted files are kept until the coder has been told about them.
     const open = rebases().length
       ? (extra.conflicts ?? saved.piState?.conflicts)
@@ -492,6 +511,7 @@ export async function runPiWorker(
       ...(reviewed ? { reviewed } : {}),
       ...(extra.next ? { next: extra.next } : {}),
       ...(report ? { reportDocument: report } : {}),
+      ...(threads.length ? { threads } : {}),
     };
   };
   /** The coder's session first, then its work and what it has received, against the base. */

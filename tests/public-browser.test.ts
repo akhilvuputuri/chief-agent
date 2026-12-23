@@ -430,6 +430,30 @@ test("text read after a script cannot become a citable source", async () => {
   assert.equal(stored.rows[0].n, 0);
 });
 
+test("a bot-check page is shown as blocked and never becomes a citable source", async () => {
+  // Journal 219: a "verify you are human" page counted as a successful read.
+  const { db, user } = await database();
+  const browser = new PublicBrowser(db, {
+    call: async () => ({
+      ok: true,
+      result: {
+        result:
+          "Just a moment...\nVerify you are human by completing the action below.",
+        url: "https://example.com/article",
+      },
+    }),
+  });
+  const run = await childRun(db, user, BROWSER_AGENT);
+  const page: any = await browser.act(user, run, parse({ kind: "read" }));
+  assert.equal(page.sourceId, undefined);
+  assert.match(page.blocked, /bot check.*cannot be cited/);
+  const stored = await db.query(
+    "SELECT count(*)::int AS n FROM research_sources WHERE user_id=$1",
+    [user],
+  );
+  assert.equal(stored.rows[0].n, 0);
+});
+
 test("every result is marked untrusted, and long ones are cut with a usable notice", async () => {
   const { db, user } = await database();
   const browser = new PublicBrowser(db, {

@@ -26,6 +26,7 @@
     "smoke:runtime": "tsx scripts/smoke-custom.ts",
     "eval": "tsx evals/run.ts",
     "eval:compare": "tsx evals/compare.ts",
+    "eval:replay": "tsx evals/replay/run.ts",
     "eval:picker": "python3 evals/picker/run.py",
     "eval:context": "python3 evals/context/run.py",
     "eval:decisions": "python3 evals/decisions/run.py",

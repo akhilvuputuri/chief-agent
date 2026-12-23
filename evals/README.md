@@ -30,3 +30,5 @@ Read the reply alongside source fixtures and model/tool trace. Score each dimens
 One run is a smoke baseline, not a reliable success rate. Repeat identical invocations (initially three) when comparing candidates, inspect variation and do not claim statistical significance. Current cases are development cases, not a held-out test set. Add untouched scenarios before making broader quality claims. Keep model settings fixed while changing one runtime mechanism at a time.
 
 Eval commands report failures without a nonzero exit code, so a baseline defect can be recorded; they are not yet CI release gates. Grader unit tests and evaluation TypeScript checks run in the regular check command. Production data recovery and runtime fixes are separate work.
+
+> **Update, 5 December 2026 ([journal 233](../docs/journey/233-a-replay-suite.md)):** a second suite is in [`evals/replay`](replay/README.md): whole requests run against a complete Chief with a shell, a home and a scheduler. `kite run eval:replay` lists its scenarios; `-- --live` runs them and costs about $0.65.

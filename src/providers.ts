@@ -135,6 +135,20 @@ export class Voice implements SpeechToText, TextToSpeech {
     };
   }
 }
+/**
+ * True when a read returned a common bot-check interstitial ("verify you are human")
+ * instead of the page. Only a short page counts: a real article that mentions one of these
+ * phrases is long. Until 3 December 2026 such a page was a successful read, and once a
+ * source was credited that had never been read (journal 219).
+ */
+export function botCheckPage(text: string) {
+  return (
+    text.length < 3000 &&
+    /verify(?:ing)? (?:that )?you are (?:a )?human|are you a robot|checking (?:if the site connection is secure|your browser before accessing)|just a moment\.\.\.|attention required! \| cloudflare|enable javascript and cookies to continue|press (?:&|and) hold to confirm|unusual traffic from your computer network/i.test(
+      text,
+    )
+  );
+}
 export class WebTools {
   get usesModelSearch() {
     return !this.key && !!this.openrouterKey && !!this.model;

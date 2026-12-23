@@ -18,7 +18,7 @@ const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 const sha = (v: unknown): v is string =>
   typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
-/** Devin, as its review status identifies it: this login, as a GitHub App bot. */
+/** Devin, when it comments on a PR: this login, as a GitHub App bot. */
 const isDevin = (user: any) =>
   user?.login === "devin-ai-integration[bot]" && user?.type === "Bot";
 
@@ -115,29 +115,11 @@ export class GitHubAutomation implements PrAutomationRepository {
           r.path === ".github/workflows/ci.yml",
       )
       .sort((a: any, b: any) => b.id - a.id)[0];
-    const statuses = await api(`commits/${t.head}/statuses?per_page=100`);
-    if (!Array.isArray(statuses) || statuses.length === 100)
-      throw new Error("Unbounded status history");
-    const devin = statuses.find((s: any) => s.context === "Devin Review");
-    if (
-      devin &&
-      (devin.creator?.login !== "devin-ai-integration[bot]" ||
-        devin.creator?.type !== "Bot" ||
-        devin.target_url !==
-          `https://app.devin.ai/review/${this.repository}/pull/${this.number(t)}`)
-    )
-      throw new Error("Untrusted Devin status");
-    if (
-      ci?.status === "completed" &&
-      ci.conclusion === "success" &&
-      devin?.state === "success"
-    )
-      result.checks = "passed";
-    else if (
-      (ci?.status === "completed" && ci.conclusion !== "success") ||
-      ["failure", "error"].includes(devin?.state)
-    )
-      result.checks = "failed";
+    // The repository's own CI run on this exact head is the check. Devin's review status is
+    // not read (owner decision, 13 December 2026, journal 238): its free review ended, and a
+    // status that said "review skipped" had been counted as a pass.
+    if (ci?.status === "completed")
+      result.checks = ci.conclusion === "success" ? "passed" : "failed";
     const comments = await api(
       `issues/${this.number(t)}/comments?per_page=100`,
     );
@@ -174,6 +156,12 @@ export class GitHubAutomation implements PrAutomationRepository {
         .filter((n: any) => n.isResolved === true)
         .flatMap((n: any) => n.comments.nodes.map((c: any) => c.databaseId)),
     );
+    // Each inline comment's thread, as the ids of every comment in it.
+    const threadOf = new Map<number, number[]>();
+    for (const n of collection.nodes) {
+      const ids = n.comments.nodes.map((c: any) => c.databaseId as number);
+      for (const id of ids) threadOf.set(id, ids);
+    }
     /**
      * Who may drive a Pi PR's feedback rounds (journal 193): the repository's owner (GitHub's
      * author association), people with write access or more (GitHub's collaborator
@@ -217,8 +205,13 @@ export class GitHubAutomation implements PrAutomationRepository {
     for (const c of [
       ...comments,
       ...activeInlineComments(inline, resolved),
+      // An approval asks for no change, so its body is not feedback; comments left inline with
+      // it arrive above, through the inline comments (journal 242).
       ...reviews.filter(
-        (r: any) => r.state !== "PENDING" && r.commit_id === t.head,
+        (r: any) =>
+          r.state !== "PENDING" &&
+          r.state !== "APPROVED" &&
+          r.commit_id === t.head,
       ),
     ]) {
       if (
@@ -235,12 +228,13 @@ export class GitHubAutomation implements PrAutomationRepository {
         (t.trustedFeedback && !(await trusted(c)))
       )
         continue;
-      const text = JSON.stringify({
+      const fields = {
         author: c.user?.login,
         path: c.path,
         line: c.line,
         comment: c.body,
-      });
+      };
+      const text = JSON.stringify(fields);
       if (!t.trustedFeedback && text.length > 7000)
         throw new Error(
           "MR feedback exceeds supported bounds; explicit review needed",
@@ -251,7 +245,7 @@ export class GitHubAutomation implements PrAutomationRepository {
        * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
        * it moves it when the lines above shift and sets it to null when the comment becomes
        * outdated. So the current line is no part of the identity: with it, the coder's own
-       * fix turned a handled comment into a new one (journal 216). An identity issued while
+       * fix turned a handled comment into a new one (journal 242). An identity issued while
        * the comment was still on the line it was written against is unchanged by this.
        */
       const identity = JSON.stringify({
@@ -261,8 +255,18 @@ export class GitHubAutomation implements PrAutomationRepository {
         comment: c.body,
       });
       result.feedback.push({
+        // The identity is of the comment as written, so adding the id below re-delivers nothing.
         id: digest(`${c.id}:${c.updated_at ?? c.submitted_at}:${identity}`),
-        text,
+        // An inline comment belongs to a review thread; its id lets the coder answer that
+        // thread in its report (journal 238).
+        text:
+          c.path !== undefined && Number.isSafeInteger(c.id)
+            ? JSON.stringify({ ...fields, comment_id: c.id })
+            : text,
+        // Inline comments only: other collections have their own id spaces.
+        ...(c.path !== undefined && threadOf.has(c.id)
+          ? { thread: threadOf.get(c.id) }
+          : {}),
       });
     }
     if (ci?.status === "completed" && ci.conclusion !== "success") {
@@ -312,6 +316,52 @@ export class GitHubAutomation implements PrAutomationRepository {
     );
     if (data.markPullRequestReadyForReview?.pullRequest?.isDraft !== false)
       throw new Error("PR readiness acknowledgement uncertain");
+  }
+  /** The PR's unresolved review threads, each with the ids of its comments. */
+  async openThreads(t: MergeTarget) {
+    const pr = await this.owned(t);
+    if (pr.state !== "open" || pr.merged || pr.head.sha !== t.head)
+      throw new Error("Thread answer target changed");
+    const [owner, name] = this.repository.split("/");
+    const data = await this.graphql(
+      "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage}nodes{id isResolved comments(first:100){pageInfo{hasNextPage}nodes{databaseId}}}}}}}",
+      { owner, name, number: this.number(t) },
+    );
+    const list = data.repository?.pullRequest?.reviewThreads;
+    const threads = list?.nodes;
+    // A list that is cut off would make an answer's thread look closed.
+    if (
+      !Array.isArray(threads) ||
+      list.pageInfo?.hasNextPage ||
+      threads.some(
+        (n: any) =>
+          typeof n?.id !== "string" ||
+          !Array.isArray(n.comments?.nodes) ||
+          n.comments.pageInfo?.hasNextPage,
+      )
+    )
+      throw new Error("Review thread state is unavailable or exceeds bounds");
+    return threads
+      .filter((n: any) => n.isResolved !== true)
+      .map((n: any) => ({
+        id: n.id as string,
+        comments: n.comments.nodes.map((c: any) => c.databaseId as number),
+      }));
+  }
+  /** Posts a coder's answer on a review thread, marked as Chief's so inspection skips it. */
+  async replyToThread(thread: string, reply: string) {
+    await this.graphql(
+      "mutation($thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$thread,body:$body}){comment{id}}}",
+      { thread, body: `Chief feedback response: ${reply}` },
+    );
+  }
+  /** Resolves a review thread; true only when GitHub confirms it is resolved. */
+  async resolveThread(thread: string) {
+    const data = await this.graphql(
+      "mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){thread{isResolved}}}",
+      { thread },
+    );
+    return data.resolveReviewThread?.thread?.isResolved === true;
   }
   async attest(
     t: MergeTarget,

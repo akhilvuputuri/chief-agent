@@ -314,6 +314,46 @@ test("one request is saved as a note outside every turn, and a repeat on another
   assert.deepEqual((await store.select("owner")).learned, []);
 });
 
+test("a note dated by its item's day is not warned for the date, but another number still is", async (t) => {
+  const db = await setup(t);
+  const tokyo = await turn(db, {
+    says: "Get me an aisle seat on the Tokyo flight",
+    at: new Date(NIGHT.getTime() - 50 * HOUR),
+  });
+  const osaka = await turn(db, {
+    says: "Book seats on the Osaka train",
+    at: new Date(NIGHT.getTime() - 50 * HOUR),
+  });
+  const result = await run(
+    db,
+    model(() => [
+      fact(
+        "tokyo_seat",
+        "On 25 November asked for an aisle seat on the Tokyo flight",
+        "Get me an aisle seat on the Tokyo flight",
+        "one_off",
+        tokyo,
+      ),
+      fact(
+        "osaka_seats",
+        "Asked on 2026-11-25 for 3 seats on the Osaka train",
+        "Book seats on the Osaka train",
+        "one_off",
+        osaka,
+      ),
+      ["learn_finish", {}],
+    ]).adapter,
+  );
+  assert.deepEqual([result.notes, result.flagged], [2, 2]);
+  // The day is the item's, which the host showed the learner: reworded, not a warning.
+  assert.deepEqual((await head(db, "tokyo_seat"))!.flags, ["paraphrased"]);
+  // A number the owner never wrote still warns, dated or not.
+  assert.deepEqual((await head(db, "osaka_seats"))!.flags, [
+    "paraphrased",
+    "unquoted_number",
+  ]);
+});
+
 test("a preference claimed from one request or a question is saved with a flag that pruning can rank by", async (t) => {
   const db = await setup(t);
   const at = (hours: number) => new Date(NIGHT.getTime() - hours * HOUR);

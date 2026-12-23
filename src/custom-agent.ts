@@ -6,8 +6,10 @@ import { runAlignment } from "./alignment.js";
 import { randomUUID } from "node:crypto";
 import { runAgentType } from "./agents.js";
 import { resolveAgentModel } from "./model-policy.js";
+import { keepsTurnReasoning } from "./model-router.js";
 import { projectObservation } from "./observations.js";
 import { action } from "./protocol.js";
+import { modelInput, REPORT_OPERATIONS } from "./agent-schema.js";
 import type { AgentRequest, AgentResponse } from "./protocol.js";
 import type { Agent } from "./agent.js";
 import { context, ContextLimitError } from "./context.js";
@@ -23,6 +25,7 @@ import {
 import {
   Stop,
   externalWrites,
+  machineWrites,
   readOperations,
   type StopReason,
 } from "./execution.js";
@@ -437,7 +440,8 @@ export class CustomAgent implements Agent {
                 ...req,
                 ...(historyAllowance === undefined ? {} : { historyAllowance }),
                 // Anthropic caches by exact prefix; earlier steps keep their reasoning (journal 108).
-                keepTurnReasoning: (model.model ?? "").startsWith("anthropic/"),
+                // Gemini direct needs them too (keepsTurnReasoning).
+                keepTurnReasoning: keepsTurnReasoning(model),
                 runtime: {
                   context: req.runtime?.context ?? "",
                   tools: offered,
@@ -494,6 +498,7 @@ export class CustomAgent implements Agent {
             if (req.shouldYield?.()) continue turn;
             generation = await model.generate({
               messages: input.messages,
+              cacheBreaks: input.cacheBreaks,
               tools: offered,
               reasoning: effort,
               maxOutputTokens: CHIEF_MAX_OUTPUT_TOKENS,
@@ -613,6 +618,9 @@ export class CustomAgent implements Agent {
         // A step that only finishes the turn has no next model call to raise.
         const working = calls.some((c) => c.function.name !== "finish_turn");
         const failedBefore = failedCalls;
+        // A watch's finding that failed to save in this step: a finish_turn in the same step
+        // would end the run with nothing saved, so it does not end it.
+        let reportFailed = false;
         if (working) askEffort();
         for (const [callIndex, call] of calls.entries()) {
           if (req.shouldYield?.() || req.signal.aborted) {
@@ -703,6 +711,10 @@ export class CustomAgent implements Agent {
               if (!enabled.has(op)) throw new Error("Operation unavailable");
             }
             const args = JSON.parse(call.function.arguments);
+            if (op === "finish_turn" && reportFailed)
+              throw new ToolValidationError(
+                "Not finished: responsibility_report failed in this step, so no finding is saved. Fix and save the report, then finish.",
+              );
             if (op === "finish_turn") {
               candidate = finishSchema.parse(args);
               const { reason: _reason, ...envelope } = candidate;
@@ -710,7 +722,10 @@ export class CustomAgent implements Agent {
             } else {
               if (Object.hasOwn(args, "operation"))
                 throw new Error("Operation must come from the tool name");
-              const input = action.parse({ ...args, operation: op });
+              const raw = { ...args, operation: op };
+              const input = action.parse(
+                REPORT_OPERATIONS.has(op) ? modelInput(action, raw) : raw,
+              );
               for (let attempt = 0; ; attempt++) {
                 try {
                   if (req.shouldYield?.() || req.signal.aborted)
@@ -762,8 +777,9 @@ export class CustomAgent implements Agent {
                     // Its error text is page-controlled, and the call may be a click.
                     op === "public_browser" ||
                     op === "browser" ||
-                    // A command may have acted before it failed; the host never repeats one.
-                    op === "shell" ||
+                    // A command or a file write may have acted before it failed; the host
+                    // never repeats one.
+                    machineWrites.has(op) ||
                     op.startsWith("job_alignment_") ||
                     attempt >= 2 ||
                     !(
@@ -798,7 +814,7 @@ export class CustomAgent implements Agent {
               op === "agent_run" ||
               op === "public_browser" ||
               op === "browser" ||
-              op === "shell"
+              machineWrites.has(op)
             )
               refusals.clear();
             if (candidate) {
@@ -860,6 +876,15 @@ export class CustomAgent implements Agent {
               dispatched && failure === "TOOL_FAILED" && externalWrites.has(op);
             if (unknown) (result as any).error.message += OUTCOME_UNKNOWN;
             if (op !== "finish_turn") failedCalls++;
+            if (op === "responsibility_report") {
+              reportFailed = true;
+              if (finishObservation) {
+                finish = undefined;
+                finishObservation = undefined;
+                (result as any).error.message +=
+                  " The finish_turn earlier in this step did not end the run; save the report, then finish.";
+              }
+            }
             await execution.endCall(
               journal,
               result,

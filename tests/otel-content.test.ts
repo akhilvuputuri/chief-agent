@@ -130,6 +130,18 @@ test("credentials under credential-named keys and in more token shapes are scrub
   assert.equal(contentText("AIza" + "A".repeat(35)), "[REDACTED_CREDENTIAL]");
 });
 
+test("dates in a tool result are exported as ISO strings, not {}", () => {
+  const at = new Date("2026-11-02T08:30:00.000Z");
+  assert.equal(
+    contentText({
+      updated_at: at,
+      items: [{ lastCheckedAt: at }],
+      broken: new Date(Number.NaN),
+    }),
+    '{"updated_at":"2026-11-02T08:30:00.000Z","items":[{"lastCheckedAt":"2026-11-02T08:30:00.000Z"}],"broken":null}',
+  );
+});
+
 test("inline files and long base64 never leave", () => {
   const image = "data:image/png;base64," + "iVBORw0KGgo".repeat(50);
   assert.equal(contentText(`see ${image} here`), "see [data omitted] here");

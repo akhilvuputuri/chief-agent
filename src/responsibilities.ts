@@ -181,8 +181,10 @@ export class Responsibilities {
       return this.list(user, a.offset ?? 0);
     if (a.operation === "responsibility_history")
       return this.history(user, a.id, a.offset);
-    if (a.operation === "responsibility_report")
-      return this.report(user, run, a.finding);
+    if (a.operation === "responsibility_report") {
+      const { operation: _operation, ...finding } = a;
+      return this.report(user, run, finding);
+    }
     const turn = (
       await this.db.query(
         "SELECT background FROM work_turns WHERE run_id=$1 AND user_id=$2",
@@ -461,9 +463,11 @@ export class Responsibilities {
           : (content.results ?? []))
           if (typeof result.url === "string") urls.add(result.url);
       }
+      // The owner confirmed the links the spec itself names on the card.
+      for (const url of specLinks(s.spec)) urls.add(url);
       if (!urls.has(a.url))
         fail(
-          "Read only exact URLs returned by this investigation’s confirmed public search",
+          "Read only exact URLs returned by this investigation’s confirmed public search or named in the confirmed outcome or publicQuery",
         );
     }
     // Unattended reads stay one confirmed message per call, so each read is checked alone.
@@ -560,6 +564,27 @@ export class Responsibilities {
     const s = await this.scopeForRun(user, run);
     if (!s) fail("A responsibility investigation is required");
     const finding = responsibilityFinding.parse(input);
+    // A run that read none of its sources cannot know the thing is unchanged. Admitted parcel
+    // and calendar changes are the host's own observations, so they count as read.
+    const read =
+      s!.candidates.some((c) =>
+        ["parcel", "calendar"].includes(c.payload.kind),
+      ) ||
+      (
+        await this.db.query(
+          `SELECT 1 FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.task_id=$1 AND r.user_id=$2 AND c.state='success' AND c.operation=ANY($3::text[]) LIMIT 1`,
+          [
+            s!.task_id,
+            user,
+            ["web_search", "web_read", "gmail_read", "parcel_list"],
+          ],
+        )
+      ).rows.length > 0;
+    if (!read) finding.couldNotCheck = true;
+    if (finding.couldNotCheck) {
+      finding.changed = "";
+      finding.resolved = false;
+    }
     const mailReads = (
       await this.db.query(
         `SELECT c.result FROM runtime_calls c JOIN runtime_runs r ON r.id=c.run_id WHERE r.task_id=$1 AND r.user_id=$2 AND c.operation='gmail_read' AND c.state='success'`,
@@ -605,10 +630,34 @@ export class Responsibilities {
     if (!saved.rows.length) fail("Finding already saved");
     return {
       recorded: true,
+      ...(finding.couldNotCheck
+        ? {
+            couldNotCheck: true,
+            ...(read
+              ? {}
+              : {
+                  reason:
+                    "No source was read successfully in this run, so it is recorded as could not check, not unchanged.",
+                }),
+          }
+        : {}),
       notice: "Finish normally. The host decides whether and when to notify.",
     };
   }
 }
+/** Exact https links the owner-confirmed outcome or publicQuery names; a watch may read them. */
+export function specLinks(s: ResponsibilitySpec) {
+  return [
+    ...`${s.outcome} ${s.publicQuery ?? ""}`.matchAll(/https:\/\/[^\s<>"'`]+/g),
+  ].map((m) => m[0].replace(/[.,;:!?)\]]+$/, ""));
+}
+const endings: Record<ResponsibilitySpec["end"], string> = {
+  all_parcels_terminal:
+    "when every watched parcel is delivered, cancelled or archived",
+  first_match: "after the first finding that fulfils the outcome",
+  until_cancelled: "only when you stop it",
+  date: "on the end date",
+};
 export function preview(s: ResponsibilitySpec, email?: string) {
   const sources: string[] = [];
   if (s.gmail)
@@ -623,10 +672,14 @@ export function preview(s: ResponsibilitySpec, email?: string) {
     sources.push(
       `Primary Calendar: ${s.calendar.leadHours}h before timed meetings with ${s.calendar.internalDomains.length ? "attendees outside " + s.calendar.internalDomains.join(", ") : "any non-owner, non-resource attendee"}; checked every 5 minutes`,
     );
-  if (s.schedule)
+  if (s.schedule) {
     sources.push(
       `Public research: ${s.schedule}; exact search query: ${s.publicQuery ?? s.outcome}. A bounded model investigation may run each occurrence even when unchanged.`,
     );
+    const links = specLinks(s);
+    if (links.length)
+      sources.push(`Pages it may read directly: ${links.join(", ")}`);
+  }
   return [
     s.title,
     `Outcome: ${s.outcome}`,
@@ -644,7 +697,7 @@ export function preview(s: ResponsibilitySpec, email?: string) {
         ]
       : []),
     `Delivery: ${s.deliveryTime ?? "when actionable; deferred findings in an 08:00 SGT digest"}; quiet ${s.quietHours.start}–${s.quietHours.end} SGT`,
-    `Ends: ${s.end}${s.expiresAt ? " (" + s.expiresAt + ")" : ""}; closing ${s.silentClosing ? "silent" : "one message"}`,
+    `Ends: ${endings[s.end]}${s.expiresAt ? " (" + s.expiresAt + ")" : ""}; closing ${s.silentClosing ? "silent" : "one message"}`,
     "Limits: 6 investigations/day, 25 across responsibilities; 5 minutes, 10 model and 30 tool calls each. Interrupt caps: 3/day here, 8 across responsibilities. Confirm to start.",
   ].join("\n");
 }

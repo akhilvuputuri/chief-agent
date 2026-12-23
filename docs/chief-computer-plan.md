@@ -114,6 +114,12 @@ Verification: unit tests for each; then on production, a write that fails shows 
 
 Owner decisions: D1, D2, D3 (section 7).
 
+> **Update, 3 December 2026 (item 0.11, images):** with the owner's approval, the unused images were removed on the host, each by name with `docker rmi` and no force: five superseded agentwatch digests, four `chief-agent-coding` digests (coding workers run on boxes, and none was a current pin), `chief-kite-debug:browser`, five `chief-gathering-app` tags (no Compose service uses that image), four old `chief-gathering-browser` tags, three old `chief-gathering-proxy` tags and `node:22-bookworm-slim`. Kept: every image a container runs, every `rollback` tag, the previous agentwatch image, the two base images the host builds from, the build cache, and four untagged images that five stopped containers from 28 October still use. Measured: disk use fell from 48 GB to 36 GB of 58 GB (83% to 62%, 22 GB free), images from 40 to 18, and all seven services stayed healthy with no warning or error from the gateway. Still open in 0.11: streaming the backup and the request bodies in `coding_model_calls`. Nothing removes a superseded agentwatch digest or an old gathering tag after an update, so these will collect again.
+
+> **Update, 3 December 2026 (item 0.11, backup; [journal 223](journey/223-the-backup-held-the-dump-in-memory.md)):** measured, and the cause fixed in the script: the backup's encryption held the whole dump in memory (962 MB peak, all swap used, every application container unhealthy for 16 minutes on 3 December, and the same every day of the week before). `deploy/backup-database.sh` now encrypts as a stream. Tested, not yet released; the first nightly run after the release is the measurement. Still open, and the owner's to decide: the request bodies in `coding_model_calls`, which make the dump 1 GB, and how many days of backups stay on the host (fourteen take 15 GB).
+
+> **Update, 3 December 2026 (item 0.11, backup, released):** live in `988ad100` (PR 555). Not yet measured on the host: the first nightly run on the new script is 4 December.
+
 ### Phase 1: the shell
 
 Goal: Chief can run a command on its own machine in any turn, live or scheduled.
@@ -172,6 +178,14 @@ Owner decisions: D5.
 
 > **Update, 3 December 2026:** the volume, the executable home and item 2.3 (scheduled commands) are built in one change with one operator rollout ([journal 215](journey/215-a-home-that-lasts-and-scheduled-commands.md)). Decision D5 is taken as recommended: the home only, no writable root. File tools, the Telegram file bridges, history and the backup are not in it; 2.7 (pruning) waits for real numbers.
 
+> **Update, 3 December 2026 ([journal 222](journey/222-files-in-and-out-of-the-home.md)):** the bridges are built and tested, not yet released, as an ordinary release with no database or Compose change. Files the owner sends are kept in `~/inbox`, any type; tools write to `~/files`; a `fileId` is a path, so `file_send` sends any file. The in-memory file space remains only for a host without the home. File tools, history and the backup are still to do.
+
+> **Update, 3 December 2026 (released):** the bridges are live in `8b2fb408` (PR 554). No file has been sent in production yet.
+
+> **Update, 3 December 2026 ([journal 224](journey/224-file-tools-and-history-for-the-home.md)):** the file tools (`file_read`, `file_write`, `file_edit`) and the history are built and tested, not yet released, as an ordinary release. The home is a git repository that the host commits to after every shell command and file write, for files up to 5 MiB outside what `~/.gitignore` lists. The backup item is not built: the nightly backup is kept on the same host, so adding the home to it would protect only against losing the Docker volume; a copy off the host is the owner's decision. The capacity item (usage in the heartbeat log) is not built either.
+
+> **Update, 3 December 2026 (released):** the file tools and the history are live in `123796e7` (PR 557). Not yet used by a real request. Of Phase 3, the backup and the capacity report remain.
+
 ### Phase 4: skills that carry scripts
 
 Goal: Chief learns a method once and reuses it, including the code.
@@ -184,6 +198,10 @@ Goal: Chief learns a method once and reuses it, including the code.
 Release: ordinary.
 
 Owner decisions: D6.
+
+> **Update, 3 December 2026 ([journal 225](journey/225-skills-chief-writes-itself.md)):** the owner answered D6 with "Yes, no approval". Built and tested, not yet released, as an ordinary release: a skill is a folder in `~/skills` with a `SKILL.md` and its scripts; each turn's context lists every skill's name, description and file, and Chief reads one with `file_read`. With a home the draft-and-approve tools are not offered; the repository's skills are still read with `skill_read`. No first skills are shipped: Chief writes each the first time the need comes up, which is also the first real test.
+
+> **Update, 3 December 2026 (released):** Phase 4 is live in `76dc0c62` (PR 559). Chief has not written a skill yet.
 
 ### Phase 5: fewer tools
 
@@ -205,6 +223,14 @@ Goal: the tool list shrinks to general capabilities plus real integrations.
 - **Method.** For each domain: write the skill and scripts, run both paths on real requests for a week, retire the tool when the skill matches. State tables stay where they hold real state.
 - **Also removed.** `tools_load` and the tool picker, which are switched off in production and are dead weight.
 
+> **Update, 3 December 2026 ([journal 226](journey/226-a-command-calls-chiefs-tools.md)):** the tool bridge is built and tested, not yet released, as an ordinary release. `chief tool NAME 'JSON'` in a command asks the gateway, over a Unix socket in its own container, to run one of Chief's tools with the checks a model's call gets; `chief tools` lists them. It works in a routine's command, where the calls are recorded under a run that takes the occurrence's id. Not built: `chief notify`. Retiring any tool still waits for D7 and D8.
+
+> **Update, 3 December 2026 (released):** the tool bridge is live in `45499884` (PR 561). No command has called a tool in production yet.
+
+> **Update, 3 December 2026 ([journal 227](journey/227-a-command-tells-the-owner.md)):** `chief notify 'text'` is built and tested, not yet released, as an ordinary release. A command sends the owner one message, labelled with where it came from, and prints nothing; waiting approval cards go out with it. With it the tool bridge item is complete. Retiring any tool still waits for D7 and D8.
+
+> **Update, 3 December 2026 (released):** `chief notify` is live in `dfef56eb` (PR 563). Neither bridge command has been used in production yet.
+
 Success is not a tool count. It is the replay suite (Phase 7) holding or improving while the fixed context shrinks.
 
 Release: ordinary per domain; table drops later by operator rollout.
@@ -221,6 +247,14 @@ Goal: Chief acts on things that happen, not only on messages and clocks.
 
 Owner decisions: D9.
 
+> **Update, 3 December 2026 ([journal 228](journey/228-a-command-asks-for-a-turn.md)):** the first item is built and tested, not yet released, in a different shape from the wording above. The host does not watch a process's output; a script calls `chief wake 'text'` when it has something, and the host queues a background turn with that text. The turn runs as a routine's run does and may end with nothing sent. Webhooks and the proactive check are not started and wait for D9.
+
+> **Update, 3 December 2026 (released):** `chief wake` is live in `a6c420d8` (PR 565). Not used in production yet. For the proactive check, part of what it needs already exists: a routine Chief creates can finish silently and has the calendar and mail tools. It does not have the open-loops context, which is built for conversation turns only (`src/agent.ts`, "Foreground only"), so the check as described above needs that context given to a routine's run, or tools that rebuild it. How often it runs is still the owner's decision D9.
+
+> **Update, 3 December 2026 ([journal 230](journey/230-what-is-waiting-as-a-tool.md)):** built and tested, not yet released: `open_loops` is a read tool that returns what is waiting on the owner, so a routine's run can check it, and a routine's command can with `chief tool open_loops` and no model turn. With it the proactive check is a routine Chief creates when asked; how often is still D9.
+
+> **Update, 3 December 2026 (released):** `open_loops` is live in `f1b272cd` (PR 568). No proactive check exists yet.
+
 ### Phase 7: prove it (runs alongside every phase)
 
 Goal: know that Chief is better, without the owner rating anything.
@@ -231,6 +265,14 @@ Goal: know that Chief is better, without the owner rating anything.
 - **Weekly review.** It produced no reports between 21 October and 22 November. Fix the routine so the trend is continuous.
 
 Owner decisions: D10.
+
+> **Update, 3 December 2026 ([journal 229](journey/229-weekly-signals.md)):** the automatic signals are a script, `scripts/weekly-signals.sql`: eight read-only queries over the last eight weeks that print counts, tool names and error codes, and no text. It ran against production on 3 December. The most common call that did not succeed over those weeks was a helper's report refused by validation, the fault journal 216 fixed the same day, so the script's next weeks will show whether that worked. The replay suite is not started and waits for D10; the weekly review, a private routine outside this repository, should run the script.
+
+> **Update, 5 December 2026 ([journal 233](journey/233-a-replay-suite.md)):** the owner approved D10 on 5 December ("proceed"), and the replay suite is built, not yet merged: six synthetic scenarios in `evals/replay`, each a whole request run against a complete Chief (shell, home, scheduler, worker) and checked from what was sent, saved and requested. Three replay failures from section 1 (the 30 November flight request, a failed write blocking later writes, earlier conversation not seen), one the missing proactive message, and two the new abilities (a kept skill, a file change undone). Two full runs on `anthropic/claude-opus-5.5` passed 6 of 6, at about $0.65 a run. "Baseline first" could not be done as written: the suite did not exist before Phase 1 and its world needs the shell, home and tool bridge that came after, so there is no measurement of the old code short of building a separate world for it. The size of the budget is still the owner's to set.
+
+> **Update, 5 December 2026 (merged):** the replay suite is on main in `0d67a927` (PR 575). Run it by hand after a change to how Chief behaves (`AGENTS.md`); the owner has not set a standing budget.
+
+> **Update, 8 December 2026 ([journal 236](journey/236-a-stand-in-for-telegram.md)):** built and tested, not yet released: the replay suite can send the owner's messages through Chief's own Telegram code and a stand-in for Telegram's Bot API (`--telegram`), and four tests with a scripted model do the same in the ordinary checks: a message, topics, a file, and an approval card with a tap. The owner asked for this on 8 December so that testing does not wait on them. It does not show what only real Telegram does; Telegram's test servers are the next step and need an API id and hash from the owner.
 
 ## 5. Limits: what happens to each
 
@@ -250,6 +292,8 @@ The owner's rule is to treat existing limits as suspects and keep only what a re
 | One background turn at a time                   | 1                                       | None                                        | Raise (2.5)                                                   |
 | Repeated-failure refusals                       | 3 same failures, 2 identical calls      | Recorded incident, 20 October               | Keep; the model sees the refusal                              |
 | IBKR draft cap, approval cards, Gmail read-only | —                                       | Safety boundaries                           | Keep                                                          |
+
+> **Update, 3 December 2026 ([journal 224](journey/224-file-tools-and-history-for-the-home.md)):** the "Tool result projection" row above also applied to the shell, where it removed the end of a long output and the name of the file holding the rest. The shell and `file_read` now have their own limits, each above what the tool itself returns. The default for other tools is unchanged.
 
 ## 6. Security posture, stated once
 
@@ -277,6 +321,8 @@ The owner's rule is to treat existing limits as suspects and keep only what a re
 | D9  | Proactive check: how often, and whether to build webhooks                            | One check each morning and evening to start; webhooks when a real need appears |
 | D10 | Un-defer a small paid budget for the replay suite (`AGENTS.md:21` defers paid evals) | Yes; size it after the first baseline run                                      |
 | D11 | Upgrade the host from 2 GB (paid infrastructure needs a specific request)            | Do the hygiene in 0.11 first; decide from measurements                         |
+
+> **Update, 3 December 2026:** D6 is decided: yes, skills Chief writes itself are active without `/approve`, with the home's git history as the undo ([journal 225](journey/225-skills-chief-writes-itself.md)).
 
 ## 8. Order and release path
 
