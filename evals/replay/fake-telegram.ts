@@ -41,6 +41,8 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
   const shown: Shown[] = [];
   const calls: { method: string; payload: Record<string, any> }[] = [];
   const unknown: string[] = [];
+  /** Methods that fail with a 400, as Telegram refuses a call; set by a test. */
+  const failing = new Set<string>();
   const answered = new Set<string>();
   const files = new Map<string, { path: string; bytes: Uint8Array }>();
   let nextMessage = 100;
@@ -271,6 +273,14 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
         return;
       }
       calls.push({ method, payload });
+      if (failing.has(method)) {
+        reply({
+          ok: false,
+          error_code: 400,
+          description: `Bad Request: ${method} failed in the self-test`,
+        });
+        return;
+      }
       const handler = methods[method];
       if (!handler) {
         unknown.push(method);
@@ -297,6 +307,8 @@ export async function fakeTelegram(options: { topics?: boolean } = {}) {
     calls,
     /** Bot API methods Chief called that this stand-in does not have. */
     unknown,
+    /** Methods a test makes fail, such as deleteMessage. */
+    failing,
     /** True while an update is waiting to be fetched. */
     undelivered: () => pending.length > 0,
     /** A person with this Telegram id, in a private chat with the bot. */

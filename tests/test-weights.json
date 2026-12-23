@@ -78,6 +78,7 @@
   "tests/gmail-accounts.test.ts": 0.1,
   "tests/gmail.test.ts": 0.2,
   "tests/history.test.ts": 33.4,
+  "tests/home-secrets.test.ts": 1.1,
   "tests/learning.test.ts": 17.4,
   "tests/library-approval.test.ts": 6.6,
   "tests/library-boundary.test.ts": 0.2,

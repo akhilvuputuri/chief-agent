@@ -11,8 +11,10 @@
 
 import { execFile } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   lstatSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -53,7 +55,12 @@ __pycache__/
 *.pyc
 venv/
 .venv/
+# Keys the owner set with /secret.
+/.secrets/
 `;
+
+/** The line that keeps the owner's secrets (src/home-secrets.ts) out of the history. */
+const SECRETS_IGNORE = "/.secrets/";
 
 /** A commit subject: the operation and one line of what it acted on, without secrets. */
 export function historySubject(operation: string, detail: string) {
@@ -126,8 +133,17 @@ export class HomeHistory {
     if (!this.ready) {
       if (!existsSync(join(this.home, ".git")))
         await this.git(["init", "-q", "-b", "main"]);
-      if (!existsSync(join(this.home, ".gitignore")))
-        writeFileSync(join(this.home, ".gitignore"), DEFAULT_IGNORE);
+      const ignore = join(this.home, ".gitignore");
+      if (!existsSync(ignore)) writeFileSync(ignore, DEFAULT_IGNORE);
+      else {
+        // An ignore file made before the secret store gains the line; its others are kept.
+        const text = readFileSync(ignore, "utf8");
+        if (!/^\/?\.secrets\/?\s*$/m.test(text))
+          appendFileSync(
+            ignore,
+            `${text.endsWith("\n") || !text ? "" : "\n"}# Keys the owner set with /secret.\n${SECRETS_IGNORE}\n`,
+          );
+      }
       this.ready = true;
     }
     const lock = join(this.home, ".git", "index.lock");
@@ -146,6 +162,8 @@ export class HomeHistory {
     const paths = [...new Set([...changed, ...removed])].filter((path) => {
       // A folder here is another git repository; it has its own history.
       if (path.endsWith("/")) return false;
+      // Never a secret, even if the ignore line was taken out during this process.
+      if (path.startsWith(".secrets/")) return false;
       try {
         return lstatSync(join(this.home, path)).size <= HISTORY_FILE_MAX;
       } catch {

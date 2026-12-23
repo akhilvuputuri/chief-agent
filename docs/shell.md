@@ -223,3 +223,16 @@ Tests: `tests/tool-bridge.test.ts`, `tests/routines.test.ts`.
 > **Update, 3 December 2026 ([journal 231](journey/231-a-commands-calls-in-the-traces.md)):** built and tested, not yet released: the tool calls a routine's command makes with `chief tool` are exported to the traces. The run the host creates for them gets a trace at its first call, under the service `chief-command`, and the scheduler ends it when the command returns. Calls from a job the command left running afterwards are recorded in the database and not exported.
 
 > **Update, 4 December 2026 (released):** live in `d482a618` (PR 570). One correction to the note above: a job left running by a command that had called no tool has its calls exported, with no run span above them. No routine's command has called a tool in production yet.
+
+## Update, 23 December 2026: what the host does about secrets
+
+[Journal 244](journey/244-a-secret-store-in-chiefs-home.md). Tested, not yet released; it waits for the owner's decision. It adds to "What the host does about secrets" above, which is otherwise unchanged.
+
+- **A store in the home.** One file per secret at `~/.secrets/NAME` (folder 0700, files 0600), set by the owner with `/secret NAME value` in Telegram, listed with `/secret`, shown as set or not with `/secret NAME` and removed with `/secret NAME remove`. The host deletes the owner's message, and the value never enters the conversation, a run, a log or a trace. Without a persistent home the command says the feature is off.
+- **For commands and gateway code.** A script reads `~/.secrets/NAME`. Gateway code calls `secret(NAME)` (`src/home-secrets.ts`): the environment variable of that name if set, else the file, read at call time. The command's environment is unchanged: secret-named variables are still removed from it.
+- **Returned text.** Every stored value is registered with the exact-match redaction when set, at start-up and as each turn starts, so a command that prints one gets `[REDACTED_CREDENTIAL]` in its result. A value under 12 characters is not registered (the existing rule).
+- **History.** `.secrets/` is ignored by the home's `.gitignore` (the line is added to an existing one, after its other lines) and left out of every snapshot.
+- **What Chief is told.** Each turn's context lists the names (`homeSecrets`) with one sentence: read a key from `~/.secrets/NAME`, never print a value, and ask the owner for `/secret NAME value` rather than a key in ordinary chat.
+- **Limits.** Any command Chief runs can read the store, as it can read the gateway's environment; that is the position of 30 November. The store is in the home volume, not in the nightly database backup.
+
+Tests: `tests/home-secrets.test.ts`, `tests/telegram-self-test.test.ts`.

@@ -46,6 +46,7 @@ import { saveInbound } from "./file-space.js";
 import { sendRunMedia } from "./telegram-media.js";
 import { ensureUser, event } from "./db.js";
 import { allowedChat, SerialQueue } from "./security.js";
+import { SecretStore, secretCommand } from "./home-secrets.js";
 import { Voice, boundedBytes } from "./providers.js";
 import {
   classifyInbound,
@@ -597,6 +598,52 @@ export function telegram(
     // is someone else's words, so it only ever reaches the conversation, marked as such.
     const typed =
       ctx.message.forward_origin === undefined ? ctx.message.text : undefined;
+    // /secret (journal 244) is handled first, before anything stores or reads the text: its
+    // value goes to ~/.secrets only, never to history, logs or a model turn.
+    const secretMatch = /^\/secret(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(
+      typed ?? "",
+    );
+    if (secretMatch) {
+      await ensureUser(db, user);
+      const claimed = await db.query(
+        "INSERT INTO inbound_updates(update_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING update_id",
+        [ctx.update.update_id, user],
+      );
+      if (!claimed.rows.length) return;
+      const shell = assistant.tools?.shell;
+      let reply: string;
+      let hasValue = /^\S+\s+\S/.test(secretMatch[1]?.trim() ?? "");
+      try {
+        ({ reply, hasValue } = secretCommand(
+          shell?.persistent ? new SecretStore(shell.home) : undefined,
+          secretMatch[1] ?? "",
+        ));
+      } catch (error) {
+        // The type only: a file error names a path, never the value, but nothing more is needed.
+        opsLog("secret.command_failed", "warn", {
+          errorType: error instanceof Error ? error.name : "unknown",
+        });
+        reply = "Could not store that secret. Nothing was saved.";
+      }
+      // A value must not stay in the chat. Bots may delete incoming messages in private chats.
+      if (hasValue) {
+        const deleted = await ctx.deleteMessage().then(
+          () => true,
+          () => false,
+        );
+        if (!deleted)
+          reply +=
+            "\nI could not delete your message, which holds the value: please delete it yourself.";
+      }
+      await db
+        .query(
+          "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
+          [ctx.update.update_id],
+        )
+        .catch(() => {});
+      await ctx.reply(reply);
+      return;
+    }
     // A plain affirmation is authority only when replying to the exact delivered Start card.
     // Any other reply, "no" included, is an ordinary message: it reaches Chief, which adds
     // it to the request before Start (journal 191).

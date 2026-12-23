@@ -155,6 +155,8 @@ export const STABLE_RUNTIME_KEYS = [
   "skillCatalogue",
   // Chief's own skills; they change only when Chief writes one (journal 225).
   "homeSkills",
+  // The names of the owner's stored keys; they change only when one is set (journal 244).
+  "homeSecrets",
   "note",
 ] as const;
 export function splitRuntimeContext(context: string): {

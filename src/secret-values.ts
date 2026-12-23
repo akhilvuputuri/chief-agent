@@ -56,6 +56,11 @@ export function registerSecretValues(
   return values.size;
 }
 
+/** Records one value, such as a secret the owner stored in the home (src/home-secrets.ts). */
+export function registerSecretValue(value: string) {
+  add(value);
+}
+
 /** The text with every recorded secret value replaced. */
 export function redactSecretValues(text: string) {
   // Longest first: a short secret that occurs inside a longer one must not break the

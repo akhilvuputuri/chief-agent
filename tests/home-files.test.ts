@@ -371,12 +371,15 @@ test("the home's history commits what changed, and a change can be undone from i
     assert.ok(await history.snapshot("shell: rm notes.md"));
     assert.deepEqual(git(home, "ls-files").trim().split("\n"), [".gitignore"]);
     assert.equal(git(home, "show", `${second}:notes.md`), "second\n");
-    // Chief's own .gitignore is kept, not replaced.
+    // Chief's own .gitignore is kept, not replaced; it gains only the secrets line (journal 244).
     writeFileSync(join(home, ".gitignore"), "/private/\n");
     mkdirSync(join(home, "private"));
     writeFileSync(join(home, "private/x"), "x");
     await new HomeHistory(home, shellEnvironment(home)).snapshot("shell: edit");
-    assert.equal(readFileSync(join(home, ".gitignore"), "utf8"), "/private/\n");
+    assert.equal(
+      readFileSync(join(home, ".gitignore"), "utf8"),
+      "/private/\n# Keys the owner set with /secret.\n/.secrets/\n",
+    );
     assert.deepEqual(git(home, "ls-files").trim().split("\n"), [".gitignore"]);
   } finally {
     remove(home);

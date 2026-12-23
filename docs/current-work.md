@@ -1,3 +1,9 @@
+# A secret store in Chief's home — tested, not yet released; waits for the owner's decision, 23 December 2026
+
+Branch `feat/chief-secret-store` ([journal 244](journey/244-a-secret-store-in-chiefs-home.md)). A new API key could only live in a new Compose line, and Chief never merges or releases a PR that touches Compose, so no new tool needing a key could ship by Chief's own coding path. Keys now live as files in `~/.secrets` in Chief's home, set by the owner with `/secret NAME value` in Telegram (the message is deleted; the value is kept out of history, logs, traces and the home's git history and redacted from tool output) and read by `secret(NAME)` or a script without a restart. Chief sees the names only.
+
+A credential-handling change: it needs the owner's explicit yes before merge. Not verified: a real Telegram delete and a real key. The store is not in the nightly database backup; a rebuilt host needs the keys set again.
+
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 
 Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
