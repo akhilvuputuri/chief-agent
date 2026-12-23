@@ -1017,20 +1017,30 @@ test(
   },
 );
 
-test("an agent chosen before a new message runs to its report, and the message follows it", async () => {
+/**
+ * A coordinator step that starts one web agent. The agent's `reportAt`-th model call reports;
+ * the earlier ones each search. The owner's second message arrives during the coordinator's
+ * first model call, or during the agent's first search.
+ */
+async function agentStep(arrives: "before" | "during", reportAt: number) {
   const entered = deferred();
   const release = deferred();
+  const hold = async () => {
+    entered.resolve();
+    await release.promise;
+  };
   const pg = await migratedPGlite();
   const db = pg as unknown as Database;
   let coordinator = 0;
   let agent = 0;
+  let searches = 0;
   let next: Input | undefined;
   const assistant = new Assistant(
     db,
     new CustomAgent({
       generate: async (input) => {
         if (input.tools.some((t) => t.name === "agent_report"))
-          return agent++
+          return ++agent >= reportAt
             ? calls(
                 tool("agent_report", {
                   status: "complete",
@@ -1039,10 +1049,12 @@ test("an agent chosen before a new message runs to its report, and the message f
                   refs: [],
                 }),
               )
-            : calls(tool("web_search", { query: "library hours" }));
+            : calls(
+                tool("web_search", { query: `library hours ${agent}` }),
+                tool("web_search", { query: `library address ${agent}` }),
+              );
         if (!coordinator++) {
-          entered.resolve();
-          await release.promise;
+          if (arrives === "before") await hold();
           return calls(
             tool("agent_run", {
               type: "web",
@@ -1051,15 +1063,20 @@ test("an agent chosen before a new message runs to its report, and the message f
           );
         }
         next = input;
-        return text("5pm, and it is Friday.");
+        return text("Both answered.");
       },
     }),
-    new JobTools(db, { call: async () => ({ content: "Closes at 5pm" }) }),
+    new JobTools(db, {
+      call: async () => {
+        if (!searches++ && arrives === "during") await hold();
+        return { content: "Closes at 5pm" };
+      },
+    }),
     { web: true },
   );
   try {
     const first = assistant.respondDetailed("owner", "When does it close?");
-    await bounded(entered.promise, "first model call");
+    await bounded(entered.promise, "the held call");
     const id = await assistant.recordInput("owner", "And what day is it?");
     const second = assistant.respondDetailed(
       "owner",
@@ -1070,18 +1087,34 @@ test("an agent chosen before a new message runs to its report, and the message f
     );
     release.resolve();
     const [answered] = await bounded(Promise.all([first, second]), "the turn");
-    assert.equal(answered.reply, "5pm, and it is Friday.");
+    assert.equal(answered.reply, "Both answered.");
     assert.equal(latestUser(next!), "And what day is it?");
-    const report = JSON.parse(
+    const { result } = JSON.parse(
       String(next!.messages.findLast((m) => m.role === "tool")!.content),
     );
-    assert.equal(report.result.status, "complete");
-    assert.equal(report.result.summary, "The library closes at 5pm.");
+    return { result, agent, searches };
   } finally {
     release.resolve();
     assistant.shutdown();
     await pg.close();
   }
+}
+
+for (const arrives of ["before", "during"] as const)
+  test(`an agent finishes one step, then yields, when a message arrives ${arrives} its run`, async () => {
+    const { result, agent, searches } = await agentStep(arrives, 5);
+    assert.equal(result.stopReason, "interrupted");
+    // One model call and both of its searches; no second step.
+    assert.equal(agent, 1);
+    assert.equal(searches, 2);
+    assert.equal(result.observations.length, 2);
+  });
+
+test("an agent whose step under way is its report still delivers it", async () => {
+  const { result, agent } = await agentStep("before", 1);
+  assert.equal(agent, 1);
+  assert.equal(result.status, "complete");
+  assert.equal(result.summary, "The library closes at 5pm.");
 });
 
 test("mixed-case Telegram controls preserve their command and exact task target", async () => {

@@ -167,7 +167,9 @@ const inOrder = new Set([
   // One browser session or page, in the order of the commands.
   "browser",
   "public_browser",
-  // They make a file or record an attempt that the next call can name.
+  // They write a file in Chief's home, or record an attempt, that the next call can use.
+  "gmail_attachment",
+  "agentwatch_read",
   "file_zip",
   "file_merge",
   "gather_search",

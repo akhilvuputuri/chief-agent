@@ -16,7 +16,7 @@ If work tools have bound the foreground run to a durable task, newer input cause
 
 Read-only research, media and job-alignment children inherit the parent's cooperative yield signal. Their in-flight model/read can finish; subsequent calls stop at the checkpoint. An incomplete result includes exact owner-scoped `observedSources` references for successful source reads, plus the child run and stop reason. This is partial evidence, not a validated complete report. A media interruption leaves current attachments available to the parent for the revised question.
 
-> **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** an agent or a job-alignment child the coordinator started is one call of its step, so it no longer inherits the yield signal and runs to its report. A new message waits for it.
+> **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** a helper (an agent or a job-alignment child) in the coordinator's chosen step is started even when a message is already waiting. It still yields to a new message, but only between its own steps: the step under way finishes its calls, and a report in that step is delivered.
 
 ## Cancellation, delivery and reset
 

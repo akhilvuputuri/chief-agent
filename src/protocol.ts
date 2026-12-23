@@ -885,6 +885,8 @@ export interface AgentRequest {
   /** Host-claimed ordered inputs at a safe boundary. No model-supplied identity. */
   steer?: () => Promise<Array<{ id: string; message: string }>>;
   afterTool?: (operation: string) => void;
+  /** Called when a step's calls are done and another model call would follow. */
+  afterStep?: () => void;
   modelSignal?: AbortSignal;
   memories: { key: string; value: string }[];
   /** Facts and lessons learned from completed work, within the selection budget. */

@@ -693,8 +693,20 @@ export class CustomAgent implements Agent {
               const input = action.parse(
                 REPORT_OPERATIONS.has(op) ? modelInput(action, raw) : raw,
               );
-              // An agent is one call of this step, so newer input does not cut it short.
-              const whole = { ...req, shouldYield: undefined };
+              // A helper is a call of this step, so it starts even when newer input waits. It
+              // sees that input only between its own steps, and stops there.
+              let helperYields = false;
+              const forHelper = {
+                ...req,
+                shouldYield: req.shouldYield && (() => helperYields),
+              };
+              const runHelper = (child: AgentRequest) =>
+                this.run({
+                  ...child,
+                  afterStep: () => {
+                    helperYields = req.shouldYield?.() ?? false;
+                  },
+                });
               for (let attempt = 0; ; attempt++) {
                 try {
                   if (req.signal!.aborted)
@@ -703,9 +715,9 @@ export class CustomAgent implements Agent {
                   result =
                     op === "agent_run"
                       ? await runAgentType(
-                          whole,
+                          forHelper,
                           input,
-                          (child) => this.run(child),
+                          runHelper,
                           this.model.model ?? "",
                         )
                       : [
@@ -713,9 +725,7 @@ export class CustomAgent implements Agent {
                             "job_alignment_resume",
                             "job_alignment_read",
                           ].includes(op)
-                        ? await runAlignment(whole, input, (child) =>
-                            this.run(child),
-                          )
+                        ? await runAlignment(forHelper, input, runHelper)
                         : op === "tools_load"
                           ? await (async () => {
                               if (!req.loadTools)
@@ -910,6 +920,7 @@ export class CustomAgent implements Agent {
           await execution.attach();
           for (const call of batch) req.afterTool?.(call.function.name);
         }
+        if (!finish) req.afterStep?.();
         if (await steer()) continue;
         if (finish) {
           answer = finish;
