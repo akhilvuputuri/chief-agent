@@ -362,6 +362,8 @@ The release that `BASE` names must already contain the Gemini provider (journal 
 
 2. **Before merging,** the owner adds the key to `/opt/hermes-companion/.env` (root, mode 600) from a local private file holding `GEMINI_API_KEY=…`. The value travels over SSH standard input, never on a command line, in a log or in the chat. The leading newline guards against a `.env` without a final newline; Compose takes the last assignment, so remove any older `GEMINI_API_KEY` lines first if there are any. Until the rollout runs, the gateway does not receive it.
 
+   > **Update, 23 December 2026 ([journal 240](journey/240-enabling-the-gemini-route.md)):** done by the agent on the owner's instruction, with the command below; a backup of the previous file is kept as `.env.bak-20261223-gemini`. `BASE` is set to `cb0d8dd0`.
+
    ```sh
    { printf '\n'; cat ~/private/gemini.env; } | ssh HOST 'sudo sh -c "umask 077; cat >> /opt/hermes-companion/.env"'
    ssh HOST 'sudo stat -c "%U %a" /opt/hermes-companion/.env'   # root 600

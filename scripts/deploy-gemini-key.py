@@ -18,12 +18,11 @@ import time
 
 LIVE = pathlib.Path('/opt/hermes-companion')
 LOCK = pathlib.Path('/var/lock/companion-release.lock')
-# UNSET ON PURPOSE. The PR that adds the Compose line must set BASE to the live release SHA,
-# read over SSH (sudo cat /opt/hermes-companion/RELEASE) just before that PR is reviewed, so
-# the reviewer approves the exact baseline, as for the Anthropic key. The script refuses
-# to run while it is None, and the offline test fails once compose.yaml carries the line
-# and BASE is still unset. If another release lands first, set the new live SHA after review.
-BASE = None
+# The reviewed live baseline: the merge commit of PR 596 (Pi coding on Gemini), whose automatic
+# release was the host's RELEASE (sudo cat /opt/hermes-companion/RELEASE) on 23 December 2026.
+# The script refuses any other RELEASE, and refuses to run while BASE is None. If another
+# release lands first, BASE must be changed to that live SHA through review.
+BASE = 'cb0d8dd0310fd7209a76375f9dd1aa730df6cc61'
 IMAGE = 'hermes-companion-gateway'
 # Required in the private .env.
 KEYS = ('GEMINI_API_KEY',)

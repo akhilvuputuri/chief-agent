@@ -10,6 +10,9 @@ Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. I
 ## Evidence
 
 - **Tested (13 December 2026, offline, on this branch):** `python3 scripts/test-deploy-gemini-key.py` ran 20 tests; 19 passed and one failed by design, `test_base_is_set_once_compose_carries_the_line`, because `compose.yaml` carries the line while `BASE` is unset. With `BASE` patched to a fixture SHA in the same process, all 20 passed. `python3 scripts/test-deploy-anthropic-key.py` (which checks this repository's `compose.yaml`) still passed, 20 of 20, with the new line in place.
+
+  > **Update, 23 December 2026:** `BASE` is set to `cb0d8dd0` (PR 596, Pi coding on Gemini), the host's `RELEASE` that day after its automatic release succeeded (`release` run 51357772335). With it set, `python3 scripts/test-deploy-gemini-key.py` passes 20 of 20 and `python3 scripts/test-deploy-anthropic-key.py` 20 of 20; every other `scripts/test-*.py` passes.
+
 - **Not run:** the rollout itself, any command on the host, and a call to the real Gemini API from production.
 
 ## Diagnosis and alternatives
@@ -22,6 +25,9 @@ Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. I
 
 - `compose.yaml`: the one line above.
 - `scripts/deploy-gemini-key.py`: required key `GEMINI_API_KEY`; anchor the `ANTHROPIC_WORKSPACE_ID` line; the baseline must contain the anchor once and no `GEMINI_API_KEY`; `db/` and `scripts/cloud-release.py` unchanged; the same lock, archive checks, build-first, baseline health, idle checks without cancelling, rollback tag, switch, health, publish, `RELEASE` and full restore on failure. It prints `{"deployed": …, "healthy": true, "geminiKey": "configured"}`. `BASE = None`.
+
+  > **Update, 23 December 2026:** the key is in the host's `/opt/hermes-companion/.env`, placed by the agent on the owner's instruction ("you can place secrets"), over SSH standard input from the local private file used for journal 239's live check. Checked without printing it: one `GEMINI_API_KEY` line with a 39-character value, the file still root-owned with mode 600, its other 91 non-empty lines unchanged, and a backup `.env.bak-20261223-gemini` kept beside it.
+
 - `scripts/test-deploy-gemini-key.py`: the Anthropic tests adapted, with the optional workspace-ID test replaced by one that a quoted or reassigned key counts as present, a missing-key case where only the Anthropic key is set, and Compose cases for the line before the anchor, with a default value or required.
 - `.env.example`, [configuration](../configuration.md) and [model providers](../model-providers.md#gemini-key-rollout-procedure): dated notes and the procedure.
 - Independent review: not yet done.
