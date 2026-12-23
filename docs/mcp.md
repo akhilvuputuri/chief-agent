@@ -106,3 +106,5 @@ production saves and idempotent retries were verified on 8 October 2026. Shared
 article/discussion targeting and frozen URL provenance are documented in
 [link resolution](link-resolution.md). Live revocation, conversational selection
 and phone offline acceptance remain separate checks.
+
+> **Update, 24 December 2026 ([journal 261](journey/261-google-maps-read-only.md)):** a connection may name `secret` instead of `credential`: a key the owner stored with `/secret`, read from `~/.secrets` at call time and sent as Bearer or, with `authHeader`, as `X-Goog-Api-Key`. The shipped `google-maps` connection (Google's Maps Experience agent tools, six read tools) uses it and is off until the key is set; the `MCP_RUNTIME` switch does not gate it. See [Google Maps](google-maps.md).

@@ -6,6 +6,7 @@ const keys = [
   "synthesis",
   "task-execution",
   "personal-assistance",
+  "google-maps",
 ];
 export const baselineSkills = [
   ...keys.map((key) => ({

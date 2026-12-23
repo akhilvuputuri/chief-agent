@@ -36,11 +36,25 @@ const connectionSchema = z
   .object({
     id: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/),
     url: z.string().url(),
-    credential: z.string().regex(/^[a-z][a-z0-9_-]{0,49}$/),
+    // Either a credential from MCP_CREDENTIALS_JSON, or `secret`: the name of a key the
+    // owner stored with /secret, read from ~/.secrets at call time (journal 261).
+    credential: z
+      .string()
+      .regex(/^[a-z][a-z0-9_-]{0,49}$/)
+      .optional(),
+    secret: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{1,63}$/)
+      .optional(),
+    // How the token is sent: Authorization: Bearer (the default) or Google's X-Goog-Api-Key.
+    authHeader: z.enum(["authorization", "x-goog-api-key"]).optional(),
     description: z.string().max(1000),
     tools: z.array(toolGrant).min(1).max(30),
   })
-  .strict();
+  .strict()
+  .refine((c) => (c.credential === undefined) !== (c.secret === undefined), {
+    message: "An MCP connection needs exactly one of credential or secret",
+  });
 export const mcpRegistrySchema = z
   .object({
     version: z.literal(1),
@@ -200,14 +214,41 @@ export class McpTools {
       signal,
     ) => delay(ms, undefined, { signal }),
     private links?: LinkResolver,
+    /** Keys the owner stored in the home (src/home-secrets.ts) and who may use them. */
+    private home?: {
+      secret: (name: string) => string | undefined;
+      owners: ReadonlySet<string>;
+    },
   ) {
     this.registry = mcpRegistrySchema.parse(registry);
     this.credentials = credentialSchema.parse(credentials);
   }
+  /**
+   * The credential a connection uses for an owner: a configured one, or the home secret the
+   * connection names, which is read now so a key set with /secret needs no restart. A key that
+   * is not set, or too short or odd to be a header value, counts as no credential.
+   */
+  private credentialFor(c: Connection, user?: string) {
+    if (c.credential) {
+      const found = this.credentials[c.credential];
+      return found && (user === undefined || found.owner === user)
+        ? found
+        : undefined;
+    }
+    if (!this.home || (user !== undefined && !this.home.owners.has(user)))
+      return undefined;
+    const token = this.home.secret(c.secret!);
+    return token && /^[\x21-\x7e]{8,4096}$/.test(token)
+      ? { owner: user ?? [...this.home.owners][0]!, token }
+      : undefined;
+  }
   get configured() {
-    return this.registry.connections.some(
-      (c) => !!this.credentials[c.credential],
-    );
+    return this.registry.connections.some((c) => !!this.credentialFor(c));
+  }
+  /** Whether a connection has a credential now, for the host's availability checks. */
+  hasCredential(id: string) {
+    const c = this.registry.connections.find((c) => c.id === id);
+    return !!c && !!this.credentialFor(c);
   }
   private async session<T>(
     user: string,
@@ -262,6 +303,7 @@ export class McpTools {
             call: (name, args) => track(() => s.call(name, args)),
           }),
         signal,
+        c.authHeader,
       );
     } catch (e) {
       await remember(e);
@@ -299,10 +341,12 @@ export class McpTools {
   }
   private owned(user: string, id: string) {
     const c = this.registry.connections.find((c) => c.id === id);
-    const secret = c && this.credentials[c.credential];
-    if (!c || !secret || secret.owner !== user)
+    const secret = c && this.credentialFor(c, user);
+    if (!c || !secret)
       throw new ToolValidationError(
-        "MCP connection is not configured for this owner",
+        c?.secret
+          ? `The ${c.id} connection needs its key: ask the owner to send /secret ${c.secret} value in Telegram.`
+          : "MCP connection is not configured for this owner",
       );
     return {
       c,
@@ -470,7 +514,7 @@ export class McpTools {
     if (a.operation === "mcp_tools") {
       const connections = this.registry.connections.filter(
         (c) =>
-          this.credentials[c.credential]?.owner === user &&
+          !!this.credentialFor(c, user) &&
           (!a.connection || c.id === a.connection),
       );
       if (a.connection && !connections.length) this.owned(user, a.connection);

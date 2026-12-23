@@ -33,11 +33,13 @@ export type McpTransport = <T>(
   token: string,
   use: (session: McpSession) => Promise<T>,
   signal?: AbortSignal,
+  /** Where the token goes: Authorization: Bearer (the default) or Google's X-Goog-Api-Key. */
+  header?: "authorization" | "x-goog-api-key",
 ) => Promise<T>;
 
 /** No OAuth, roots, sampling, elicitation or process execution is granted to a server. */
 export function sdkTransport(http: typeof fetch = fetch): McpTransport {
-  return async (url, token, use, signal) => {
+  return async (url, token, use, signal, authHeader) => {
     const client = new Client(
       { name: "chief", version: "1" },
       {
@@ -58,8 +60,11 @@ export function sdkTransport(http: typeof fetch = fetch): McpTransport {
         if (String(input) !== url)
           throw new ToolValidationError("MCP endpoint changed");
         const headers = new Headers(init?.headers);
-        if (token) headers.set("Authorization", `Bearer ${token}`);
-        else headers.delete("Authorization");
+        headers.delete("Authorization");
+        headers.delete("X-Goog-Api-Key");
+        if (token && authHeader === "x-goog-api-key")
+          headers.set("X-Goog-Api-Key", token);
+        else if (token) headers.set("Authorization", `Bearer ${token}`);
         if (
           typeof init?.body === "string" &&
           Buffer.byteLength(init.body) > 220000

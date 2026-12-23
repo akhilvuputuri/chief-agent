@@ -117,6 +117,8 @@ export const readOperations = new Set([
   "lta_bus_stops",
   "lta_train_alerts",
   "lta_traffic",
+  // Google Routes travel times (src/maps.ts): read-only, one request per probe.
+  "maps_travel_time",
   "portfolio_status",
   "parcel_list",
   "parcel_match",
