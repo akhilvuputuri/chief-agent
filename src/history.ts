@@ -9,11 +9,13 @@ import {
 import {
   compactToolGroup,
   completeMessageGroups,
+  listToolCalls,
+  WHOLE_EXCHANGES,
 } from "./context-continuity.js";
 
 /**
- * Raw characters of stored messages read before older tool results are turned into
- * excerpts; the excerpted history is then bounded by historyAllowanceChars. Six times that
+ * Raw characters of stored messages read before older tool results become excerpts or leave
+ * for a line per call; what remains is then bounded by historyAllowanceChars. Many times that
  * allowance, because one stored tool result can be tens of thousands of characters.
  */
 const HISTORY_LOAD_CHARS = 1_200_000;
@@ -278,6 +280,7 @@ export class HistoryStore {
    * remains in immutable messages/journals but never consumes this prior-history allowance.
    * Keep the latest user/assistant exchange and complete tool groups. Large recoverable
    * tools may use source-linked excerpts; otherwise fail rather than lose the exchange.
+   * Exchanges before the last three list their tool calls one per line, without results.
    */
   async recent(user: string, run?: string, startOrdinal = 0) {
     if (!Number.isSafeInteger(startOrdinal) || startOrdinal < 0)
@@ -364,21 +367,36 @@ export class HistoryStore {
     // PostgreSQL lengths count Unicode code points; check the actual JS/wire size too.
     if (exchangeSize >= contextHardLimit)
       throw new ContextLimitError({ protectedHistoryCharacters: exchangeSize });
-    // Older history (journal 211): every exchange keeps its text, a large tool result becomes
-    // the same excerpt with read references that the previous exchange uses in context.ts,
-    // and the newest groups that fit the allowance are kept.
+    // Older history (journals 211, 248): every exchange keeps its text. In the two before the
+    // latest, a large tool result becomes the same excerpt with read references that the
+    // latest exchange gets in context.ts; before those, each tool call is one line. The newest
+    // groups that fit the allowance are kept.
     const ordinals = new Map<Message, number>();
-    const older = completeMessageGroups(
+    const exchanges: Message[][][] = [];
+    for (const group of completeMessageGroups(
       projected
         .filter((row) => row.ordinal < start)
         .map((row) => {
           ordinals.set(row.payload, Number(row.ordinal));
           return row.payload as Message;
         }),
-    ).flatMap((group) => {
-      const compact = compactToolGroup(group);
-      compact.forEach((m, i) => ordinals.set(m, ordinals.get(group[i]!)!));
-      return compact;
+    ))
+      if (group[0]!.role === "user" || !exchanges.length)
+        exchanges.push([group]);
+      else exchanges.at(-1)!.push(group);
+    // Stored messages a list of calls stands for, so they do not count as omitted.
+    const standsFor = new Map<Message, number>();
+    const older = exchanges.flatMap((groups, i) => {
+      if (exchanges.length - i < WHOLE_EXCHANGES)
+        return groups.flatMap((group) => {
+          const compact = compactToolGroup(group);
+          compact.forEach((m, j) => ordinals.set(m, ordinals.get(group[j]!)!));
+          return compact;
+        });
+      const listed = listToolCalls(groups);
+      const list = listed.find((m) => m.role === "system");
+      if (list) standsFor.set(list, groups.flat().length - listed.length + 1);
+      return listed;
     });
     const bounded = boundHistory(
       older,
@@ -411,7 +429,8 @@ export class HistoryStore {
     const messages = [...earlier, ...exchange];
     return {
       messages,
-      omitted: count - messages.length,
+      omitted:
+        count - messages.reduce((sum, m) => sum + (standsFor.get(m) ?? 1), 0),
       total: count,
     };
   }

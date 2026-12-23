@@ -144,6 +144,8 @@ Measured offline at this head, in characters:
 - **Later turns.** The previous exchange's results become the same excerpts; replies stay verbatim. Older exchanges get the history allowance, which is 6,000 when the fixed part is over 48,000 (`historyFloor`), so a Gmail call group from two or more turns back is left out whole; the exchange index line for that turn names up to eight tools and lists up to 24 `observationId`s.
 
   > **Update, 2 December 2026 ([journal 211](journey/211-older-conversation-reaches-the-model.md)):** older exchanges now have a 200,000-character allowance of their own, and `historyFloor` is gone. A Gmail call group from two or more turns back is no longer left out whole: it stays in older history as the same excerpts, with its read references.
+  >
+  > **Update, 23 December 2026 ([journal 248](journey/248-old-tool-calls-as-one-line.md)):** a Gmail call group stays as excerpts only in the last three exchanges. Before those, each call is one line with its `observationId`, and the allowance is 80,000 characters.
 
 - **Getting a result back.** Repeat the Gmail call (identical searches are cached five minutes, rows ten), or `observation_read` the `observationId` in 8,000-character pages (14 pages for a maximal result).
 - **Assessment.** Nothing is dropped silently: every excerpt says it is partial and how to read the rest, the state message counts excerpted results, and the digest lists calls that left. The cut is abrupt, though: the call that crosses the threshold turns every earlier result of the turn into an excerpt at once, not the oldest first. Whether real email turns reach it is not measured; no cap is added. If they do, compacting oldest first is the change to weigh, for every tool rather than Gmail alone.
