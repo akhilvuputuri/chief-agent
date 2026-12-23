@@ -1,26 +1,69 @@
 import type { Database } from "./db.js";
 import type { Message } from "./model.js";
 import {
-  boundHistory,
+  cacheLifetimeSeconds,
   ContextLimitError,
   contextHardLimit,
   historyAllowanceChars,
+  historyHighChars,
+  historySize,
+  windowStart,
 } from "./context.js";
 import {
   compactToolGroup,
   completeMessageGroups,
+  historyLabel,
   listToolCalls,
   WHOLE_EXCHANGES,
 } from "./context-continuity.js";
 
 /**
  * Raw characters of stored messages read before older tool results become excerpts or leave
- * for a line per call; what remains is then bounded by historyAllowanceChars. Many times that
- * allowance, because one stored tool result can be tens of thousands of characters.
+ * for a line per call. A memory bound, not the window: the walk in `recent` needs every
+ * message from its origin, and 1,000 production messages hold about 2 million characters.
  */
-const HISTORY_LOAD_CHARS = 1_200_000;
-/** Message ordinals per step of the older-history window's start (see `recent`). */
-const HISTORY_BLOCK = 40;
+const HISTORY_LOAD_CHARS = 6_000_000;
+/** Most messages read, and how far the walk's origin moves at a time (see `recent`). */
+const HISTORY_READ_MESSAGES = 1000;
+const HISTORY_ORIGIN_STEP = 500;
+
+/**
+ * Labels for owner messages and background updates. An update is a final reply
+ * appended by another run than the owner message before it, as in exchangeIndex. A run's own
+ * journal has no stored times and gets none.
+ */
+function conversationLabels(rows: any[]) {
+  const labels = new Map<Message, string>();
+  let owner: { run: string | null; replied: boolean } | undefined;
+  for (const row of rows) {
+    if (!row.created_at) continue;
+    const at = row.created_at;
+    if (row.role === "user") {
+      owner = { run: row.run_id, replied: false };
+      labels.set(
+        row.payload,
+        historyLabel("owner", {
+          at,
+          threadId: row.thread_id,
+          anchor: row.anchor,
+        }),
+      );
+    } else if (
+      owner &&
+      row.role === "assistant" &&
+      !row.payload.tool_calls?.length
+    ) {
+      if (
+        row.run_id &&
+        row.run_id !== owner.run &&
+        (owner.run || owner.replied)
+      )
+        labels.set(row.payload, historyLabel("background", { at }));
+      else owner.replied = true;
+    }
+  }
+  return labels;
+}
 
 // Tool outputs include copies of earlier search results. They remain immutable history,
 // but are not original conversational evidence and must never become fresh search hits.
@@ -301,12 +344,27 @@ export class HistoryStore {
    * Keep the latest user/assistant exchange and complete tool groups. Large recoverable
    * tools may use source-linked excerpts; otherwise fail rather than lose the exchange.
    * Exchanges before the last three list their tool calls one per line, without results.
+   *
+   * windowStart walks forward from an origin to find where the window starts. Reading the
+   * whole conversation every turn would grow without end, so the origin is the last multiple
+   * of 500 ordinals with at least 500 messages after it. It moves once per 500 messages, and
+   * the same history always gives the same window. `start` is the window's first ordinal.
+   *
+   * `inputId` is the owner message this turn answers. The walk needs to know which turns began
+   * after the cache had expired: a turn began when its input was received, and the one before
+   * it ended when its messages were stored. Both are stored times, so a later turn judges an
+   * earlier one exactly as it judged itself; the clock is never read.
    */
-  async recent(user: string, run?: string, startOrdinal = 0) {
+  async recent(user: string, run?: string, startOrdinal = 0, inputId?: string) {
     if (!Number.isSafeInteger(startOrdinal) || startOrdinal < 0)
       throw new Error("Invalid history start ordinal");
     const count = await this.count(user, run);
-    if (!count) return { messages: [], omitted: 0, total: 0 };
+    if (!count)
+      return { messages: [], labels: [], omitted: 0, total: 0, start: 0 };
+    const origin = Math.max(
+      startOrdinal,
+      (Math.floor(count / HISTORY_ORIGIN_STEP) - 1) * HISTORY_ORIGIN_STEP,
+    );
     const entries = run ? "run_messages" : "conversation_messages";
     const scope = run
       ? `AND e.run_id=$2::uuid AND NOT EXISTS(
@@ -321,11 +379,23 @@ export class HistoryStore {
         WHERE e.user_id=$1 ${scope} AND e.ordinal>=$5 AND e.ordinal<$3 AND c.payload->>'role'='user'
         ORDER BY e.ordinal DESC LIMIT 1),$5::int) AS exchange_start
     ), recent AS (
-      SELECT e.ordinal,e.hash,e.run_id,${run ? "NULL::uuid" : "e.id"} AS message_id,
+      SELECT e.ordinal,e.hash,e.run_id,${run ? "NULL::uuid" : "e.id"} AS message_id,${
+        run
+          ? "NULL::timestamptz AS created_at,NULL::bigint AS thread_id,NULL::timestamptz AS received_at,NULL::jsonb AS anchor"
+          : `e.created_at,
+        turn.thread_id,turn.received_at,
+        CASE WHEN c.payload->>'role'='user' THEN (SELECT i.metadata->'anchor' FROM conversation_inputs i WHERE i.user_id=e.user_id AND i.metadata->>'conversationMessageId'=e.id::text LIMIT 1) END AS anchor`
+      },
         c.payload-'reasoning_details' AS original,
         length((c.payload-'reasoning_details')::text) AS characters,c.payload->>'role' AS role
-      FROM ${entries} e JOIN message_contents c USING(user_id,hash)
-      WHERE e.user_id=$1 ${scope} AND e.ordinal>=$5 AND e.ordinal<$3 ORDER BY e.ordinal DESC LIMIT 1000
+      FROM ${entries} e JOIN message_contents c USING(user_id,hash)${
+        run
+          ? ""
+          : `
+        LEFT JOIN LATERAL (SELECT (i.metadata->>'threadId')::bigint AS thread_id,i.received_at FROM conversation_inputs i
+          WHERE i.user_id=e.user_id AND i.run_id=e.run_id AND c.payload->>'role'='user' ORDER BY i.ordinal LIMIT 1) turn ON true`
+      }
+      WHERE e.user_id=$1 ${scope} AND e.ordinal>=least($7::int,(SELECT exchange_start FROM anchor)) AND e.ordinal<$3 ORDER BY e.ordinal DESC LIMIT ${HISTORY_READ_MESSAGES}
     ), raw_limits AS (
       SELECT a.exchange_start,coalesce(sum(s.characters) FILTER(WHERE s.ordinal>=a.exchange_start),0) AS protected_chars
       FROM anchor a LEFT JOIN recent s ON true GROUP BY a.exchange_start
@@ -339,7 +409,7 @@ export class HistoryStore {
       ) refs ON l.protected_chars>$4 AND s.ordinal>=l.exchange_start AND s.role='tool'
         AND jsonb_typeof(s.original->'content')='string' AND length(s.original->>'content')>1800
     ), projected AS (
-      SELECT ordinal,role,exchange_start,CASE WHEN original_message_id IS NULL AND observation_id IS NULL THEN original
+      SELECT ordinal,role,run_id,created_at,thread_id,received_at,anchor,exchange_start,CASE WHEN original_message_id IS NULL AND observation_id IS NULL THEN original
         ELSE original || jsonb_build_object('content',jsonb_strip_nulls(jsonb_build_object(
           'contextProjection','stored tool result excerpts',
           'notice','Partial exact excerpts. Read originalMessageId with conversation_read or observationId with observation_read for omitted details. Offsets below count Unicode code points within original content.',
@@ -354,8 +424,8 @@ export class HistoryStore {
     ), limits AS (
       SELECT exchange_start,coalesce(sum(characters) FILTER(WHERE ordinal>=exchange_start),0) AS protected_chars
       FROM selected GROUP BY exchange_start
-    ) SELECT s.ordinal,l.exchange_start,l.protected_chars,
-      CASE WHEN $3-l.exchange_start<=1000 AND l.protected_chars<=$4
+    ) SELECT s.ordinal,s.role,s.run_id,s.created_at,s.thread_id,s.received_at,s.anchor,l.exchange_start,l.protected_chars,
+      CASE WHEN $3-l.exchange_start<=${HISTORY_READ_MESSAGES} AND l.protected_chars<=$4
         AND (s.ordinal>=l.exchange_start OR s.chars<=$6)
         THEN s.payload ELSE NULL END AS payload
       FROM selected s CROSS JOIN limits l
@@ -367,19 +437,32 @@ export class HistoryStore {
           contextHardLimit,
           startOrdinal,
           HISTORY_LOAD_CHARS,
+          origin,
         ],
       )
     ).rows;
     const start = Number(rows[0]?.exchange_start ?? count);
     const protectedCharacters = Number(rows[0]?.protected_chars ?? 0);
-    if (count - start > 1000 || protectedCharacters > contextHardLimit)
+    if (
+      count - start > HISTORY_READ_MESSAGES ||
+      protectedCharacters > contextHardLimit
+    )
       throw new ContextLimitError({
         historyMessages: count,
         protectedHistoryMessages: count - start,
         protectedHistoryCharacters: protectedCharacters,
-        historyReferenceLimit: 1000,
+        historyReferenceLimit: HISTORY_READ_MESSAGES,
       });
-    const projected = rows.filter((row) => row.payload !== null);
+    const projected = rows
+      .filter((row) => row.payload !== null)
+      .map((row) => ({
+        ...row,
+        ordinal: Number(row.ordinal),
+        payload: row.payload as Message,
+      }));
+    const ordinals = new Map<Message, number>(
+      projected.map((row) => [row.payload, row.ordinal]),
+    );
     const exchange = completeMessageGroups(
       projected.filter((row) => row.ordinal >= start).map((row) => row.payload),
     ).flat();
@@ -389,69 +472,78 @@ export class HistoryStore {
       throw new ContextLimitError({ protectedHistoryCharacters: exchangeSize });
     // Older history (journals 211, 248): every exchange keeps its text. In the two before the
     // latest, a large tool result becomes the same excerpt with read references that the
-    // latest exchange gets in context.ts; before those, each tool call is one line. The newest
-    // groups that fit the allowance are kept.
-    const ordinals = new Map<Message, number>();
-    const exchanges: Message[][][] = [];
+    // latest exchange gets in context.ts; before those, each tool call is one line.
+    const labels = conversationLabels(projected);
+    const older: Message[][][] = [];
     for (const group of completeMessageGroups(
-      projected
-        .filter((row) => row.ordinal < start)
-        .map((row) => {
-          ordinals.set(row.payload, Number(row.ordinal));
-          return row.payload as Message;
-        }),
-    ))
-      if (group[0]!.role === "user" || !exchanges.length)
-        exchanges.push([group]);
-      else exchanges.at(-1)!.push(group);
-    // Stored messages a list of calls stands for, so they do not count as omitted.
-    const standsFor = new Map<Message, number>();
-    const older = exchanges.flatMap((groups, i) => {
-      if (exchanges.length - i < WHOLE_EXCHANGES)
-        return groups.flatMap((group) => {
-          const compact = compactToolGroup(group);
-          compact.forEach((m, j) => ordinals.set(m, ordinals.get(group[j]!)!));
-          return compact;
-        });
-      const listed = listToolCalls(groups);
-      const list = listed.find((m) => m.role === "system");
-      if (list) standsFor.set(list, groups.flat().length - listed.length + 1);
-      return listed;
-    });
-    const bounded = boundHistory(
-      older,
-      Number.MAX_SAFE_INTEGER,
-      historyAllowanceChars,
-    );
-    let earlier = bounded.messages;
-    // The window was cut when the allowance left an owner message out, when the query's
-    // own bounds did (a row returned without its payload), or when more than the 1,000
-    // messages read exist. Only then is its start aligned: a conversation that fits whole
-    // is sent whole. A leading reply with no question before it, which boundHistory always
-    // drops, is not a cut.
-    const kept = new Set(earlier);
-    const cut =
-      older.some((m) => m.role === "user" && !kept.has(m)) ||
-      count - startOrdinal > 1000 ||
-      rows.some((row) => row.ordinal < start && row.payload === null);
-    // A cut window starts on a block boundary of message ordinals, so it moves once every
-    // several turns and not on every turn: the provider's cached prefix then covers this
-    // history in between.
-    if (cut && earlier.length) {
-      const first = ordinals.get(earlier[0]!)!;
-      const boundary = Math.ceil(first / HISTORY_BLOCK) * HISTORY_BLOCK;
-      const aligned = earlier.findIndex(
-        (m) => m.role === "user" && ordinals.get(m)! >= boundary,
-      );
-      // A window shorter than one block keeps its natural start.
-      if (aligned > 0) earlier = earlier.slice(aligned);
+      projected.filter((row) => row.ordinal < start).map((row) => row.payload),
+    )) {
+      if (group[0]!.role === "user") older.push([]);
+      // A reply before the first owner message would read as unprompted.
+      older.at(-1)?.push(group);
     }
+    const exchanges = older.map((groups) => ({
+      ordinal: ordinals.get(groups[0]![0]!)!,
+      stored: groups.flat().length,
+      listed: listToolCalls(groups),
+      whole: groups.flatMap((group) => {
+        const compact = compactToolGroup(group);
+        compact.forEach((m, i) => {
+          const label = labels.get(group[i]!);
+          if (label) labels.set(m, label);
+        });
+        return compact;
+      }),
+    }));
+    // Turns that began with nothing cached. A turn that starts at owner message k carries the
+    // exchanges up to k-2 as older history (k-1 is the previous exchange), so its cut falls
+    // after exchange k-2. The turn being built is the last k.
+    const owners = rows.filter((row) => row.role === "user");
+    const began: (Date | string | null)[] = owners.map((o) => o.received_at);
+    began.push(
+      inputId && !run
+        ? ((
+            await this.db.query(
+              "SELECT received_at FROM conversation_inputs WHERE id=$1 AND user_id=$2",
+              [inputId, user],
+            )
+          ).rows[0]?.received_at ?? null)
+        : null,
+    );
+    const coldAfter = new Set<number>();
+    for (let k = 2; k < began.length; k++) {
+      const [at, ended] = [began[k], owners[k - 1]!.created_at];
+      if (
+        at &&
+        ended &&
+        new Date(at).getTime() - new Date(ended).getTime() >
+          cacheLifetimeSeconds * 1000
+      )
+        coldAfter.add(Number(owners[k - 2]!.ordinal));
+    }
+    const first = windowStart(
+      exchanges.map((e) => ({
+        listed: historySize(e.listed),
+        whole: historySize(e.whole),
+      })),
+      historyHighChars,
+      historyAllowanceChars,
+      (newest) => coldAfter.has(exchanges[newest]!.ordinal),
+    );
+    const kept = exchanges.slice(first);
+    const earlier = kept.flatMap((e, i) =>
+      kept.length - i < WHOLE_EXCHANGES ? e.whole : e.listed,
+    );
     const messages = [...earlier, ...exchange];
     return {
       messages,
+      /** For the main model only, by index in `messages`; the messages stay as stored. */
+      labels: messages.map((m) => labels.get(m)),
+      // Listed calls stand for their messages, so those do not count as omitted.
       omitted:
-        count - messages.reduce((sum, m) => sum + (standsFor.get(m) ?? 1), 0),
+        count - kept.reduce((sum, e) => sum + e.stored, 0) - exchange.length,
       total: count,
+      start: kept[0]?.ordinal ?? start,
     };
   }
 

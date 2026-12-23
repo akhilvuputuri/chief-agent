@@ -3,11 +3,16 @@ import type { Database } from "./db.js";
 import { exchangeIndex } from "./context-continuity.js";
 import { runFamily } from "./run-family.js";
 
-/** Small disposable projection of recent exchanges; no extra model call or summary. */
+/**
+ * Small disposable projection of recent exchanges; no extra model call or summary.
+ * `historyStart` is the first message ordinal the turn already carries in full: the exchange
+ * index covers only what lies before it (journal 253).
+ */
 export async function conversationState(
   db: Database,
   user: string,
   inputId?: string,
+  historyStart = 0,
 ) {
   const input = inputId
     ? (
@@ -36,7 +41,7 @@ export async function conversationState(
       [user],
     )
   ).rows[0];
-  // Bounded heads of recent messages for the exchange index; never full observation payloads.
+  // Bounded heads of the messages before the window for the exchange index; never full observation payloads.
   const rows = (
     await db.query(
       `SELECT e.id,e.run_id AS "runId",e.created_at AS "createdAt",
@@ -47,9 +52,9 @@ export async function conversationState(
          jsonb_path_query_array(c.payload,'$.tool_calls[*].id') AS "callIds",
          c.payload->>'tool_call_id' AS "toolCallId"
        FROM conversation_messages e JOIN message_contents c USING(user_id,hash)
-       WHERE e.user_id=$1 AND e.delivery_state IN ('recorded','sent') AND c.payload->>'role' IN ('user','assistant','tool')
+       WHERE e.user_id=$1 AND e.ordinal<$2 AND e.delivery_state IN ('recorded','sent') AND c.payload->>'role' IN ('user','assistant','tool')
        ORDER BY e.ordinal DESC LIMIT 400`,
-      [user],
+      [user, historyStart],
     )
   ).rows.reverse();
   const summary = exchangeIndex(rows);

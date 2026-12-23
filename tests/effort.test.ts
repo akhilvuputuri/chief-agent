@@ -200,12 +200,17 @@ test("a turn replies without waiting for the pushback question, whose answer is 
   const { pg, db } = await database();
   let answerQuestion!: (r: Response) => void;
   let asked = 0;
+  let shown: any;
+  let sent = "";
   const assistant = new Assistant(
     db,
     new CustomAgent({
-      generate: async () => ({
-        message: { role: "assistant", content: "It is sunny in Singapore." },
-      }),
+      generate: async (input) => {
+        sent = JSON.stringify(input.messages);
+        return {
+          message: { role: "assistant", content: "It is sunny in Singapore." },
+        };
+      },
     }),
     new JobTools(db, { call: async () => ({}) }),
     { web: true },
@@ -213,8 +218,9 @@ test("a turn replies without waiting for the pushback question, whose answer is 
     undefined,
     undefined,
     question(
-      (() => {
+      ((_: string, init: RequestInit) => {
         asked++;
+        shown = JSON.parse(String(init.body)).state.previous_turns;
         return new Promise<Response>((r) => (answerQuestion = r));
       }) as typeof fetch,
       { timeoutMs: 60_000 },
@@ -236,6 +242,23 @@ test("a turn replies without waiting for the pushback question, whose answer is 
     for (let i = 0; i < 50 && !asked; i++)
       await new Promise((r) => setTimeout(r, 10));
     assert.equal(asked, 1);
+    // Only the main model's request dates the earlier message; the question gets the owner's
+    // own words, and so does the run's journal (journal 253).
+    assert.match(
+      sent,
+      /\[Earlier message, [^\]]+ Singapore time\]\\nWeather today\?/,
+    );
+    assert.deepEqual(shown, [
+      { user: "Weather today?", assistant: "It is sunny in Singapore." },
+    ]);
+    assert.deepEqual(
+      (
+        await db.query(
+          "SELECT 1 FROM message_contents WHERE payload::text LIKE '%Earlier message,%'",
+        )
+      ).rows,
+      [],
+    );
     assert.deepEqual(await redirects(), []);
     answerQuestion(reply(0.9));
     for (let i = 0; i < 50 && !(await redirects()).length; i++)
