@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not yet released. A credential-handling change: it waits for the owner's explicit decision before merge. No real key and no real Telegram chat has been used.
 
+> **Update, 23 December 2026 ([release closure](#release-closure--2026-12-23)):** approved by the owner and released in `b08e702a`; a real `/secret` in Telegram is not yet verified.
+
 ## User-visible problem and preceding iteration
 
 On 17 December the owner asked Chief for Google Maps abilities, built by a coding job. The job's plan put the Maps API key in a new environment variable in `compose.yaml` (reported, from the job's plan in production). That plan cannot reach production by Chief's own path:
@@ -91,5 +93,19 @@ Asked: "May Chief have the secret store in draft PR 600?" The owner answered: "Y
 ## Follow-up and next iteration
 
 - The owner's decision on this credential-handling change, then an ordinary release (no Compose or database change).
+  > **Update, 23 December 2026:** the owner gave the decision on 23 December 2026 (see above), and the release followed (see the release closure below).
 - After release, the Maps work can store its key with `/secret GOOGLE_MAPS_API_KEY value` and read it with `secret()`.
 - The Gemini key could move to the store too, which would make PR 590's rollout unnecessary; that is the owner's choice and is not part of this change.
+
+## Release closure — 2026-12-23
+
+- **Merge.** [PR 600](https://github.com/akhilvuputuri/chief-agent/pull/600) was merged as `b08e702a`, a squash of the reviewed head `1603b85d`.
+- **Review.** Independent review (Claude Opus) gave REQUEST CHANGES on `bd6c4c32`: a key sent without its name was left in the chat. After the fix it gave APPROVE on the exact head `1603b85d`. CI passed on that head.
+- **Release.** An ordinary release; no Compose or database change. The release workflow released it. The host's `RELEASE` file read `b08e702a` at about 16:12 UTC on 23 December 2026 (00:12 on 24 December, Singapore time). The gateway container was healthy about a minute after the restart, and `dist/home-secrets.js` is in the running image.
+- **On the host.**
+  - `~/.secrets` does not exist yet; the first `/secret` creates it.
+  - The home's `.gitignore` does not have the `/.secrets/` line yet; the next home snapshot adds it. The snapshot skips `.secrets/` either way.
+- **Not verified:**
+  - a real `/secret` message in Telegram, so neither the delete of the owner's message nor a real key;
+  - a tool reading a stored key.
+- **Next, with the owner:** they will start a new Google Maps coding job and send the key with `/secret GOOGLE_MAPS_API_KEY`.
