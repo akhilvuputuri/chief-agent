@@ -51,6 +51,15 @@ The first full check failed on one test in `scripts/gathering-boundaries.test.mj
 
 The independent review of `a28380b4` asked for one change: correct the two tool descriptions in the same PR that makes them false. It also noted that an expired sign-in needs a newly opened browser, not another handoff, and that a timed-out send is unconfirmed, not failed. All three are corrected.
 
+The review of the branch after it was rebased onto the secret store ([journal 244](244-a-secret-store-in-chiefs-home.md)) found one blocking fault. `chief notify` passed a command's text on as it came, so a script that read a secret could put its value in the conversation, and so in later turns' model input, search and recall. Before this change that text went only to Telegram. `src/tool-bridge.ts` now removes secret values and credential shapes, as the shell's results do, before the text is sent or recorded. `chief wake` had the same fault since journal 228: its text is saved with the task and read by the model. It has the same fix.
+
+The other two recorded paths were checked:
+
+- **A routine command's output** is already redacted, when the shell's result is made. The new self-test covers it.
+- **A routine run's own reply** is written by the model. The self-tests find no secret value in any model input, so the model has none to repeat.
+
+The self-test stores a synthetic secret and has a command notify, wake and print with it. The redacted text arrives and is recorded, and the value is in no table, Bot API call, log line or model input.
+
 **Not measured:** any of this in production. The Mini App's sign-in view was not opened from a real phone.
 
 ## Follow-up and next iteration
