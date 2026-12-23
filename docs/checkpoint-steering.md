@@ -8,11 +8,15 @@ Ordinary input no longer aborts an in-flight model request. Telegram records eac
 
 After a model response or an already-dispatched tool finishes, the loop checkpoints its complete result. Before dispatching another tool, starting another model request or delivering a reply, it checks for newer input. Remaining calls from the old model batch receive `NOT_DISPATCHED` observations. A journal entry created before an authorization await is closed as interrupted if the call never reaches its dispatcher. Completed writes and uncertain-write protections retain their existing behavior; steering does not retry a write.
 
+> **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** newer input no longer drops calls the model has already chosen. The current step finishes, including a step the model was still writing when the message arrived, and the message is added after its results. Only a reply waits: a plain reply is still withheld, and a `finish_turn` with a message waiting gets a `NOT_DISPATCHED` result saying the owner has not seen it. `/cancel` still skips every call that has not started.
+
 An unbound foreground run drains the ready inputs, appends each as a separate ordered user message, refreshes context and continues under the **same run and allocation**. Each input has its owning run, consumption time and exact message index; `input.checkpointed` links these references without copying message text. Current images remain available in memory across these checkpoints. PDFs retain owner-scoped extracted sources; raw image and audio bytes are not stored in history or traces.
 
 If work tools have bound the foreground run to a durable task, newer input causes a handoff at the next checkpoint. The old task pauses with its completed state; queued input begins an unbound foreground run. It does not inherit the task's checkpoint, automatically resume it or authorize skipped actions. Explicit `/continue <id>` remains the way to grant the selected job another allocation. When that job resumes, run-history selection starts at its earliest durable input message index rather than searching for matching text, so repeated identical follow-ups cannot move the task's history anchor. Earlier migration013 inputs without an index retain bounded history without guessing an anchor from message text.
 
 Read-only research, media and job-alignment children inherit the parent's cooperative yield signal. Their in-flight model/read can finish; subsequent calls stop at the checkpoint. An incomplete result includes exact owner-scoped `observedSources` references for successful source reads, plus the child run and stop reason. This is partial evidence, not a validated complete report. A media interruption leaves current attachments available to the parent for the revised question.
+
+> **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** an agent or a job-alignment child the coordinator started is one call of its step, so it no longer inherits the yield signal and runs to its report. A new message waits for it.
 
 ## Cancellation, delivery and reset
 

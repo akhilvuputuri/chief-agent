@@ -2,6 +2,8 @@
 
 Chief's main model runs every foreground message at one reasoning effort. Before this change that was always `medium`. Now TypeSafe's Jev decision model picks `low`, `medium` or `high` for each foreground message, and can raise it while a turn grows. See [journal 90](journey/90-jev-reasoning-effort.md).
 
+> **Update, 23 December 2026 ([journal 252](journey/252-one-effort-reads-together-steps-finish.md)):** the per-message choice and the mid-turn raise are removed, by the owner's decision. Every model call of a conversation turn runs at `coordinator` in `config/reasoning-effort.json` (`medium`), so changing it is a config edit. A change of effort between consecutive calls made Anthropic miss the cached conversation, and every turn waited for the choice. The redirect question stays, on its own (`pushback` in the same file, [src/pushback.ts](../src/pushback.ts)): it is asked beside the turn, which never waits for it. `EFFORT_PICKER` is replaced by `PUSHBACK_SIGNAL` (`jev` or `off`), which only governs that question. `effort.decided` is no longer recorded; `model.started` and `model.completed` still carry the effort. A failed question logs `turn.pushback_failed`. The sections below describe the design from journal 90 until this change. Agents, background work, the learner, the judge and coding jobs keep their own effort.
+
 ## How it decides
 
 - **At the start of a message.** [src/effort.ts](../src/effort.ts) asks Jev one choice question. It sends the latest message (first 2,000 characters) and the last two turns (500 and 300 characters), the same state as the tool picker. The question and the three criteria live in [config/reasoning-effort.json](../config/reasoning-effort.json).
