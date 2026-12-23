@@ -1599,20 +1599,13 @@ export class Assistant {
   /**
    * The checks every tool call gets before the dispatcher, and the dispatch: the state of
    * the run's task, an earlier write of the same kind left with an unknown outcome, a
-   * cancelled or interrupted turn. A model's call arrives here through its turn's
+   * cancelled turn. A model's call arrives here through its turn's
    * capability, a command's call through the tool bridge (bridgeCall below).
    */
   private async callScoped(
     scope: { user: string; run: string },
     input: unknown,
     childRun?: string,
-    /**
-     * True for a call a command makes through the bridge. New input from the owner makes
-     * the model skip its remaining calls and steer; a command that is already running
-     * cannot steer, so its calls go on until the command ends. A cancelled turn still
-     * refuses them.
-     */
-    fromCommand = false,
   ) {
     if (this.controllers.get(scope.run)?.signal.aborted)
       throw new NotDispatchedError("cancelled");
@@ -1731,12 +1724,10 @@ export class Assistant {
             : `An uncertain write requires inspection: an earlier ${op} has an unknown outcome and must be settled before ${op} runs again`,
         );
     }
-    // Authorization awaits above may overlap new input. This is the actual dispatcher boundary.
+    // Authorization awaits above may overlap a cancellation. This is the actual dispatcher
+    // boundary. New input does not refuse a call already chosen (src/custom-agent.ts).
     if (this.controllers.get(scope.run)?.signal.aborted)
       throw new NotDispatchedError("cancelled");
-    const active = this.foreground.get(scope.user);
-    if (!fromCommand && active?.run === scope.run && active.yield)
-      throw new NotDispatchedError("interrupted");
     const result = await this.tools.execute(
       scope.user,
       childRun ?? scope.run,
@@ -1836,12 +1827,7 @@ export class Assistant {
         from: "chief tool",
       });
       dispatched = true;
-      const outcome = (await this.callScoped(
-        scope,
-        input,
-        undefined,
-        true,
-      )) as {
+      const outcome = (await this.callScoped(scope, input)) as {
         result: unknown;
         receiptId?: string;
       };

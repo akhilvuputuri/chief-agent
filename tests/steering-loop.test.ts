@@ -124,7 +124,7 @@ function fixture(model: ModelAdapter) {
   };
 }
 
-test("ordinary input waits for the model, closes its unstarted batch, and stays in the same run", async () => {
+test("input that arrives during a model call lets the calls it chose run, but not its reply, in the same run", async () => {
   const started = gate();
   const release = gate();
   let modelCalls = 0;
@@ -151,10 +151,16 @@ test("ordinary input waits for the model, closes its unstarted batch, and stays 
         input.messages.filter((m) => m.role === "user").map((m) => m.content),
         ["Original request", "First correction", "Second correction"],
       );
-      for (const call of stale.message.tool_calls) {
-        const result = input.messages.find((m) => m.tool_call_id === call.id)!;
-        assert.equal(JSON.parse(String(result.content)).code, "NOT_DISPATCHED");
-      }
+      const [saved, unsent] = stale.message.tool_calls.map((call) =>
+        JSON.parse(
+          String(
+            input.messages.find((m) => m.tool_call_id === call.id)!.content,
+          ),
+        ),
+      );
+      assert.equal(saved.result.saved, true);
+      assert.equal(unsent.code, "NOT_DISPATCHED");
+      assert.match(unsent.error, /has not seen it/);
       return text("Updated answer");
     },
   });
@@ -168,12 +174,16 @@ test("ordinary input waits for the model, closes its unstarted batch, and stays 
   assert.equal(result.stopReason, "answer");
   assert.deepEqual(sessions, [f.req.runId, f.req.runId]);
   assert.deepEqual(f.progress, []);
-  assert.deepEqual(f.dispatched, []);
+  assert.equal(f.dispatched.length, 1);
+  assert.deepEqual(
+    f.records.map((r) => r.state),
+    ["success", "interrupted"],
+  );
   assert.deepEqual(f.finished, ["answer"]);
   assert.deepEqual((result.history as Message[])[1], stale.message);
 });
 
-test("a completed write is retained once while the rest of its batch is skipped", async () => {
+test("input that arrives during a call lets the rest of the step run, and follows its results", async () => {
   const started = gate();
   const release = gate();
   let count = 0;
@@ -184,13 +194,14 @@ test("a completed write is retained once while the rest of its batch is skipped"
   const f = fixture({
     generate: async (input) => {
       if (!count++) return response;
-      const outputs = input.messages.filter((m) => m.role === "tool");
-      assert.equal(JSON.parse(String(outputs[0]!.content)).result.saved, true);
-      assert.equal(
-        JSON.parse(String(outputs[1]!.content)).code,
-        "NOT_DISPATCHED",
+      const last = input.messages.slice(-4);
+      assert.deepEqual(
+        last.filter((m) => m.role !== "system").map((m) => m.role),
+        ["tool", "tool", "user"],
       );
-      return text("The first save completed; the correction is understood.");
+      for (const m of last.filter((m) => m.role === "tool"))
+        assert.equal(JSON.parse(String(m.content)).result.saved, true);
+      return text("Both saved; the correction is understood.");
     },
   });
   f.req.execute = async (input) => {
@@ -205,12 +216,14 @@ test("a completed write is retained once while the rest of its batch is skipped"
   release.resolve();
   const result = await run;
   assert.equal(result.stopReason, "answer");
-  assert.equal(f.dispatched.length, 1);
-  assert.equal(f.records.length, 1);
-  assert.equal(f.records[0]!.state, "success");
+  assert.equal(f.dispatched.length, 2);
+  assert.deepEqual(
+    f.records.map((r) => r.state),
+    ["success", "success"],
+  );
 });
 
-test("new input during journal creation prevents dispatch and records the call as interrupted", async () => {
+test("new input during journal creation does not stop the call", async () => {
   let count = 0;
   const f = fixture({
     generate: async () =>
@@ -225,11 +238,11 @@ test("new input during journal creation prevents dispatch and records the call a
     return id;
   };
   assert.equal((await f.run()).reply, "Correction applied");
-  assert.equal(f.records[0]!.state, "interrupted");
-  assert.deepEqual(f.dispatched, []);
+  assert.equal(f.records[0]!.state, "success");
+  assert.equal(f.dispatched.length, 1);
 });
 
-test("an authorization checkpoint rejection skips the group and absorbs the input", async () => {
+test("a call refused for newer input is recorded as not run, and the input is absorbed", async () => {
   let count = 0;
   const f = fixture({
     generate: async () =>
@@ -339,7 +352,7 @@ test("explicit cancellation still aborts the active model and never invokes stee
   assert.deepEqual(f.dispatched, []);
 });
 
-test("specialist requests without a steering drain yield cooperatively after their response", async () => {
+test("a run with no steering drain finishes its step, then stops as interrupted", async () => {
   const f = fixture({
     generate: async () => {
       f.enqueue("New parent instruction");
@@ -350,14 +363,10 @@ test("specialist requests without a steering drain yield cooperatively after the
   const result = await f.run();
   assert.equal(result.stopReason, "interrupted");
   assert.equal(result.reply, "");
-  assert.deepEqual(f.dispatched, []);
-  assert.equal(
-    JSON.parse((result.history.at(-1) as Message).content!).code,
-    "NOT_DISPATCHED",
-  );
+  assert.equal(f.dispatched.length, 1);
 });
 
-test("a task-bound steering handoff closes the old batch without consuming its new input", async () => {
+test("a task-bound steering handoff finishes the step without consuming its new input", async () => {
   const f = fixture({
     generate: async () => {
       f.enqueue("New foreground task");
@@ -375,7 +384,7 @@ test("a task-bound steering handoff closes the old batch without consuming its n
       .map((m) => m.content),
     ["Original request"],
   );
-  assert.deepEqual(f.dispatched, []);
+  assert.equal(f.dispatched.length, 1);
 });
 
 test("research yields after a completed read and returns the exact owner-scoped source reference", async () => {
@@ -629,8 +638,8 @@ test("new owner input lets an identical refused call run again", async () => {
   const f = fixture({
     generate: async () => {
       modelCalls++;
-      if (modelCalls === 3) f.enqueue("Yes, try that again");
-      if (modelCalls <= 4) return calls([bad]);
+      if (modelCalls === 2) f.enqueue("Yes, try that again");
+      if (modelCalls <= 3) return calls([bad]);
       return text("Done");
     },
   });
@@ -918,4 +927,26 @@ test("cancelling while reads run together keeps what finished and starts nothing
     ["success", "success"],
   );
   assert.equal(toolResults(result.history).length, 2);
+});
+
+test("cancelling during a step skips every call that has not started", async () => {
+  const f = fixture({
+    generate: async () =>
+      calls([
+        ["memory_set", { key: "style", value: "short" }],
+        ["memory_set", { key: "timezone", value: "UTC" }],
+      ]),
+  });
+  f.req.execute = async (input) => {
+    f.dispatched.push(input);
+    f.enqueue("Another message");
+    f.controller.abort();
+    return { saved: true };
+  };
+  const result = await f.run();
+  assert.equal(result.stopReason, "cancelled");
+  assert.equal(f.dispatched.length, 1);
+  const last = JSON.parse(String(toolResults(result.history).at(-1)!.content));
+  assert.equal(last.code, "NOT_DISPATCHED");
+  assert.match(last.error, /cancelled/);
 });

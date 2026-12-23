@@ -159,6 +159,14 @@ export function repeatsFinishReply(
   }
   return false;
 }
+/** The result of a requested call that never ran, or of a reply that was never sent. */
+const notDispatched = (reason: NotDispatchedError["reason"]) => ({
+  error:
+    reason === "cancelled"
+      ? "Not dispatched: this turn was cancelled"
+      : "Not dispatched: a newer message from the owner arrived first. If this was a reply, the owner has not seen it.",
+  code: "NOT_DISPATCHED",
+});
 /** Image parts are replaced before tracing so model-input records never retain raw bytes. */
 export function omitImages(messages: ModelMessage[]) {
   return messages.map((m) =>
@@ -535,23 +543,24 @@ export class CustomAgent implements Agent {
         }
         if (!generation) throw new Error("No model response");
         const calls = generation.message.tool_calls ?? [];
-        const notDispatched = {
-          error:
-            "Not dispatched: newer input or cancellation interrupted this turn",
-          code: "NOT_DISPATCHED",
-        };
         const skipCalls = async (from: number) => {
           for (const pending of calls.slice(from))
             messages.push({
               role: "tool",
               tool_call_id: pending.id,
-              content: JSON.stringify(notDispatched),
+              content: JSON.stringify(notDispatched("cancelled")),
             });
           await execution.checkpoint(messages);
         };
-        if (req.shouldYield?.() || req.signal.aborted) {
+        if (req.signal.aborted) {
           if (calls.length) await skipCalls(0);
           else await suppress([messages.length - 1]);
+          throw new Stop("cancelled");
+        }
+        // Newer input supersedes a reply that has not been sent. Calls the model has already
+        // chosen still run, and the input follows their results (journal 252).
+        if (!calls.length && req.shouldYield?.()) {
+          await suppress([messages.length - 1]);
           await steer();
           continue;
         }
@@ -562,6 +571,7 @@ export class CustomAgent implements Agent {
           calls.length &&
           generation.message.content &&
           !repeatsFinishReply(generation.message.content, calls) &&
+          !req.shouldYield?.() &&
           req.progress
         ) {
           try {
@@ -589,7 +599,7 @@ export class CustomAgent implements Agent {
           call: (typeof calls)[number],
         ): Promise<{
           content: string;
-          skipped?: NotDispatchedError["reason"];
+          cancelled?: boolean;
         }> => {
           const op = call.function.name;
           const form = callForm(op, call.function.arguments);
@@ -619,10 +629,10 @@ export class CustomAgent implements Agent {
           let dispatched = false;
           try {
             // Budget/journal writes above are await points; check again before actual dispatch.
-            if (req.shouldYield?.() || req.signal!.aborted)
-              throw new NotDispatchedError(
-                req.signal!.aborted ? "cancelled" : "interrupted",
-              );
+            if (req.signal!.aborted) throw new NotDispatchedError("cancelled");
+            // The turn goes on with the newer input, so this reply is not sent.
+            if (op === "finish_turn" && req.shouldYield?.())
+              throw new NotDispatchedError("interrupted");
             const repeated = failures.get(form);
             // Refuse from the next step on, never the rest of the step that reached the limit.
             if (
@@ -683,17 +693,17 @@ export class CustomAgent implements Agent {
               const input = action.parse(
                 REPORT_OPERATIONS.has(op) ? modelInput(action, raw) : raw,
               );
+              // An agent is one call of this step, so newer input does not cut it short.
+              const whole = { ...req, shouldYield: undefined };
               for (let attempt = 0; ; attempt++) {
                 try {
-                  if (req.shouldYield?.() || req.signal!.aborted)
-                    throw new NotDispatchedError(
-                      req.signal!.aborted ? "cancelled" : "interrupted",
-                    );
+                  if (req.signal!.aborted)
+                    throw new NotDispatchedError("cancelled");
                   dispatched = true;
                   result =
                     op === "agent_run"
                       ? await runAgentType(
-                          req,
+                          whole,
                           input,
                           (child) => this.run(child),
                           this.model.model ?? "",
@@ -703,7 +713,7 @@ export class CustomAgent implements Agent {
                             "job_alignment_resume",
                             "job_alignment_read",
                           ].includes(op)
-                        ? await runAlignment(req, input, (child) =>
+                        ? await runAlignment(whole, input, (child) =>
                             this.run(child),
                           )
                         : op === "tools_load"
@@ -780,10 +790,11 @@ export class CustomAgent implements Agent {
             }
           } catch (error) {
             if (error instanceof NotDispatchedError) {
-              await execution.endCall(journal, notDispatched, "interrupted");
+              result = notDispatched(error.reason);
+              await execution.endCall(journal, result, "interrupted");
               return {
-                content: JSON.stringify(notDispatched),
-                skipped: error.reason,
+                content: JSON.stringify(result),
+                cancelled: error.reason === "cancelled",
               };
             }
             if (error instanceof Stop) throw error;
@@ -867,23 +878,22 @@ export class CustomAgent implements Agent {
         );
         let handled = 0;
         for (const batch of together ? [calls] : calls.map((call) => [call])) {
-          if (req.shouldYield?.() || req.signal.aborted) {
+          if (req.signal.aborted) {
             await skipCalls(handled);
-            await steer();
-            continue turn;
+            throw new Stop("cancelled");
           }
           const start = Date.now();
           const outcomes = await Promise.allSettled(batch.map(runCall));
           // The time that passed, once, however many calls shared it.
           await execution.elapsed(Date.now() - start);
-          let skipped: NotDispatchedError["reason"] | undefined;
+          let cancelled = false;
           let stopped: PromiseRejectedResult | undefined;
           for (const [index, outcome] of outcomes.entries()) {
             if (outcome.status === "rejected") {
               stopped = outcome;
               break;
             }
-            skipped ??= outcome.value.skipped;
+            cancelled ||= outcome.value.cancelled === true;
             messages.push({
               role: "tool",
               tool_call_id: batch[index]!.id,
@@ -893,10 +903,9 @@ export class CustomAgent implements Agent {
           }
           await execution.checkpoint(messages);
           if (stopped) throw stopped.reason;
-          if (skipped) {
+          if (cancelled) {
             await skipCalls(handled);
-            if (skipped === "cancelled") throw new Stop("cancelled");
-            continue turn;
+            throw new Stop("cancelled");
           }
           await execution.attach();
           for (const call of batch) req.afterTool?.(call.function.name);
