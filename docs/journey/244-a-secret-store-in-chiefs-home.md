@@ -109,3 +109,16 @@ Asked: "May Chief have the secret store in draft PR 600?" The owner answered: "Y
   - a real `/secret` message in Telegram, so neither the delete of the owner's message nor a real key;
   - a tool reading a stored key.
 - **Next, with the owner:** they will start a new Google Maps coding job and send the key with `/secret GOOGLE_MAPS_API_KEY`.
+
+> **Update, 24 December 2026 (Singapore time; 23 December, about 16:12–16:14 UTC):** the store holds its first secret, and its read path is verified on production.
+>
+> - **The key.** At the owner's request, a Google Maps Platform API key was created in the owner's existing Google Cloud project. The owner first approved linking a billing account to that project.
+>   - Google's Maps onboarding created the key and limits it to the Google Maps Platform APIs: 32 of them, including the Routes API and Places API (New).
+>   - It was not narrowed further and has no application (IP) restriction.
+> - **A live request.** One request from a development machine succeeded: Routes API `computeRoutes` with `TRAFFIC_AWARE` returned HTTP 200 with a duration and a traffic-free duration.
+> - **Placed by an operator, not with `/secret`.** At 16:14 UTC the key was written into the store as `GOOGLE_MAPS_API_KEY` over SSH from standard input; the owner had allowed placing keys on 23 December.
+>   - The folder is 0700 and the file 0600, both owned by the gateway's user.
+>   - In the running gateway, `SecretStore.list()` returns that one name and `secret("GOOGLE_MAPS_API_KEY")` returns a 39-character value.
+> - **Ignore line.** `/.secrets/` was added to the home's `.gitignore` by hand in the same step (the host would have added it at the next snapshot). `git check-ignore` confirms the file is ignored.
+> - **Still not verified:** `/secret` in real Telegram. No tool uses the key yet.
+> - **Next.** The line above is corrected: the owner does not need to send the key. They start a new Google Maps coding job, and nothing in Chief reads the key until that job's change is merged.
