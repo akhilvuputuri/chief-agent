@@ -161,6 +161,33 @@ export const readOperations = new Set([
  * when the agent loop decides whether a refused call could now work (src/custom-agent.ts).
  */
 export const machineWrites = new Set(["shell", "file_write", "file_edit"]);
+/** Listed with the reads, but each may depend on the call before it in the same step. */
+const inOrder = new Set([
+  ...machineWrites,
+  // One browser session or page, in the order of the commands.
+  "browser",
+  "public_browser",
+  // They make a file or record an attempt that the next call can name.
+  "file_zip",
+  "file_merge",
+  "gather_search",
+  "gather_email_files",
+  // Another agent's whole run, whose calls can be writes.
+  "agent_run",
+  "job_alignment_start",
+  "job_alignment_resume",
+  "job_alignment_read",
+  // They change what the loop does next.
+  "tools_load",
+  "finish_turn",
+  "agent_report",
+  "research_report",
+  "media_report",
+  "job_alignment_report",
+]);
+/** Whether calls of this operation, requested in one model step, may run at the same time. */
+export const runsTogether = (operation: string) =>
+  readOperations.has(operation) && !inOrder.has(operation);
 /**
  * Writes that act outside Chief's own database: another service holds the result, so a
  * failure with no classified reason leaves the outcome unknown. Only these become
@@ -316,7 +343,14 @@ export class Execution {
       tools: this.limits.tools - this.used.tools,
     };
   }
-  async consume(kind: "models" | "tools") {
+  private consuming: Promise<unknown> = Promise.resolve();
+  /** One unit at a time: calls that run together must not all pass the same check. */
+  consume(kind: "models" | "tools") {
+    const next = this.consuming.then(() => this.take(kind));
+    this.consuming = next.catch(() => {});
+    return next;
+  }
+  private async take(kind: "models" | "tools") {
     const left = await this.remaining();
     if (left.ms <= 0 || left[kind] <= 0) throw new Stop("budget_exhausted");
     if (this.parent) await this.parent.consume(kind);

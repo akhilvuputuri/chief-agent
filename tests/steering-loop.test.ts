@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { migratedPGlite } from "./helpers/pglite.js";
 import { CustomAgent } from "../src/custom-agent.js";
-import { Execution, Stop, type StopReason } from "../src/execution.js";
+import {
+  Execution,
+  Stop,
+  runsTogether,
+  type StopReason,
+} from "../src/execution.js";
 import { NotDispatchedError, ToolValidationError } from "../src/tool-errors.js";
 import type { AgentRequest } from "../src/protocol.js";
 import type { Message, ModelAdapter } from "../src/model.js";
@@ -403,10 +408,7 @@ test("research yields after a completed read and returns the exact owner-scoped 
       generate: async (input) => {
         modelCalls++;
         assert.equal(input.signal.aborted, false);
-        return calls([
-          ["web_read", { url: "https://example.com/platform" }],
-          ["web_read", { url: "https://example.com/unneeded" }],
-        ]);
+        return calls([["web_read", { url: "https://example.com/platform" }]]);
       },
     });
     const result = await runResearchSpecialist(
@@ -475,8 +477,7 @@ test("research yields after a completed read and returns the exact owner-scoped 
     const history = (
       await new HistoryStore(db).recent("owner", result.childRunId)
     ).messages;
-    assert.equal(history.filter((m) => m.role === "tool").length, 2);
-    assert.equal(JSON.parse(history.at(-1)!.content!).code, "NOT_DISPATCHED");
+    assert.equal(history.filter((m) => m.role === "tool").length, 1);
   } finally {
     await pg.close();
   }
@@ -745,4 +746,176 @@ test("only the finish_turn that will be delivered can hide progress text", async
   });
   assert.equal((await invalid.run()).reply, "Noted.");
   assert.deepEqual(invalid.progress, ["What time?"]);
+});
+
+const operation = (input: unknown) =>
+  (input as { operation: string }).operation;
+const toolResults = (history: unknown[]) =>
+  (history as Message[]).filter((m) => m.role === "tool");
+
+test("reads requested in one step run together, and their results keep the requested order", async () => {
+  let count = 0;
+  const step = calls([
+    ["memory_list", {}],
+    ["item_list", {}],
+    ["memory_list", {}],
+  ]);
+  const f = fixture({
+    generate: async () => (!count++ ? step : text("Done")),
+  });
+  const charged: number[] = [];
+  f.execution.elapsed = async (...args: unknown[]) => {
+    charged.push(args[0] as number);
+  };
+  const all = gate();
+  let running = 0;
+  f.req.execute = async (input) => {
+    const n = ++running;
+    // No call can finish before the last one has started.
+    if (n === 3) all.resolve();
+    await all.promise;
+    // They finish in reverse, and the one in the middle fails.
+    await new Promise((r) => setTimeout(r, (3 - n) * 20));
+    if (operation(input) === "item_list") throw new Error("no list");
+    return { n };
+  };
+  const result = await f.run();
+  assert.equal(result.reply, "Done");
+  const results = toolResults(result.history);
+  assert.deepEqual(
+    results.map((m) => m.tool_call_id),
+    step.message.tool_calls.map((c) => c.id),
+  );
+  const parsed = results.map((m) => JSON.parse(String(m.content)));
+  assert.equal(parsed[0].result.n, 1);
+  assert.equal(parsed[1].error.code, "TOOL_FAILED");
+  assert.equal(parsed[2].result.n, 3);
+  assert.deepEqual(
+    f.records.map((r) => r.state),
+    ["success", "failed", "success"],
+  );
+  // Two model calls and one step of tools: the shared time is charged once.
+  assert.equal(charged.length, 3);
+});
+
+test("a step with a write in it runs one call at a time, in order", async () => {
+  let count = 0;
+  const f = fixture({
+    generate: async () =>
+      !count++
+        ? calls([
+            ["memory_list", {}],
+            ["memory_set", { key: "style", value: "short" }],
+            ["item_list", {}],
+          ])
+        : text("Done"),
+  });
+  const log: string[] = [];
+  f.req.execute = async (input) => {
+    log.push(`start ${operation(input)}`);
+    await new Promise((r) => setTimeout(r, 5));
+    log.push(`end ${operation(input)}`);
+    return {};
+  };
+  await f.run();
+  assert.deepEqual(
+    log,
+    ["memory_list", "memory_set", "item_list"].flatMap((op) => [
+      `start ${op}`,
+      `end ${op}`,
+    ]),
+  );
+});
+
+test("the shell, browsers, agents and calls that steer the loop never run together", () => {
+  for (const op of [
+    "shell",
+    "file_write",
+    "file_edit",
+    "browser",
+    "public_browser",
+    "agent_run",
+    "tools_load",
+    "finish_turn",
+    "agent_report",
+    "calendar_draft",
+    "memory_set",
+    "invented_tool",
+  ])
+    assert.equal(runsTogether(op), false, op);
+  for (const op of ["web_search", "web_read", "gmail_search", "source_read"])
+    assert.equal(runsTogether(op), true, op);
+});
+
+test("reads that run together take no more units than the allocation holds", async () => {
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  try {
+    await db.query("INSERT INTO users(id) VALUES('owner')");
+    const signal = new AbortController().signal;
+    const execution = new Execution(db, "owner", randomUUID(), signal, {
+      ms: 900000,
+      models: 5,
+      tools: 2,
+    });
+    await execution.start();
+    const model: ModelAdapter = {
+      generate: async () =>
+        calls([
+          ["memory_list", {}],
+          ["memory_list", {}],
+          ["memory_list", {}],
+        ]),
+    };
+    const f = fixture(model);
+    const result = await new CustomAgent(model).run({
+      ...f.req,
+      runId: execution.run,
+      execution,
+      signal,
+    });
+    assert.equal(result.stopReason, "budget_exhausted");
+    assert.equal(f.dispatched.length, 2);
+    assert.equal(toolResults(result.history).length, 2);
+    assert.deepEqual((await db.query("SELECT state FROM runtime_calls")).rows, [
+      { state: "success" },
+      { state: "success" },
+    ]);
+    assert.equal(
+      (await db.query("SELECT used_tools FROM runtime_runs")).rows[0]
+        .used_tools,
+      2,
+    );
+  } finally {
+    await pg.close();
+  }
+});
+
+test("cancelling while reads run together keeps what finished and starts nothing more", async () => {
+  const started = gate();
+  const release = gate();
+  const f = fixture({
+    generate: async () =>
+      calls([
+        ["memory_list", {}],
+        ["item_list", {}],
+      ]),
+  });
+  let running = 0;
+  f.req.execute = async () => {
+    if (++running === 2) started.resolve();
+    await release.promise;
+    return { saved: true };
+  };
+  const run = f.run();
+  await started.promise;
+  f.controller.abort();
+  release.resolve();
+  const result = await run;
+  assert.equal(result.stopReason, "cancelled");
+  assert.deepEqual(
+    f.records.map((r) => r.state),
+    ["success", "success"],
+  );
+  assert.equal(toolResults(result.history).length, 2);
 });
