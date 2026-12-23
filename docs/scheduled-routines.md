@@ -6,6 +6,8 @@ Implementation for [issue 56](https://github.com/akhilvuputuri/chief-agent/issue
 
 Ask the chief: “Every day at 11pm, research these topics and send me a sourced summary.” The chief saves a **self-contained instruction**, a name and a schedule using `routine_create`. It should resolve “these” into explicit topics or saved record IDs, explain the next run in Singapore time, and only schedule on an explicit user request.
 
+> **Update, 23 December 2026 ([journal 251](journey/251-what-chief-is-told-about-its-tools.md)):** in a turn the owner started, Chief may also create a routine of its own accord, for a follow-up it offered or promised or a check it judges the owner would want, and says so in a line. A background run still cannot create a routine or change another one.
+
 `routine_list` lists schedules. `routine_update` changes instructions/times or pauses/resumes/cancels future occurrences. `routine_history(id)` shows the ten latest occurrences, exact task IDs, task status, usage counters and saved delivery results/states. Use `/status`, `/continue TASK_ID` and `/cancel TASK_ID` for an existing execution. Pausing or cancelling a routine does **not** cancel a job already launched. A resumed one-time routine needs a new future date if its previous date passed.
 
 Supported schedule syntax reuses `ScheduleParser`: `in 30m`, an ISO datetime, `every 2h`, `daily at 11pm`, weekdays/day names, or five-field cron with one fixed minute. Times without offsets are Singapore time; recurring schedules are at least hourly. No user-supplied executable code, arbitrary cron command or new infrastructure.

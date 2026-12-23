@@ -664,7 +664,7 @@ export class JobTools {
         value: a.value,
         kind: "fact",
         origin: "owner",
-        reason: "The owner asked Chief to remember this",
+        reason: "The owner said this in conversation",
         source: { runId: run },
       });
       return { saved: true, revision: saved.revision };

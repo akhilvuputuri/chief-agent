@@ -584,3 +584,45 @@ test("self-test: a secret in what a command sends, wakes Chief with or prints is
     await w.close();
   }
 });
+
+test("self-test: Chief drafts a calendar event itself, and only the owner's tap creates it", async () => {
+  // Owner decision, 23 December 2026 (journal 251): no helper between Chief and the calendar.
+  const w = await world(
+    scripted([
+      call("calendar_draft", {
+        title: "Synthetic day off",
+        start: "2031-03-04",
+        end: "2031-03-04",
+        allDay: true,
+      }),
+      say("The draft is waiting for your approval."),
+    ]) as any,
+    undefined,
+    { telegram: true, calendar: true },
+  );
+  try {
+    const tg = w.telegram!;
+    await w.ask("Block 4 March 2031 as a day off.");
+    const cards = tg.owner
+      .sees()
+      .filter((s) => s.buttons.flat().some((b) => b.text === "Approve event"));
+    assert.equal(cards.length, 1);
+    assert.match(cards[0]!.text, /All day, 1 day\n/);
+    assert.deepEqual(w.created, []);
+    assert.equal(
+      await w.count(
+        "SELECT count(*) AS n FROM events WHERE type='agent.child_started'",
+      ),
+      0,
+    );
+    assert.equal(await tg.tap(cards[0]!, "Approve event"), true);
+    assert.deepEqual(
+      w.created.map((e) => e.title),
+      ["Synthetic day off"],
+    );
+    assert.match(tg.owner.sees().at(-1)!.text, /Calendar event created/);
+    assert.deepEqual(tg.fake.unknown, []);
+  } finally {
+    await w.close();
+  }
+});
