@@ -6,7 +6,16 @@ import { formatTelegram } from "./telegram-format.js";
 
 export type Collection = "roles" | "items" | "schedules" | "drafts";
 export type View =
-  | { kind: "answer"; answer: Answer }
+  | {
+      kind: "answer";
+      answer: Answer;
+      /**
+       * The reply was sent whole: this view's message holds its last part, and any earlier
+       * parts are the messages above it. Absent on views opened before journal 255, whose
+       * main page still pages through the reply.
+       */
+      wholeReplySent?: true;
+    }
   | { kind: "records"; collection: Collection }
   | { kind: "task"; id?: string }
   | { kind: "briefing" };
@@ -32,6 +41,12 @@ interface Content {
   actions?: Action[][];
 }
 const pageSize = 6;
+/** The answer's own text: the reply, then its numbers as lines. */
+export const answerText = (a: Answer) =>
+  a.reply +
+  (a.numbers?.length
+    ? "\n\n" + a.numbers.map((n) => `${n.label}: ${n.value}`).join("\n")
+    : "");
 const stamp = (value: unknown) =>
   value
     ? new Date(String(value)).toLocaleString("en-SG", {
@@ -349,14 +364,7 @@ async function content(
       actions,
     };
   }
-  return {
-    text:
-      a.reply +
-      (a.numbers?.length
-        ? "\n\n" + a.numbers.map((n) => `${n.label}: ${n.value}`).join("\n")
-        : ""),
-    actions,
-  };
+  return { text: answerText(a), actions };
 }
 export async function renderView(
   db: Database,
@@ -365,10 +373,10 @@ export async function renderView(
   p: Position,
 ) {
   const result = await content(db, user, view, p);
-  const parts = formatTelegram(
-    result.text,
-    view.kind === "answer" ? 1800 : 3000,
-  );
+  const parts =
+    view.kind === "answer" && view.wholeReplySent && p.tab === "main"
+      ? formatTelegram(result.text).slice(-1)
+      : formatTelegram(result.text, view.kind === "answer" ? 1800 : 3000);
   const part = Math.min(p.part, Math.max(0, parts.length - 1));
   const formatted = parts[part] ?? { text: "No content.", entities: [] };
   const actions = result.actions ?? [];

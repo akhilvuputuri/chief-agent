@@ -46,6 +46,9 @@ type SearchRow = ConversationExcerpt & {
   neighborhood: ConversationExcerpt[];
 };
 
+/** Another writer appended first; the caller may read the count again and retry. */
+class HistoryChangedError extends Error {}
+
 /** Normalized ordered references, with immutable content shared only within an owner. */
 export class HistoryStore {
   constructor(private db: Database) {}
@@ -120,7 +123,7 @@ export class HistoryStore {
       ],
     );
     if (result.rows[0]?.saved !== messages.length)
-      throw new Error(
+      throw new HistoryChangedError(
         "History changed concurrently; reload authoritative state",
       );
   }
@@ -152,6 +155,23 @@ export class HistoryStore {
       [{ role: "assistant", content: reply }],
       true,
     );
+  }
+
+  /**
+   * Call after a message no run wrote was sent (a routine command's output, `chief notify`).
+   * It may land while a turn is running: a turn commits only its own messages, after this one.
+   */
+  async appendSent(user: string, text: string) {
+    if (!text.trim()) return;
+    for (let attempt = 0; ; attempt++)
+      try {
+        return await this.append(user, null, await this.count(user), [
+          { role: "assistant", content: text },
+        ]);
+      } catch (error) {
+        if (!(error instanceof HistoryChangedError) || attempt >= 4)
+          throw error;
+      }
   }
 
   /** Hide an undelivered final from future context without changing its immutable journal. */

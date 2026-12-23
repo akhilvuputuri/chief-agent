@@ -1426,3 +1426,32 @@ test("unchanging configuration opens the request and only changing state stays a
     current: "plain text",
   });
 });
+
+test("a script's message to the owner is its own line in the exchange index, never another exchange's reply", () => {
+  const at = "2026-09-14T02:00:00Z";
+  const rows: IndexRow[] = [
+    {
+      id: "u1",
+      runId: "r1",
+      role: "user",
+      createdAt: at,
+      content: "watch it",
+    },
+    {
+      id: "a1",
+      runId: "r1",
+      role: "assistant",
+      createdAt: at,
+      content: "Watching.",
+    },
+    // Sent by scripts: no run wrote them.
+    { id: "s1", role: "assistant", createdAt: at, content: "Gate is B4." },
+    { id: "s2", role: "assistant", createdAt: at, content: "Gate is B7." },
+    { id: "u2", runId: "r2", role: "user", createdAt: at, content: "thanks" },
+  ];
+  const lines = exchangeIndex(rows).split("\n").slice(1);
+  assert.equal(lines.length, 3);
+  assert.match(lines[0]!, /you: "watch it" → "Watching\."/);
+  assert.match(lines[1]!, /messageId=s1\] background update → "Gate is B4\."/);
+  assert.match(lines[2]!, /messageId=s2\] background update → "Gate is B7\."/);
+});

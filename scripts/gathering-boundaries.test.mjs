@@ -1094,7 +1094,12 @@ test("browser control requires an owner-bound one-use ticket before any RPC", as
         return {};
       },
     };
-    const b = new GatheringBrowsers(f.db, Buffer.alloc(32, 7), client),
+    const b = new GatheringBrowsers(
+        f.db,
+        Buffer.alloc(32, 7),
+        client,
+        async () => {},
+      ),
       g = new Gathering(f.db, f.vault, undefined, b),
       run = randomUUID();
     await f.db.query(

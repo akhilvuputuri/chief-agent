@@ -374,12 +374,13 @@ export function exchangeIndex(rows: IndexRow[], maxChars = 8000) {
     if (row.role === "assistant") {
       // A final from another run (a background job delivery) gets its own line. Migrated
       // exchanges have no run, so a later run's final after their reply is a delivery too.
-      if (
-        !row.callIds?.length &&
-        row.runId &&
-        row.runId !== (last.runId ?? null) &&
-        (last.runId || last.reply !== undefined)
-      ) {
+      // A script's message has no run either (journal 255): it is never the reply of an
+      // exchange that has one, nor part of another background update.
+      const delivered = row.runId
+        ? row.runId !== (last.runId ?? null) &&
+          (last.runId || last.reply !== undefined)
+        : last.runId || last.you === undefined;
+      if (!row.callIds?.length && delivered) {
         entries.push({
           at: row.createdAt,
           threadId: row.threadId,

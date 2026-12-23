@@ -58,7 +58,6 @@ export class Gathering {
       "call" | "attachmentInfo" | "attachmentBytes"
     >,
     readonly browsers?: GatheringBrowsers,
-    private origin = "",
   ) {}
   private async turn(user: string, run: string) {
     const row = (
@@ -523,7 +522,8 @@ export class Gathering {
         !full && offset + rows.length < targetRows.length
           ? offset + rows.length
           : null,
-      view: `${this.origin}/miniapp/?view=gathering&gather=${id}`,
+      // Said, not linked: the Mini App opens only from a Telegram button (journal 255).
+      view: "The owner opens this collection by sending /invoices in Telegram and tapping Open invoices. A link in a reply cannot open it.",
       notice:
         "Coverage means files matched to the requested targets using recorded document clues. It is not a census of every account or a certification of invoice authenticity. Missing targets remain explicit. Invoice gathering does not save or change subscription records.",
     };

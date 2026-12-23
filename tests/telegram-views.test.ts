@@ -63,14 +63,90 @@ async function fixture() {
 const button = (message: any, label: string) =>
   message.reply_markup.inline_keyboard.flat().find((b: any) => b.text === label)
     ?.callback_data as string;
-test("long answers disclose complete formatted text with bounded callbacks; survive restart and reject other owners/chats/messages", async () => {
+test("a long reply is sent whole in consecutive messages; only its extras are behind buttons", async () => {
+  const f = await fixture();
+  try {
+    const reply =
+      "**Plan** " + "🙂 detail ".repeat(1200) + "Which day suits you?";
+    const whole = formatTelegram(reply);
+    assert.ok(whole.length > 2);
+    // Nothing on top of the reply: plain messages, no buttons.
+    await f.views.deliver("123", "123", { reply });
+    assert.deepEqual(
+      f.sent.map((m) => [m.text, m.entities, m.reply_markup]),
+      whole.map((p) => [p.text, p.entities, undefined]),
+    );
+    // Between the old 1,800 cut and Telegram's limit, one plain message holds it all.
+    f.sent.length = 0;
+    const medium = "y ".repeat(1200) + "The end.";
+    await f.views.deliver("123", "123", {
+      reply: medium,
+      numbers: [{ label: "Total", value: "3" }],
+    });
+    assert.deepEqual(
+      f.sent.map((m) => [m.text, m.reply_markup]),
+      [[medium + "\n\nTotal: 3", undefined]],
+    );
+    // With sources, the buttons sit under the last message, after the complete text.
+    f.sent.length = 0;
+    await f.views.deliver("123", "123", {
+      reply,
+      sources: [{ label: "Source", url: "https://example.com" }],
+    });
+    assert.equal(f.sent.length, whole.length);
+    const last = f.sent.at(-1);
+    assert.equal(
+      f.sent
+        .map((m) => m.text)
+        .join("")
+        .split("\n\nAnswer snapshot")[0],
+      whole.map((p) => p.text).join(""),
+    );
+    assert.ok(f.sent.slice(0, -1).every((m) => !m.reply_markup));
+    assert.equal(button(last, "Show more"), undefined);
+    const id = f.sent.length;
+    await f.views.navigate("123", "123", id, button(last, "Sources"));
+    assert.match(f.edited.at(-1).text, /https:\/\/example.com/);
+    // Back on the summary the message holds its own part of the reply again.
+    f.advance();
+    await f.views.navigate(
+      "123",
+      "123",
+      id,
+      button(f.edited.at(-1), "Summary"),
+    );
+    assert.ok(f.edited.at(-1).text.startsWith(whole.at(-1)!.text));
+    assert.equal(button(f.edited.at(-1), "Show more"), undefined);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a reply is withheld or sent whole: input arriving between its messages does not cut it", async () => {
+  const f = await fixture();
+  try {
+    const reply = "x ".repeat(4000);
+    const current = async () => f.sent.length === 0;
+    await f.views.deliver("123", "123", { reply }, "answer", current);
+    assert.equal(f.sent.length, formatTelegram(reply).length);
+    // Superseded before the first message: nothing goes out.
+    const before = f.sent.length;
+    await f.views.deliver("123", "123", { reply }, "answer", current);
+    assert.equal(f.sent.length, before);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a view opened before replies were sent whole still pages, with bounded callbacks; survives restart and rejects other owners/chats/messages", async () => {
   const f = await fixture();
   try {
     const prose = "**" + "🙂 detail ".repeat(1200) + "**";
-    await f.views.deliver("123", "123", {
-      reply: prose,
-      sections: [{ title: "Analysis", body: "Evidence-based notes" }],
-      sources: [{ label: "Source", url: "https://example.com" }],
+    await f.views.open("123", "123", {
+      kind: "answer",
+      answer: {
+        reply: prose,
+        sections: [{ title: "Analysis", body: "Evidence-based notes" }],
+        sources: [{ label: "Source", url: "https://example.com" }],
+      },
     });
     assert.equal(f.sent.length, 1);
     const first = f.sent[0];
@@ -337,14 +413,14 @@ test("envelope is bounded, excludes authority and leaves approval notices visibl
       reply: "Detailed " + "prose ".repeat(1000),
       notices: ["Approval required\n/approve test-id"],
     });
-    assert.equal(f.sent.length, 2);
-    assert.match(f.sent[1].text, /\/approve test-id/);
+    assert.equal(f.sent.length, 3);
+    assert.match(f.sent[2].text, /\/approve test-id/);
     const metric = (
       await f.db.query(
         "SELECT data FROM events WHERE type='telegram.delivered'",
       )
     ).rows[0].data;
-    assert.equal(metric.messages, 1);
+    assert.equal(metric.messages, 2);
     assert.equal(metric.noticeMessages, 1);
     assert.ok(metric.legacyChunks > 1);
   } finally {
