@@ -45,41 +45,90 @@ function learnedText(items: NonNullable<AgentRequest["learned"]>) {
     JSON.stringify(items)
   );
 }
-// Select recent turns, then atomic tool-call/result groups within them.
-export function boundHistory(
-  history: Message[],
-  maxTurns = 20,
-  maxChars = 100000,
-) {
-  const starts = history.flatMap((m, i) => (m.role === "user" ? [i] : []));
-  const recent = history.slice(starts.at(-maxTurns) ?? 0);
-  const groups = completeMessageGroups(recent);
-  const selected: Message[][] = [];
-  let size = 0;
-  for (const group of groups.reverse()) {
-    const n = JSON.stringify(group).length;
-    if (size + n > maxChars) {
-      // An owner message that does not fit ends the selection, so a reply is never kept
-      // without its question. A large reply or tool group is skipped instead: its compact
-      // saved-answer reference, a later group, keeps the details retrievable.
-      if (group[0]?.role === "user") break;
-      continue;
-    }
-    selected.unshift(group);
-    size += n;
-  }
-  // A reply whose question did not fit would read as unprompted; start at a user message.
-  while (selected.length && selected[0]![0]?.role !== "user") selected.shift();
-  const messages = selected.flat();
-  return { messages, omitted: history.length - messages.length };
-}
 /**
- * Characters of older conversation a call may carry, after its tool calls have become one
- * line each or, in the newest exchanges, large results have become excerpts (src/history.ts).
- * The owner's number (23 December 2026, journal 248). It was 200,000 (journal 211) while old
- * tool calls and results were carried too, and they took about nine tenths of it.
+ * The low mark of older conversation: characters it is cut back to, after its tool calls have
+ * become one line each or, in the newest exchanges, large results have become excerpts
+ * (src/history.ts). The owner's number (23 December 2026, journal 248). It was 200,000
+ * (journal 211) while old tool calls and results were carried too, and they took about nine
+ * tenths of it.
  */
 export const historyAllowanceChars = 80_000;
+/**
+ * The high mark: older conversation grows from the low mark to this before its start moves
+ * (journal 253).
+ */
+export const historyHighChars = 120_000;
+/**
+ * How long the provider keeps an unread cache entry. After a longer pause the next turn
+ * writes the whole conversation again wherever it starts, so that is when history is cut back
+ * to the low mark (journal 253). It must follow the provider's cache lifetime: 5 minutes is
+ * Anthropic's default, and src/anthropic.ts asks for no other on conversation calls.
+ */
+export const cacheLifetimeSeconds = 300;
+/** Characters of messages as history counts them: the sum of their complete groups. */
+export function historySize(messages: Message[]) {
+  return completeMessageGroups(messages).reduce(
+    (sum, group) => sum + JSON.stringify(group).length,
+    0,
+  );
+}
+/**
+ * Index of the first exchange older history carries, given each exchange's size with its calls
+ * listed and with them whole. It repeats the decision of every turn so far, oldest first: the
+ * turn whose newest older exchange was `newest` carried that one and the one before it whole.
+ * The start moves only when that turn's history passed `high`, or the turn began `cold` (the
+ * provider had nothing cached to lose); then far enough to fit `low`. It therefore depends
+ * only on what came before and holds still between cuts, and the cached prefix with it
+ * (journal 253). Nothing after the start is ever left out. An exchange larger than a mark on
+ * its own is kept while it is the newest.
+ */
+export function windowStart(
+  exchanges: { listed: number; whole: number }[],
+  high: number,
+  low: number,
+  cold: (newest: number) => boolean = () => false,
+) {
+  let first = 0;
+  exchanges.forEach((_, newest) => {
+    const size = () => {
+      let sum = 0;
+      for (let i = first; i <= newest; i++)
+        sum +=
+          exchanges[i]![newest - i < WHOLE_EXCHANGES - 1 ? "whole" : "listed"];
+      return sum;
+    };
+    if (size() > high || cold(newest))
+      while (first < newest && size() > low) first++;
+  });
+  return first;
+}
+/**
+ * The end of an already projected history that a call may carry, in whole exchanges (an owner
+ * message and everything up to the next one). HistoryStore.recent has chosen the window with
+ * the exchanges' sizes on every earlier turn; on its result this changes nothing.
+ */
+export function boundHistory(
+  history: Message[],
+  high = historyHighChars,
+  low = Math.min(historyAllowanceChars, high),
+) {
+  const exchanges: Message[][] = [];
+  for (const group of completeMessageGroups(history)) {
+    if (group[0]!.role === "user") exchanges.push([]);
+    // A reply before the first owner message would read as unprompted.
+    exchanges.at(-1)?.push(...group);
+  }
+  const first = windowStart(
+    exchanges.map((e) => {
+      const size = historySize(e);
+      return { listed: size, whole: size };
+    }),
+    high,
+    low,
+  );
+  const messages = exchanges.slice(first).flat();
+  return { messages, omitted: history.length - messages.length };
+}
 /**
  * Characters past which earlier results become excerpts (about 300k tokens at ~3.6 characters
  * per token; owner decision, journal 113). The 120k it replaced was crossed by ordinary
@@ -118,7 +167,7 @@ type ContextSelection = {
   reasoningSize: number;
   /** Kept reasoning was dropped this call to stay under the compaction threshold. */
   reasoningDropped: boolean;
-  /** Older-history allowance this call used; the agent reuses it for the rest of the turn. */
+  /** Most older history this call could admit (the high mark); the agent reuses it for the rest of the turn. */
   historyAllowance: number;
   /** Serialized characters of the older history admitted under that allowance; 0 when none. */
   historySize: number;
@@ -226,13 +275,30 @@ export function context(
           (m) => m.role === "user" && m.content === request.message,
         );
   const prior = start >= 0 ? messages.slice(0, start) : messages;
+  // Labels are added to what is sent, after the window and its sizes are settled on the stored
+  // text, so HistoryStore.recent and this function always choose the same window.
+  const labels = new Map<Message, string>();
+  const labelled = (message: Message): Message => {
+    const label = labels.get(message);
+    return label
+      ? { ...message, content: `${label}\n${message.content ?? ""}` }
+      : message;
+  };
+  prior.forEach((message, i) => {
+    const label = request.historyLabels?.[i];
+    if (label) labels.set(message, label);
+  });
   const previousUser = prior.findLastIndex((m) => m.role === "user");
   const exchangeStart = previousUser >= 0 ? previousUser : 0;
   const earlier = prior.slice(0, exchangeStart);
   const exchangeGroups = completeMessageGroups(prior.slice(exchangeStart));
   // The previous exchange keeps its text; its large tool results become excerpts with read
   // references (issue #77 stage 2). This projection only changes when a new message arrives.
-  const exchange = exchangeGroups.flatMap((group) => compactToolGroup(group));
+  const exchange = exchangeGroups.flatMap((group) =>
+    group.length === 1
+      ? [labelled(group[0]!)].map(withoutReasoning)
+      : compactToolGroup(group),
+  );
   const currentUser: Message =
     start >= 0 ? messages[start]! : { role: "user", content: request.message };
   const tail = start >= 0 ? messages.slice(start + 1) : [];
@@ -363,10 +429,16 @@ export function context(
   // older history is dropped once and stays out for the rest of the turn (latched at 0):
   // one prefix shift instead of a shrink on every call.
   const wanted =
-    request.historyAllowance ?? Math.min(historyAllowanceChars, headroom);
+    request.historyAllowance ?? Math.min(historyHighChars, headroom);
+  // HistoryStore.recent already chose the window with the same walk, so this keeps it as it
+  // is unless the headroom is smaller.
   const admitted = boundHistory(
-    earlier.map(withoutReasoning),
-    Number.MAX_SAFE_INTEGER,
+    earlier.map((message) => {
+      const sent = withoutReasoning(message);
+      const label = labels.get(message);
+      if (label) labels.set(sent, label);
+      return sent;
+    }),
     wanted,
   );
   // What decides is the history actually admitted, not the cap it was admitted under: a
@@ -377,11 +449,11 @@ export function context(
     : 0;
   const historyAllowance = admittedSize <= headroom ? wanted : 0;
   const bounded = historyAllowance
-    ? admitted
+    ? { ...admitted, messages: admitted.messages.map(labelled) }
     : { messages: [] as Message[], omitted: earlier.length };
-  // The exchange index changes every turn (each line counts exchanges back), so it sits just
-  // before the owner's message: nothing that changes per turn precedes older history and the
-  // previous exchange, which then repeat byte for byte from one turn to the next (journal 234).
+  // The exchange index sits just before the owner's message, after both conversation marks, so
+  // it never breaks the cached conversation (journal 234). It lists only exchanges before the
+  // history window, so it changes when that window moves (journal 253).
   const current: ModelMessage[] = [
     ...bounded.messages,
     ...exchange,

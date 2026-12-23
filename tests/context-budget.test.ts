@@ -72,7 +72,11 @@ test("a turn with a very large message keeps the preceding exchange and its own 
       "tool",
       "system",
     ]);
-    assert.equal(inputs[1]!.messages[1].content, "earlier turn");
+    // An earlier owner message opens with its date (journal 253); the current one does not.
+    assert.match(
+      inputs[1]!.messages[1].content,
+      /^\[Earlier message, [^\]]+\]\nearlier turn$/,
+    );
     assert.equal(inputs[1]!.messages[5].content, message);
     // The 48,000-character soft budget and its per-turn event are gone (journal 211): a
     // large fixed part is ordinary and is no longer reported.

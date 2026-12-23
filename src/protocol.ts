@@ -877,6 +877,8 @@ export interface AgentRequest {
   images?: ImageAttachment[];
   history: unknown[];
   historyOmitted?: number;
+  /** Text context.ts puts above `history[i]` in the main model's request (historyLabel). */
+  historyLabels?: (string | undefined)[];
   /** Character limits for compaction and refusal; defaults are context.ts's constants. */
   contextLimits?: { compaction: number; hard: number };
   /** Keep reasoning on this turn's earlier steps, for prompt caching (journal 108). */

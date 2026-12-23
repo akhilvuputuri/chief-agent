@@ -640,8 +640,13 @@ export class Assistant {
           : undefined;
       const stored =
         background && !previousRun
-          ? { messages: [], omitted: 0, total: 0 }
-          : await histories.recent(user, previousRun, initialIndex ?? 0);
+          ? { messages: [], labels: [], omitted: 0, total: 0, start: 0 }
+          : await histories.recent(
+              user,
+              previousRun,
+              initialIndex ?? 0,
+              background ? undefined : inputId,
+            );
       // Stable ordinal boundaries distinguish repeated identical user text. Legacy
       // runs without an input anchor retain bounded history rather than guessing.
       const history = stored.messages;
@@ -651,6 +656,8 @@ export class Assistant {
         loaded: history.length,
         omitted: stored.omitted,
         total: stored.total,
+        // The window's first ordinal: it should stay the same from turn to turn (journal 253).
+        startOrdinal: stored.start,
       });
       const memoryStore = new MemoryStore(this.db);
       const selection = await memoryStore.select(user);
@@ -698,7 +705,7 @@ export class Assistant {
             interruptedJob: null,
             lastAnswerHere: null,
           }
-        : await conversationState(this.db, user, inputId);
+        : await conversationState(this.db, user, inputId, stored.start);
       if (!background) {
         otel.runConversation(run, `thread.${active.threadId ?? 0}`);
         otel.runContent(run, message);
@@ -1053,6 +1060,7 @@ export class Assistant {
         ...(images?.length ? { images } : {}),
         history,
         historyOmitted: stored.omitted,
+        historyLabels: stored.labels,
         ...(background ? {} : { effort: this.effort }),
         turnStart: history.length,
         managedDelivery,

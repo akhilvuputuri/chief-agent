@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { context } from "../src/context.js";
+import {
+  context,
+  historyAllowanceChars,
+  historyHighChars,
+} from "../src/context.js";
 import { AnthropicDirect } from "../src/anthropic.js";
 import { OpenRouter, type Message, type ModelMessage } from "../src/model.js";
 import { runtimeContext } from "../src/runtime.js";
@@ -80,8 +84,9 @@ function request(message: string, summary: string): AgentRequest {
 
 /**
  * Two consecutive owner messages as production assembles them: stored history read back by
- * HistoryStore.recent (older history projected there, the previous exchange raw), the exchange
- * index from conversationState, then context() with the new owner message appended.
+ * HistoryStore.recent (older history projected there, the previous exchange raw), then
+ * context() with the new owner message appended. This short conversation is sent whole, so its
+ * real exchange index is empty; a stand-in that differs per turn takes its place.
  */
 async function turns() {
   const pg = await migratedPGlite();
@@ -101,13 +106,19 @@ async function turns() {
     };
     const turn = async (message: string) => {
       const stored = await history.recent("owner");
-      const { summary } = await conversationState(db, "owner");
+      const summary = `Exchange index of the turn "${message}"`;
       const input = context(request(message, summary), [
         ...stored.messages,
         user(message),
       ]);
       assert.ok(input.historyAllowance > 0);
-      assert.match(summary, /^Exchange index/);
+      const state = await conversationState(
+        db,
+        "owner",
+        undefined,
+        stored.start,
+      );
+      assert.equal(state.summary, "");
       return input;
     };
     await store(older);
@@ -143,6 +154,141 @@ test("the exchange index sits just before the owner's message, after the convers
   assert.match(String(second.messages[end + 1]!.content), /^Tool calls made/);
   // The fixture exercises the excerpt projection.
   assert.ok(first.compacted > 0);
+});
+
+test("a long conversation keeps its history prefix byte for byte between cuts, and cuts when the cache is cold", async () => {
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  try {
+    await ensureUser(db, "owner");
+    const history = new HistoryStore(db);
+    const all: Message[] = [];
+    // Uneven exchanges: ordinary ones, tool-heavy ones with excerpted results and, every
+    // ninth, a large reply that no excerpt shortens. That last kind used to be skipped when
+    // it did not fit, which moved or perforated the start of the window.
+    const exchange = (i: number): Message[] => [
+      user(`Question ${i}`),
+      ...Array.from({ length: 4 }, (_, k) =>
+        call(`e${i}c${k}`, (i + k) % 3 === 0),
+      ).flat(),
+      answer(
+        `Answer ${i} ` + "x".repeat(i % 9 === 4 ? 12_000 : 500 + (i % 7) * 300),
+      ),
+    ];
+    let before = "";
+    let summary = "";
+    let start = 0;
+    let warmCuts = 0;
+    let coldCuts = 0;
+    let indexed = 0;
+    // Earlier exchanges in one write, then 40 owner messages one at a time on their own
+    // clock: a minute apart, except every sixth, which comes after two hours. Every fifth
+    // turn runs for ten minutes, which alone never makes the next one cold.
+    const stored = 75;
+    const turns = 40;
+    all.push(...Array.from({ length: stored }, (_, i) => exchange(i)).flat());
+    await history.append("owner", null, 0, all);
+    let clock = Date.now();
+    let id = "";
+    for (let i = stored; i < stored + turns; i++) {
+      const cold = i % 6 === 0;
+      clock += cold ? 7_200_000 : 60_000;
+      id = randomUUID();
+      await db.query(
+        "INSERT INTO conversation_inputs(id,user_id,message,state,received_at) VALUES($1,'owner',$2,'queued',$3)",
+        [id, `Question ${i}`, new Date(clock)],
+      );
+      const recent = await history.recent("owner", undefined, 0, id);
+      // The index depends only on where the window starts, so it is read again after a cut.
+      if (recent.start !== start)
+        ({ summary } = await conversationState(
+          db,
+          "owner",
+          undefined,
+          recent.start,
+        ));
+      // Labelled as production sends it; what was loaded is the stored text.
+      assert.deepEqual(recent.messages.at(-1), all.at(-1));
+      const input = context(
+        {
+          ...request("Next question", summary),
+          historyLabels: recent.labels,
+        },
+        [...recent.messages, user("Next question")],
+      );
+      // Every owner message from the start on: no hole, nothing re-cut.
+      const owners = (messages: Message[]) =>
+        messages.filter((m) => m.role === "user").map((m) => m.content);
+      assert.deepEqual(
+        owners(recent.messages),
+        owners(all.slice(recent.start)),
+      );
+      assert.equal(recent.omitted, recent.start);
+      const end = input.cacheBreaks.at(-1)!;
+      assert.equal(end, recent.messages.length);
+      // Labels are not counted against the marks.
+      const labels = recent.labels.join("").length + 5000;
+      assert.ok(input.historySize <= historyHighChars + labels);
+      assert.match(
+        String(input.messages[1]!.content),
+        /^\[Earlier message, \w{3}, \d{1,2} \w+ \d{4}, \d{2}:\d{2} Singapore time\]\nQuestion /,
+      );
+      const sent = input.messages
+        // What the next turn can read back: the exchanges that list their calls (journal 248).
+        .slice(1, input.cacheBreaks[0]! + 1)
+        .map((m) => JSON.stringify(m))
+        .join("\n");
+      if (!before) assert.ok(recent.start > 0);
+      else if (recent.start === start) assert.ok(sent.startsWith(before));
+      else {
+        if (cold) coldCuts++;
+        else warmCuts++;
+        assert.ok(recent.start > start, "the start never moves back");
+        assert.ok(input.historySize > historyAllowanceChars / 2);
+      }
+      // A cold turn starts from the low mark; a warm one may run up to the high mark.
+      if (cold) assert.ok(input.historySize <= historyAllowanceChars + labels);
+      // The index and the history never overlap: every exchange listed is older.
+      for (const [, n] of summary.matchAll(/you: "Question (\d+)"/g)) {
+        indexed++;
+        assert.ok(Number(n) * 10 < recent.start);
+      }
+      assert.match(summary, /^Exchange index/);
+      before = sent;
+      start = recent.start;
+      // The turn ends: its messages are stored together, linked to its input.
+      const run = randomUUID();
+      const messages = exchange(i);
+      clock += i % 5 === 0 ? 600_000 : 20_000;
+      await db.query(
+        "INSERT INTO runtime_runs(id,user_id,state) VALUES($1,'owner','stopped')",
+        [run],
+      );
+      await history.append("owner", null, all.length, messages, run);
+      await db.query(
+        "UPDATE conversation_messages SET created_at=$2 WHERE run_id=$1",
+        [run, new Date(clock)],
+      );
+      await db.query(
+        "UPDATE conversation_inputs SET run_id=$2,state='completed' WHERE id=$1",
+        [id, run],
+      );
+      all.push(...messages);
+    }
+    // The start follows from what is stored, not from when it is read.
+    const again = [
+      await history.recent("owner", undefined, 0, id),
+      await history.recent("owner", undefined, 0, id),
+    ];
+    assert.deepEqual(again[0], again[1]);
+    // Past 1,000 messages the walk's origin has moved as well.
+    assert.ok(all.length > 1000);
+    assert.ok(indexed > 0);
+    assert.ok(coldCuts > 1, `${coldCuts} cuts on cold turns`);
+    assert.ok(warmCuts <= 2, `${warmCuts} cuts on warm turns`);
+  } finally {
+    await pg.close();
+  }
 });
 
 async function direct(input: ReturnType<typeof context>) {

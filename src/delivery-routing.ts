@@ -1,6 +1,6 @@
 import type { Database } from "./db.js";
 import type { Delivery } from "./answer.js";
-import { HistoryStore } from "./history.js";
+import { ALREADY_SENT, HistoryStore } from "./history.js";
 import { errorFields, opsLog } from "./ops-log.js";
 
 export type Destination =
@@ -88,7 +88,7 @@ export async function taskDelivery(
  */
 export const deliveredText = (delivery: Delivery, at = new Date()) =>
   delivery.sourceLabel
-    ? `[Already sent to the owner on ${at.toLocaleString("en-SG", {
+    ? `${ALREADY_SENT}${at.toLocaleString("en-SG", {
         timeZone: "Asia/Singapore",
         dateStyle: "medium",
         timeStyle: "short",

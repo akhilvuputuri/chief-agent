@@ -1258,7 +1258,9 @@ test("large stored reasoning cannot erase the latest target and clarification be
     assert(
       messages.some(
         (message) =>
-          message.role === "user" && message.content === user.content,
+          message.role === "user" &&
+          // Dated, because it is an earlier message (journal 253).
+          String(message.content).endsWith(`]\n${user.content}`),
       ),
     );
     assert(

@@ -17,6 +17,7 @@ import {
   ContextLimitError,
   contextHardLimit,
   historyAllowanceChars,
+  historyHighChars,
 } from "../src/context.js";
 import {
   compactToolGroup,
@@ -201,17 +202,11 @@ test("bounded reads omit complete tool groups without deleting originals; lexica
     await f.store.append("owner", null, 0, messages);
     const recent = await f.store.recent("owner");
     assert.ok(recent.omitted > 0);
-    // The latest exchange (about 4,300 characters) comes on top of the allowance.
-    // Bounded by characters, with no cap on turns (journal 211): about 19 of the 100
-    // exchanges fit the 80,000-character allowance whole (journal 248). In what is left,
-    // boundHistory skips a long reply and still keeps the short owner messages before it.
-    assert.ok(
-      JSON.stringify(recent.messages).length <= historyAllowanceChars + 5000,
-    );
-    const turns = recent.messages.filter((m) => m.role === "user").length;
-    assert.ok(turns > 15 && turns < 100, String(turns));
-    // The window starts at an owner message on a block boundary, so it holds still
-    // across several turns.
+    // Bounded by characters, with no cap on turns (journal 211): between the low and the
+    // high mark (journal 253).
+    const size = JSON.stringify(recent.messages).length;
+    assert.ok(size > historyAllowanceChars - 5000, String(size));
+    assert.ok(size <= historyHighChars + 5000, String(size));
     assert.equal(recent.messages[0]!.role, "user");
     assert.ok(recent.messages.some((m) => m.tool_call_id === "a"));
     assert.equal(await f.store.count("owner"), 203);
@@ -1059,9 +1054,7 @@ test("tool traffic no longer fills older history, and a long conversation reache
     const long = Array.from({ length: 5 }, measuredShape).flat();
     await f.store.append("other", null, 0, [...long, ...latest]);
     const reach = (m: Message[]) => m.filter((x) => x.role === "user").length;
-    const was = reach(
-      boundHistory(asBefore(long), Number.MAX_SAFE_INTEGER, 200_000).messages,
-    );
+    const was = reach(boundHistory(asBefore(long), 200_000, 200_000).messages);
     const now = reach((await f.store.recent("other")).messages) - 1;
     t.diagnostic(
       `owner messages in older history: ${was} before, ${now} after`,
@@ -1087,7 +1080,7 @@ test("the older-history window starts at the same message for several turns, the
       const recent = await f.store.recent("owner");
       assert.equal(recent.messages[0]!.role, "user");
       assert.ok(
-        JSON.stringify(recent.messages).length <= historyAllowanceChars + 5000,
+        JSON.stringify(recent.messages).length <= historyHighChars + 5000,
       );
       starts.push(String(recent.messages[0]!.content));
       await f.store.append(
@@ -1097,8 +1090,8 @@ test("the older-history window starts at the same message for several turns, the
         exchange(i),
       );
     }
-    // Twelve turns add 24 messages. An unaligned window would start somewhere new on
-    // every one of them; a 40-message block allows at most one move.
+    // Twelve turns add about 50,000 characters, half the distance between the marks, so
+    // the start moves at most once.
     const distinct = [...new Set(starts)];
     assert.ok(distinct.length <= 2, distinct.join(" | "));
     // And it does not run backwards.
@@ -1120,8 +1113,8 @@ test("a conversation that fits the allowance is read whole, from its first messa
       messages.push(user(`short question ${i}`), answer(`short answer ${i}`));
     await f.store.append("owner", null, 0, messages);
     const recent = await f.store.recent("owner");
-    // 120 messages span three 40-message blocks; nothing was cut, so nothing is aligned away.
     assert.equal(recent.omitted, 0);
+    assert.equal(recent.start, 0);
     assert.deepEqual(recent.messages, messages);
     // The same when the conversation opens with a message from Chief: that reply has no
     // question before it and is left out, which is not a cut, so everything after it stays.
@@ -1129,6 +1122,7 @@ test("a conversation that fits the allowance is read whole, from its first messa
     await f.store.append("other", null, 0, opened);
     const second = await f.store.recent("other");
     assert.deepEqual(second.messages, messages);
+    assert.equal(second.start, 1);
   } finally {
     await f.pg.close();
   }

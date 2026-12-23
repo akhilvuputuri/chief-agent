@@ -13,6 +13,7 @@ import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
 import { conversationState } from "../src/conversation-state.js";
+import { HistoryStore } from "../src/history.js";
 
 async function fixture() {
   const pg = await migratedPGlite();
@@ -329,16 +330,31 @@ test("batched old explicit references survive absorption and superseded-answer r
     await a.respondDetailed("owner", "Next turn", undefined, undefined, {
       threadId: 42,
     });
-    const state = await conversationState(db, "owner");
-    const lines = state.summary.split("\n");
-    assert.ok(
-      lines.find((line) => line.includes("Explain the first"))?.includes(first),
+    // In the conversation itself, each message names its topic and the story it answered.
+    const { messages: sent, labels } = await new HistoryStore(db).recent(
+      "owner",
     );
-    assert.ok(
-      lines
-        .find((line) => line.includes("Compare the second"))
-        ?.includes(second),
+    // Outside it, the exchange index does.
+    const { summary } = await conversationState(
+      db,
+      "owner",
+      undefined,
+      sent.length,
     );
+    for (const [text, story] of [
+      ["Explain the first", first],
+      ["Compare the second", second],
+    ] as const) {
+      const label = labels[sent.findIndex((m) => m.content === text)];
+      assert.match(
+        String(label),
+        new RegExp(
+          `^\\[Earlier message, .* · thread=42 · feed=news:${story}\\]$`,
+        ),
+      );
+      const line = summary.split("\n").find((l) => l.includes(text));
+      assert.ok(line?.includes(story));
+    }
     const inputs = (
       await db.query(
         "SELECT id,metadata FROM conversation_inputs WHERE message='Explain the first'",

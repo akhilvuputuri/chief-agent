@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   boundHistory,
+  windowStart,
   context as productionContext,
   splitRuntimeContext,
   contextCompactionThreshold,
@@ -340,7 +341,7 @@ test("the serialized text guard accounts for escaping inside fixed system contex
   );
 });
 
-test("exchange index lists earlier exchanges with read references and excludes the previous one", () => {
+test("exchange index lists every exchange it is given, with dates and read references", () => {
   const at = "2026-09-28T06:00:00Z";
   const obs = "11111111-2222-4333-8444-555555555555";
   const rows: IndexRow[] = [
@@ -379,8 +380,6 @@ test("exchange index lists earlier exchanges with read references and excludes t
       createdAt: at,
       content: "[Saved answer details: observationId=x.]",
     },
-    { id: "m6", role: "user", createdAt: at, content: "thanks" },
-    { id: "m7", role: "assistant", createdAt: at, content: "You're welcome." },
   ];
   const index = exchangeIndex(rows);
   const lines = index.split("\n");
@@ -391,10 +390,10 @@ test("exchange index lists earlier exchanges with read references and excludes t
   assert.equal(lines.length, 2);
   assert.match(
     lines[1]!,
-    /2 back .*messageId=m1\] you: "any wedding invites\? please check" → "Two invites: Maya and Priya\."/,
+    /^\[Mon, 28 Sept?,? .*messageId=m1\] you: "any wedding invites\? please check" → "Two invites: Maya and Priya\."/,
   );
   assert.match(lines[1]!, new RegExp(`tools: gmail_search obs=${obs}`));
-  assert.doesNotMatch(index, /thanks|orphan|Saved answer/);
+  assert.doesNotMatch(index, /orphan|Saved answer|back/);
   // The allowance keeps the newest exchanges.
   const many: IndexRow[] = Array.from({ length: 60 }, (_, i) => [
     {
@@ -407,8 +406,8 @@ test("exchange index lists earlier exchanges with read references and excludes t
   ]).flat();
   const bounded = exchangeIndex(many, 3000);
   assert.ok(bounded.length <= 3000 + lines[0]!.length + 1);
-  assert.match(bounded, /messageId=u58\]/);
-  assert.doesNotMatch(bounded, /messageId=u59\]|messageId=u0\]/);
+  assert.match(bounded, /messageId=u59\]/);
+  assert.doesNotMatch(bounded, /messageId=u0\]/);
   const req = request("What changed?", []);
   const beforeSize = context(req, [user(req.message)]).fixedSize;
   req.conversationSummary = index;
@@ -635,20 +634,6 @@ test("exchange index gives background deliveries their own line, caps tools and 
       createdAt: at,
       content: "Background report delivered",
     },
-    {
-      id: "u2",
-      role: "user",
-      runId: "r2",
-      createdAt: at,
-      content: "latest question",
-    },
-    {
-      id: "a3",
-      role: "assistant",
-      runId: "r2",
-      createdAt: at,
-      content: "latest reply",
-    },
   ];
   const lines = exchangeIndex(rows).split("\n");
   assert.equal(lines.length, 3);
@@ -668,7 +653,6 @@ test("exchange index gives background deliveries their own line, caps tools and 
     lines[2]!,
     /messageId=b1\] background update → "Background report delivered"/,
   );
-  assert.doesNotMatch(lines.join("\n"), /latest/);
 });
 
 test("the previous exchange keeps its text but excerpts large results with read references", () => {
@@ -757,7 +741,6 @@ test("exchange index keeps reply, saved-answer and every tool read reference", (
       createdAt: at,
       content: `[Saved answer details: observationId=${id(99)}. Use observation_read.]`,
     },
-    { id: "u2", role: "user", runId: "r2", createdAt: at, content: "thanks" },
   ];
   const lines = exchangeIndex(rows).split("\n");
   assert.equal(lines.length, 4);
@@ -806,7 +789,6 @@ test("failed tool calls without IDs never crowd out a stored result's read ID", 
       createdAt: at,
       content: "Found it.",
     },
-    { id: "u2", role: "user", runId: "r2", createdAt: at, content: "thanks" },
   ];
   const line = exchangeIndex(rows).split("\n")[1]!;
   assert.ok(line.includes(`obs=${good}`));
@@ -1067,7 +1049,7 @@ test("bounded history stays contiguous, so a reply never loses its question mid-
     answer("Latest answer"),
   ];
   assert.deepEqual(
-    boundHistory(history, 20, 2000).messages.map((m) => m.content),
+    boundHistory(history, 2000).messages.map((m) => m.content),
     ["Latest question", "Latest answer"],
   );
 });
@@ -1079,10 +1061,62 @@ test("bounded history never opens with a reply whose question did not fit", () =
     user("Short question"),
     answer("Short reply"),
   ];
-  const bounded = boundHistory(history, 20, 2000);
+  const bounded = boundHistory(history, 2000);
   assert.deepEqual(
     bounded.messages.map((m) => m.content),
     ["Short question", "Short reply"],
+  );
+});
+
+test("history past the high mark is cut to the low mark in one step, never in the middle", () => {
+  const exchange = (i: number, size: number) => [
+    user(`Question ${i}`),
+    answer("a".repeat(size)),
+  ];
+  const starts: string[] = [];
+  const history: Message[] = [];
+  for (let i = 0; i < 40; i++) {
+    // Every seventh reply is large: it used to be skipped, leaving its question behind.
+    history.push(...exchange(i, i % 7 === 6 ? 900 : 100));
+    const kept = boundHistory(history, 3000, 2000).messages;
+    assert.deepEqual(kept, history.slice(history.length - kept.length));
+    assert.ok(JSON.stringify(kept).length <= 3000 + 100);
+    // Bounding a window again leaves it alone, as context() does after HistoryStore.recent.
+    assert.deepEqual(boundHistory(kept, 3000, 2000).messages, kept);
+    starts.push(String(kept[0]!.content));
+  }
+  const moves = starts.filter((s, i) => i > 0 && s !== starts[i - 1]).length;
+  assert.ok(moves > 0 && moves <= 8, String(moves));
+  // The two newest exchanges count whole and older ones with their calls listed, as each turn
+  // sent them. The start settled on one turn is the start on the next, unless that one cuts.
+  const sizes = Array.from({ length: 30 }, (_, i) => ({
+    listed: 100,
+    whole: i % 4 === 0 ? 900 : 300,
+  }));
+  const at = (count: number, cold?: (newest: number) => boolean) =>
+    windowStart(sizes.slice(0, count), 3000, 2000, cold);
+  const all = sizes.map((_, i) => at(i + 1));
+  assert.deepEqual(
+    all,
+    [...all].sort((a, b) => a - b),
+  );
+  assert.ok(new Set(all).size <= 3, all.join(" "));
+  // A turn that began cold cuts to the low mark at once, and later turns keep that start.
+  const cold = (newest: number) => newest === 17;
+  assert.equal(at(17, cold), 0);
+  assert.equal(at(18), 0);
+  const cut = at(18, cold);
+  assert.ok(cut > 0);
+  assert.equal(at(19, cold), cut);
+  // An exchange over the high mark on its own stays whole while it is the newest, and leaves
+  // whole with the next one.
+  const huge = exchange(40, 5000);
+  history.push(...huge);
+  assert.deepEqual(boundHistory(history, 3000, 2000).messages, huge);
+  const next = exchange(41, 100);
+  assert.deepEqual(
+    boundHistory([...history, ...next], 3000, 2000).messages,
+    next,
   );
 });
 
@@ -1453,7 +1487,6 @@ test("a script's message to the owner is its own line in the exchange index, nev
     // Sent by scripts: no run wrote them.
     { id: "s1", role: "assistant", createdAt: at, content: "Gate is B4." },
     { id: "s2", role: "assistant", createdAt: at, content: "Gate is B7." },
-    { id: "u2", runId: "r2", role: "user", createdAt: at, content: "thanks" },
   ];
   const lines = exchangeIndex(rows).split("\n").slice(1);
   assert.equal(lines.length, 3);

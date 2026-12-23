@@ -4,6 +4,10 @@ import { migratedPGlite } from "./helpers/pglite.js";
 import { randomUUID } from "node:crypto";
 import { HistoryStore } from "../src/history.js";
 import { projectObservation } from "../src/observations.js";
+import type { Delivery } from "../src/answer.js";
+import { deliveredText } from "../src/delivery-routing.js";
+import { context } from "../src/context.js";
+import type { AgentRequest } from "../src/protocol.js";
 import { conversationState } from "../src/conversation-state.js";
 import { ensureUser, type Database } from "../src/db.js";
 import type { Message } from "../src/model.js";
@@ -23,6 +27,15 @@ test("conversation state builds the exchange index from stored rows with observa
       );
       await history.append("owner", null, count, messages, id);
       count += messages.length;
+      return id;
+    };
+    await ensureUser(db, "other");
+    const otherRun = async () => {
+      const id = randomUUID();
+      await db.query(
+        "INSERT INTO runtime_runs(id,user_id,state) VALUES($1,'other','stopped')",
+        [id],
+      );
       return id;
     };
     const observation = randomUUID();
@@ -60,7 +73,67 @@ test("conversation state builds the exchange index from stored rows with observa
       { role: "user", content: "thanks" },
       { role: "assistant", content: "Welcome." },
     ]);
-    const { summary } = await conversationState(db, "owner");
+    // In the history itself the delivery is told apart from the answer before it, by a label
+    // that is not part of the stored text.
+    const recent = await history.recent("owner");
+    const delivered = recent.messages.findIndex(
+      (m) => m.content === "Your laptop comparison is ready.",
+    );
+    assert.match(
+      recent.labels[delivered]!,
+      /^\[Background update, \w{3}, \d{1,2} \w+ \d{4}, \d{2}:\d{2} Singapore time\]$/,
+    );
+    assert.equal(recent.labels[delivered - 1], undefined);
+    assert.equal(recent.labels.filter(Boolean).length, 3);
+    // A message whose stored text already names its source and time gets no second label,
+    // whether a run or a script sent it (journal 255).
+    const named = deliveredText({
+      reply: "Back up finished.",
+      sourceLabel: "Backup routine:",
+    } as Delivery);
+    await history.append(
+      "other",
+      null,
+      0,
+      [{ role: "user", content: "hello" }],
+      await otherRun(),
+    );
+    await history.append(
+      "other",
+      null,
+      1,
+      [{ role: "assistant", content: named }],
+      await otherRun(),
+    );
+    await history.appendSent("other", named);
+    assert.deepEqual(
+      (await history.recent("other")).labels.map((l) => !!l),
+      [true, false, false],
+    );
+    const sent = context(
+      {
+        message: "And now?",
+        turnStart: recent.messages.length,
+        memories: [],
+        historyLabels: recent.labels,
+      } as unknown as AgentRequest,
+      [...recent.messages, { role: "user", content: "And now?" }],
+    ).messages.map((m) => m.content);
+    assert.ok(
+      sent.includes(
+        `${recent.labels[delivered]}\nYour laptop comparison is ready.`,
+      ),
+    );
+    assert.ok(sent.includes("Two invites."));
+    // The turn's own history starts at "thanks": the index covers what lies before it.
+    const { summary } = await conversationState(
+      db,
+      "owner",
+      undefined,
+      count - 2,
+    );
+    // Nothing lies before a history sent from the first message.
+    assert.equal((await conversationState(db, "owner")).summary, "");
     const lines = summary.split("\n");
     assert.equal(lines.length, 3);
     assert.match(lines[1]!, /you: "any wedding invites\?" → "Two invites\."/);

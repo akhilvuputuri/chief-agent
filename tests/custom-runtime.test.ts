@@ -333,14 +333,17 @@ test("restart preserves completed work and pauses uncertain writes instead of re
     await f.pg.close();
   }
 });
-test("context retains whole tool groups and bounds turns and characters", () => {
+test("context retains whole tool groups and bounds characters", () => {
   const history: Message[] = [];
   for (let i = 0; i < 25; i++)
     history.push(
       { role: "user", content: String(i) },
       { role: "assistant", content: "answer" },
     );
-  assert.equal(boundHistory(history).messages.length, 40);
+  assert.equal(boundHistory(history).messages.length, 50);
+  const small = boundHistory(history, 500).messages;
+  assert.ok(small.length < 50);
+  assert.equal(small[0]!.role, "user");
   const incomplete: Message[] = [
     { role: "user", content: "test" },
     call("job_list", {}).message,
@@ -355,7 +358,8 @@ test("context retains whole tool groups and bounds turns and characters", () => 
     },
   ];
   assert.equal(boundHistory(complete).messages.length, 3);
-  assert.equal(boundHistory(complete, 20, 5).messages.length, 0);
+  // The newest exchange is never split or dropped here; context() drops it if it cannot fit.
+  assert.equal(boundHistory(complete, 5).messages.length, 3);
 });
 test("TypeScript scheduler preserves parsed formats and Singapore recurrence", async () => {
   const p = new ScheduleParser(() => new Date("2026-09-06T00:00:00Z"));
@@ -1076,8 +1080,8 @@ test("follow-up retrieves the exact saved answer after its large tool group leav
   const sections = [
     { title: "First", body: "A".repeat(10000) + "FIRST_DETAIL_MARKER" },
     { title: "Second", body: "B".repeat(10000) + "SECOND_DETAIL_MARKER" },
-    // Ten more, so this one answer is larger than the whole older-history allowance and
-    // leaves the context; an ordinary earlier answer now stays in it (journal 211).
+    // Ten more, so this answer and three long replies pass the high mark, and it leaves the
+    // context whole (journal 253).
     ...Array.from({ length: 10 }, (_, i) => ({
       title: `Part ${i + 3}`,
       body: String(i).repeat(20000),
@@ -1089,7 +1093,7 @@ test("follow-up retrieves the exact saved answer after its large tool group leav
         input.messages.findLast((message) => message.role === "user")
           ?.content === "Thanks"
       )
-        return text("You're welcome.");
+        return text("You're welcome. " + "w".repeat(45000));
       if (!turn++)
         return call("finish_turn", {
           reason: "answer",
@@ -1103,11 +1107,8 @@ test("follow-up retrieves the exact saved answer after its large tool group leav
           /FIRST_DETAIL_MARKER|SECOND_DETAIL_MARKER/,
         );
         omitted = true;
-        observation =
-          /Saved answer details: observationId=([0-9a-f-]{36})/.exec(
-            messages,
-          )?.[1];
-        assert.ok(observation, "compact retrieval reference survives");
+        observation = /saved answer obs=([0-9a-f-]{36})/.exec(messages)?.[1];
+        assert.ok(observation, "the exchange index carries its read ID");
         return call("observation_read", { id: observation, offset: 0 });
       }
       const result = JSON.parse(
@@ -1132,7 +1133,10 @@ test("follow-up retrieves the exact saved answer after its large tool group leav
     // Rows written outside the store reach turns through the startup import.
     await new MemoryStore(f.db).importLegacy();
     await f.assistant.respond("owner", "Give the details");
-    // The immediately preceding exchange is protected. This question retrieves an older answer.
+    // The immediately preceding exchange is protected, and the one before it is the newest
+    // older exchange. After more, the question retrieves an answer that has left.
+    await f.assistant.respond("owner", "Thanks");
+    await f.assistant.respond("owner", "Thanks");
     await f.assistant.respond("owner", "Thanks");
     assert.equal(
       await f.assistant.respond("owner", "What did the second section say?"),
