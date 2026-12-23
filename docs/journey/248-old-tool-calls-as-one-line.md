@@ -101,7 +101,7 @@ Most of the 56,884 is the two exchanges that keep their results.
 
 ### Release closure — 24 December 2026
 
-[PR 609](https://github.com/akhilvuputuri/chief-agent/pull/609) took three review rounds (Claude Opus): requested changes at `7abb2358` and at `94137e62` (both recorded above), approved at `20c3427e` with the note that the new assertion did not fail on the old code, and approved again at `ecd15016` once the fixture was replaced by a result whose second excerpt would be smaller (33 pass and 1 fail on the earlier source, 34 pass with the fix). Hosted CI passed. Merged as `38661803` and released by run 51383060388 at 16:33 UTC on 23 December (24 December in Singapore). Read back from the host: `RELEASE` is `38661803`, gateway healthy.
+[PR 609](https://github.com/akhilvuputuri/chief-agent/pull/609) was reviewed at four heads (Claude Opus): changes were requested at `7abb2358` and at `94137e62` (both recorded above), and it was approved at `20c3427e` with the note that the new assertion did not fail on the old code, and approved again at `ecd15016` once the fixture was replaced by a result whose second excerpt would be smaller (33 pass and 1 fail on the earlier source, 34 pass with the fix). Hosted CI passed. Merged as `38661803` and released by run 51383060388 at 16:33 UTC on 23 December (24 December in Singapore). Read back from the host: `RELEASE` is `38661803`, gateway healthy.
 
 **Measured on production straight after the release**, read-only, with the released `HistoryStore.recent`, sizes and counts only. No owner turn had run on the new code yet, so this is the history the next prompt would carry, not a prompt that was sent:
 
@@ -112,7 +112,7 @@ Most of the 56,884 is the two exchanges that keep their results.
 | Owner messages reached                         | 9                   | 18                 |
 | Share that is the owner's and Chief's own text | 11%                 | 39%                |
 
-After the change, the 16 exchanges older than the last three take 50,975 characters: 13 lists holding 81 tool calls (21,863 characters, 79 of the 81 lines with a read ID), Chief's text 18,137 and the owner's messages 9,351. The two exchanges kept as before take 26,032 characters, of which tool results are 18,953. The latest exchange, returned beside the older history, was 19,489 characters.
+After the change, the 16 exchanges older than the last three take 50,975 characters: 13 lists holding 81 tool calls (21,863 characters, 79 of the 81 lines with a read ID), Chief's text 18,137 and the owner's messages 9,351; the remaining 1,624 characters are the wrappers and separators of Chief's 42 messages, whose text is counted here without them. The two exchanges kept as before take 26,032 characters, of which tool results are 18,953. The latest exchange, returned beside the older history, was 19,489 characters.
 
 **Not yet measured:** the size of a prompt actually sent, the cost of a turn, cache reads and writes, and whether Chief reads a result again when a follow-up needs one. Those need owner turns on the new code.
 
