@@ -43,6 +43,8 @@ import { WorkTools } from "./work.js";
 import { runtimeContext, jsonSchema } from "./runtime.js";
 import { HOME_SKILLS_ABOUT, homeSkills } from "./home-skills.js";
 import { HOME_SECRETS_ABOUT, SecretStore } from "./home-secrets.js";
+import { redactSecretValues, redactSecretValuesIn } from "./secret-values.js";
+import { scrubTrace } from "./trace-scrub.js";
 import { responsibilityReport } from "./responsibility-schema.js";
 import {
   domainOf,
@@ -1822,8 +1824,13 @@ export class Assistant {
         otel.runStarted(scope.run);
         otel.runAgent(scope.run, "command", "chief-command");
       }
+      // A script may pass a key it read from ~/.secrets, or wrote there in this same
+      // command (journal 244): the journal and the traces get a copy without it; the tool
+      // gets the real arguments.
+      if (this.tools.shell?.persistent)
+        new SecretStore(this.tools.shell.home).registerAll();
       journal = await execution.beginCall(`chief-${randomUUID()}`, operation, {
-        raw: JSON.stringify(args),
+        raw: scrubTrace(redactSecretValues(JSON.stringify(args))),
         from: "chief tool",
       });
       dispatched = true;
@@ -1831,7 +1838,8 @@ export class Assistant {
         result: unknown;
         receiptId?: string;
       };
-      await execution.endCall(journal, outcome);
+      // A result can echo an argument back, such as a URL that holds a key.
+      await execution.endCall(journal, redactSecretValuesIn(outcome));
       return outcome;
     } catch (error) {
       // Refused before the dispatcher (the turn was cancelled): nothing ran, so nothing

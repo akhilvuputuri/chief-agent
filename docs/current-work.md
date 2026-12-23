@@ -1,3 +1,7 @@
+# A key passed to `chief tool` is kept out of the call journal — tested, not yet released, 24 December 2026
+
+Branch `fix/bridge-call-redaction` ([journal 244, follow-up](journey/244-a-secret-store-in-chiefs-home.md#follow-up--24-december-2026)). Found by the independent reviewer of PR 607: a bridge call's arguments and result were stored in `runtime_calls` and the traces without redaction, so a script that passed a stored key to a tool put it in the database. The stored copies are now redacted, and the store's values are registered at the start of each bridge call. The tool still gets the real arguments. Not verified in production.
+
 # Old tool calls as one line each in older history — live in `38661803`, 24 December 2026
 
 Exchanges older than the last three keep the owner's and Chief's text and list each tool call on one line with the ID to read its result again; the older-history allowance is 80,000 characters ([journal 248](journey/248-old-tool-calls-as-one-line.md), PR 609). Measured on production after the release: older history 77,006 characters reaching 18 owner messages, against 185,047 and 9 the day before.

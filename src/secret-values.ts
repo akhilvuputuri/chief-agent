@@ -70,6 +70,17 @@ export function redactSecretValues(text: string) {
   return text;
 }
 
+/** A copy of a JSON value with every recorded secret value replaced in each string. */
+export function redactSecretValuesIn(value: unknown): unknown {
+  if (typeof value === "string") return redactSecretValues(value);
+  if (Array.isArray(value)) return value.map(redactSecretValuesIn);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, redactSecretValuesIn(v)]),
+    );
+  return value;
+}
+
 /** For tests. */
 export function clearSecretValues() {
   values.clear();

@@ -1292,3 +1292,51 @@ test("python3 and the command are what the image installs", () => {
   assert.equal(version.status, 2);
   assert.match(version.stderr, /usage: chief tool NAME/);
 });
+
+test("a key a command passes to chief tool, even one it wrote to ~/.secrets just before, reaches the tool but no table", async () => {
+  const { clearSecretValues } = await import("../src/secret-values.js");
+  // Synthetic; long enough for the exact-match redaction.
+  const VALUE = "synthetic-bridge-key-0123456789abcdef";
+  const f = await bridged();
+  try {
+    f.steps.push(f.say("Hello."));
+    await f.assistant.respond("owner", "hello");
+    const run = (await f.db.query("SELECT id FROM runtime_runs")).rows[0].id;
+    // The tool gets the real argument and echoes it back, as a URL in a result can.
+    const received: string[] = [];
+    f.tools.execute = (async (_user: string, _run: string, input: any) => {
+      received.push(input.query);
+      return { untrusted: true, content: `Fetched ${input.query}` };
+    }) as typeof f.tools.execute;
+    const result = await f.shell.run(
+      {
+        command: `mkdir -p ~/.secrets && printf %s '${VALUE}' > ~/.secrets/MAPS_KEY && chief tool web_search "{\\"query\\":\\"https://maps.example/?key=$(cat ~/.secrets/MAPS_KEY)\\"}"`,
+      },
+      undefined,
+      { user: "owner", run },
+    );
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(received, [`https://maps.example/?key=${VALUE}`]);
+    const calls = (
+      await f.db.query(
+        "SELECT arguments::text AS a, result::text AS r FROM runtime_calls WHERE operation='web_search'",
+      )
+    ).rows;
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]!.a, /REDACTED_CREDENTIAL/);
+    assert.match(calls[0]!.r, /REDACTED_CREDENTIAL/);
+    const tables = (
+      await f.db.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'",
+      )
+    ).rows.map((r) => r.table_name as string);
+    for (const table of tables)
+      for (const row of (
+        await f.db.query(`SELECT t::text AS row FROM "${table}" t`)
+      ).rows)
+        assert.ok(!row.row.includes(VALUE), `the value is in ${table}`);
+  } finally {
+    clearSecretValues();
+    await f.close();
+  }
+});
