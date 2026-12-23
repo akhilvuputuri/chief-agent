@@ -11,6 +11,7 @@
   - `~/.secrets` does not exist yet.
   - The `/.secrets/` ignore line comes with the next home snapshot.
 - **Not verified.** A real `/secret` in Telegram, and a tool reading a stored key.
+- **Update, 24 December 2026 (16:14 UTC on 23 December).** The store holds its first key, so the two lines above about `~/.secrets` and the ignore line no longer describe the host. An operator placed `GOOGLE_MAPS_API_KEY` over SSH, not with `/secret`, and added the `/.secrets/` ignore line by hand in the same step. In the running gateway `secret()` returns the value, so the read path is verified on production. No tool uses the key yet, and `/secret` in real Telegram is still unverified.
 
 ## Coding prompt cache: host side (23 December 2026)
 
