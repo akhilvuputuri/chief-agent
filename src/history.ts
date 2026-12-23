@@ -27,6 +27,9 @@ const HISTORY_LOAD_CHARS = 6_000_000;
 const HISTORY_READ_MESSAGES = 1000;
 const HISTORY_ORIGIN_STEP = 500;
 
+/** Opens the stored text of a message that already names its source and time (journal 255). */
+export const ALREADY_SENT = "[Already sent to the owner on ";
+
 /**
  * Labels for owner messages and background updates. An update is a final reply
  * appended by another run than the owner message before it, as in exchangeIndex. A run's own
@@ -57,9 +60,10 @@ function conversationLabels(rows: any[]) {
         row.run_id &&
         row.run_id !== owner.run &&
         (owner.run || owner.replied)
-      )
-        labels.set(row.payload, historyLabel("background", { at }));
-      else owner.replied = true;
+      ) {
+        if (!row.payload.content?.startsWith(ALREADY_SENT))
+          labels.set(row.payload, historyLabel("background", { at }));
+      } else owner.replied = true;
     }
   }
   return labels;

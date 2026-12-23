@@ -4,6 +4,8 @@ import { migratedPGlite } from "./helpers/pglite.js";
 import { randomUUID } from "node:crypto";
 import { HistoryStore } from "../src/history.js";
 import { projectObservation } from "../src/observations.js";
+import type { Delivery } from "../src/answer.js";
+import { deliveredText } from "../src/delivery-routing.js";
 import { context } from "../src/context.js";
 import type { AgentRequest } from "../src/protocol.js";
 import { conversationState } from "../src/conversation-state.js";
@@ -25,6 +27,15 @@ test("conversation state builds the exchange index from stored rows with observa
       );
       await history.append("owner", null, count, messages, id);
       count += messages.length;
+      return id;
+    };
+    await ensureUser(db, "other");
+    const otherRun = async () => {
+      const id = randomUUID();
+      await db.query(
+        "INSERT INTO runtime_runs(id,user_id,state) VALUES($1,'other','stopped')",
+        [id],
+      );
       return id;
     };
     const observation = randomUUID();
@@ -74,6 +85,31 @@ test("conversation state builds the exchange index from stored rows with observa
     );
     assert.equal(recent.labels[delivered - 1], undefined);
     assert.equal(recent.labels.filter(Boolean).length, 3);
+    // A message whose stored text already names its source and time gets no second label,
+    // whether a run or a script sent it (journal 255).
+    const named = deliveredText({
+      reply: "Back up finished.",
+      sourceLabel: "Backup routine:",
+    } as Delivery);
+    await history.append(
+      "other",
+      null,
+      0,
+      [{ role: "user", content: "hello" }],
+      await otherRun(),
+    );
+    await history.append(
+      "other",
+      null,
+      1,
+      [{ role: "assistant", content: named }],
+      await otherRun(),
+    );
+    await history.appendSent("other", named);
+    assert.deepEqual(
+      (await history.recent("other")).labels.map((l) => !!l),
+      [true, false, false],
+    );
     const sent = context(
       {
         message: "And now?",

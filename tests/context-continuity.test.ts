@@ -1487,7 +1487,6 @@ test("a script's message to the owner is its own line in the exchange index, nev
     // Sent by scripts: no run wrote them.
     { id: "s1", role: "assistant", createdAt: at, content: "Gate is B4." },
     { id: "s2", role: "assistant", createdAt: at, content: "Gate is B7." },
-    { id: "u2", runId: "r2", role: "user", createdAt: at, content: "thanks" },
   ];
   const lines = exchangeIndex(rows).split("\n").slice(1);
   assert.equal(lines.length, 3);
