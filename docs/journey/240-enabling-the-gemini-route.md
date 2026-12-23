@@ -45,7 +45,7 @@ Offline tests only (above). Before merging: PR 588 (the Gemini provider) release
 - **Rollout:** the archive of the exact merge commit and the merged script went to the host. The uploaded script's SHA-256 matched the merged file (`3106cf71…`). `sudo python3 /tmp/deploy-gemini-key.py /tmp/gemini-release.tar 355f3c27…` printed `{"deployed": "355f3c27…", "healthy": true, "geminiKey": "configured"}`. The uploaded files were then removed.
 - **On the host:** `RELEASE` is `355f3c27`, `/healthz` is ok, the gateway container has a non-empty `GEMINI_API_KEY` (presence only), and `model.routes` shows `geminiKey: true`. Every Claude role is still first on `anthropic-direct`, and there were no warn or error lines after the start.
 - **Later releases:** the automatic `checks` (51359897374) and `release` (51360864697) runs for `355f3c27` succeeded, so the installed Compose file is accepted.
-- **A real fallback** from Anthropic to Gemini, and on to OpenRouter, was then tested from a development machine ([journal 243](243-latest-models-and-gemini-fallback.md)).
+- **A real fallback** from Anthropic to Gemini, and on to OpenRouter, was then tested from a development machine ([journal 245](245-latest-models-and-gemini-fallback.md)).
 
 ## Follow-up and next iteration
 

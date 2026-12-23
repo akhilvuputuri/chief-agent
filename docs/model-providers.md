@@ -281,7 +281,7 @@ To switch, change one line in `config/runtime.json` (`"MODEL_PROVIDER": "gemini"
 
 ### Policy and stand-ins
 
-> **Update, 23 December 2026 ([journal 243](journey/243-latest-models-and-gemini-fallback.md)):** the main, judge and `standard` roles are Claude Opus 5.6 (`anthropic/claude-opus-5.6` → `claude-opus-5-6`), and Sonnet 5.6 is mapped. Both have the 5.5 prices. Gemini Helium (`google/gemini-helium` → `gemini-helium`, $1.50 / $7.50 / $0.075) is Haiku 5.5's stand-in in place of Hydrogen. Both 5.6 slugs and the two 5.5 slugs that the coding configuration still names stand in on Neon.
+> **Update, 23 December 2026 ([journal 245](journey/245-latest-models-and-gemini-fallback.md)):** the main, judge and `standard` roles are Claude Opus 5.6 (`anthropic/claude-opus-5.6` → `claude-opus-5-6`), and Sonnet 5.6 is mapped. Both have the 5.5 prices. Gemini Helium (`google/gemini-helium` → `gemini-helium`, $1.50 / $7.50 / $0.075) is Haiku 5.5's stand-in in place of Hydrogen. Both 5.6 slugs and the two 5.5 slugs that the coding configuration still names stand in on Neon.
 
 `providers.gemini` in [`config/model-policy.json`](../config/model-policy.json):
 
@@ -458,7 +458,7 @@ Built in [journal 241](journey/241-pi-coding-on-gemini.md); tested against stand
 
   > **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** built, with its own list of what needs a live check; see [Pi coding on Gemini](#pi-coding-on-gemini-13-december-2026).
 
-> **Update, 23 December 2026 ([journal 243](journey/243-latest-models-and-gemini-fallback.md)):** a real fallback between steps was tested from a development machine: a refused Anthropic key moved calls to Gemini with the cooldown and the owner's notice, and a refused Gemini key moved them on to OpenRouter. Since PR 590's rollout the chain is live in production behind Claude.
+> **Update, 23 December 2026 ([journal 245](journey/245-latest-models-and-gemini-fallback.md)):** a real fallback between steps was tested from a development machine: a refused Anthropic key moved calls to Gemini with the cooldown and the owner's notice, and a refused Gemini key moved them on to OpenRouter. Since PR 590's rollout the chain is live in production behind Claude.
 
 - A Gemini call that fails and moves on leaves its spending estimate unsettled beside the next step's charge, as on the Anthropic route.
 - Google says cache writes on Gemini 4 will cost 1.25 times the input rate from 12 January 2027 (reported); the computed cost does not model it.

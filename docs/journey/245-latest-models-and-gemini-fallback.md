@@ -1,7 +1,7 @@
-# 243 — Can Chief move to Claude Opus 5.6 and Gemini Helium, with Gemini live as the fallback?
+# 245 — Can Chief move to Claude Opus 5.6 and Gemini Helium, with Gemini live as the fallback?
 
 Work date: 23 December 2026. Written: 23 December 2026.
-Status: Gemini is live as the fallback behind Claude since 23 December 2026 (PR 590's rollout, `355f3c27`). A real fallback was tested from a development machine. The move to Opus 5.6 and Helium is in this change (not yet merged). Opus 5.6 and Sonnet 5.6 have not been called on the direct route.
+Status: Gemini is live as the fallback behind Claude since 23 December 2026 (PR 590's rollout, `355f3c27`). A real fallback was tested from a development machine. The move to Opus 5.6 and Helium is in this change (not yet merged). Opus 5.6 and Sonnet 5.6 have not yet served a Chief call through the adapter.
 
 ## User-visible problem and preceding iteration
 
@@ -56,6 +56,8 @@ The script used the real router and the bundled policy with a deliberately inval
 Both now enforce the history check on replayed thinking by default. The guide documents `thinking-binding-controls-2026-08-01` with `block_binding.prefix_mismatch_behavior: "drop_block"` as the way to drop failing blocks instead, and the adapter already sends both. The other breaking changes do not touch the adapter: it uses no strict tools or structured outputs, computer use, MCP connector, fast mode or batch output. Thinking blocks from Opus 5.5 carry over to Opus 5.6, so running conversations keep their reasoning.
 
 **The 5.6 models on the owner's account (measured once, 23 December, a fraction of a cent):** one tiny request each, sent from the production gateway container with its own key. The key was read from the container's environment and never printed. Each request used the adapter's settings: adaptive thinking with `block_binding.prefix_mismatch_behavior: "drop_block"`, the `thinking-binding-controls-2026-08-01` beta, a system block and effort `low`. `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-opus-5-5` each returned HTTP 200 with `end_turn`. Opus 5.6 needs 30-day data retention unless an organisation is eligible for zero retention, so this also shows the account meets that requirement. Checked before release because the session moving Pi coding to 5.6 pointed it out.
+
+**The 5.6 slugs on OpenRouter, the chain's last step (measured once, 23 December, a fraction of a cent):** `anthropic/claude-opus-5.6` and `anthropic/claude-sonnet-5.6` each answered a tiny request with `finish_reason: stop`. The serving provider was "Claude Platform on AWS". The reviewer had pointed out that the fallback test above used only the 5.5 slugs.
 
 **Helium through Chief's adapter (measured once, half a cent):** these all completed:
 

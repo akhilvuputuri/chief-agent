@@ -1,6 +1,6 @@
 # Gemini live behind Claude; moving to Opus 5.6 and Helium — 23 December 2026
 
-Gemini is live as the fallback since PR 590's rollout (`355f3c27`, [journal 240](journey/240-enabling-the-gemini-route.md)). A real fallback from Claude to Gemini, and on to OpenRouter, was tested from a development machine ([journal 243](journey/243-latest-models-and-gemini-fallback.md)). In this change, not yet merged: Opus 5.6 for the main, judge and standard roles, Sonnet 5.6 mapped, and Gemini Helium as Haiku's stand-in.
+Gemini is live as the fallback since PR 590's rollout (`355f3c27`, [journal 240](journey/240-enabling-the-gemini-route.md)). A real fallback from Claude to Gemini, and on to OpenRouter, was tested from a development machine ([journal 245](journey/245-latest-models-and-gemini-fallback.md)). In this change, not yet merged: Opus 5.6 for the main, judge and standard roles, Sonnet 5.6 mapped, and Gemini Helium as Haiku's stand-in.
 
 Next: review and release; read the first Opus 5.6 calls in the logs. Pi coding moves to Pi 1.11.0 and the 5.6 models in its own change, with the worker image pin owed since PR 596. The full switch to Gemini (`MODEL_PROVIDER` `gemini`) waits for the owner.
 

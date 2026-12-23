@@ -75,7 +75,7 @@ test("reviewed policy price ceilings replace the environment's, and stay bounded
   assert.equal(bundled.main, "anthropic/claude-opus-5.6");
   // The judge was another family so it would not grade its own work. On 11 November 2026 the
   // owner chose Opus 5.5, the main and learner model, for its judgement (journal 164); it moved
-  // to Opus 5.6 with the main model on 23 December 2026 (journal 243). Without one in the
+  // to Opus 5.6 with the main model on 23 December 2026 (journal 245). Without one in the
   // policy it uses the standard tier.
   assert.equal(resolveJudgeModel("main/model"), "anthropic/claude-opus-5.6");
   // The cross-check of a nightly sample is another family than the judge, or it checks
@@ -118,7 +118,7 @@ test("reviewed policy price ceilings replace the environment's, and stay bounded
 
 test("the reviewed Anthropic map lists native IDs and first-party prices, and nothing is derived", () => {
   const bundled = readModelPolicy();
-  // Opus 5.6 and Sonnet 5.6, released 21 December 2026, at the 5.5 prices (journal 243).
+  // Opus 5.6 and Sonnet 5.6, released 21 December 2026, at the 5.5 prices (journal 245).
   assert.deepEqual(
     resolveAnthropicModel("anthropic/claude-opus-5.6", bundled),
     {
@@ -263,7 +263,7 @@ test("the reviewed Gemini map names native IDs, prices and stand-ins, and reject
   });
   // Every Claude model the policy uses has a Gemini stand-in: Neon for Opus and Sonnet, the
   // cheaper Hydrogen for Haiku (owner, 13 December 2026), and since 23 December 2026 Helium,
-  // the newer Gemini model at Hydrogen's price (journal 243).
+  // the newer Gemini model at Hydrogen's price (journal 245).
   const helium = {
     servedModel: "google/gemini-helium",
     nativeModel: "gemini-helium",

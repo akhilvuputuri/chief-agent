@@ -1,7 +1,7 @@
 ## Gemini is live as the fallback behind Claude (23 December 2026)
 
 - **Change.** `compose.yaml` passes `GEMINI_API_KEY` to the gateway (one line), through the reviewed operator rollout `scripts/deploy-gemini-key.py`. The key is in the host's private `.env`. `MODEL_PROVIDER` stays `anthropic`, so Claude still serves first and Gemini serves a call only after a Claude failure before any output.
-- **Why.** The owner asked on 23 December for Gemini behind Claude while the Claude quota lasts, until mid January. See [journal 240](journey/240-enabling-the-gemini-route.md) and [journal 243](journey/243-latest-models-and-gemini-fallback.md).
+- **Why.** The owner asked on 23 December for Gemini behind Claude while the Claude quota lasts, until mid January. See [journal 240](journey/240-enabling-the-gemini-route.md) and [journal 245](journey/245-latest-models-and-gemini-fallback.md).
 - **Review.** Independent review (Claude Opus 5.5) approved head `3754d452` with no required fix.
 - **Release.** [PR 590](https://github.com/akhilvuputuri/chief-agent/pull/590) merged as `355f3c27`. The operator rollout printed `"healthy": true, "geminiKey": "configured"`. The later automatic `checks` (51359897374) and `release` (51360864697) runs succeeded.
 - **On the host.** `RELEASE` is `355f3c27`, `/healthz` is ok, the gateway has the key (presence only), and `model.routes` shows `geminiKey: true` with every Claude role still first on `anthropic-direct`.
