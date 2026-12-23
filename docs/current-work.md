@@ -5,7 +5,7 @@ A review of two weeks of use (9–23 December 2026) produced a ranked list of fa
 PR 619 ([journal 260](journey/260-small-faults-the-reviews-left.md)) closed small faults that the reviews of the others left. `open_loops` now also lists a paused task whose watch is no longer active, and a second paused task of an active watch, and `/status` in Telegram shows a blocked watch with the task that blocks it.
 
 - **Measured in production so far:** the first check of the blocked watch after PR 605 recorded `blocked_by:<task id>`, not `success` (n = 1).
-- **Not yet measured:** everything that needs an owner turn (none had happened between PR 608's release and about 17:45 UTC on 23 December), a night of the learner, and a trading day of the stock watch.
+- **Not yet measured:** everything that needs an owner turn (none had happened between PR 608's release and about 17:30 UTC on 23 December), a night of the learner, and a trading day of the stock watch.
 
 Next, each from its journal:
 

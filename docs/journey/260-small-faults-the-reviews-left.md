@@ -38,7 +38,7 @@ The independent reviews of journals 251 to 258 recorded small faults that did no
 - **Merge.** [PR 619](https://github.com/akhilvuputuri/chief-agent/pull/619) was merged as `66013b22`. An ordinary release: no database or Compose change.
 - **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on the merged head `76847acc`, with no blocking finding.
 - **Release.** Run 51396959405 deployed `66013b22`; it finished at 17:41 UTC on 23 December.
-- **Host.** Reported by the operator session, which read the host at about 17:55 UTC on 23 December: the release identifier was `66013b22`, the gateway was healthy, and there were no error-level log lines in the first minute.
+- **Host.** Reported by the operator session, which read the host at about 17:42 UTC on 23 December: the release identifier was `66013b22`, the gateway was healthy, and there were no error-level log lines in the first minute.
 - **Not yet measured.** A blocked watch in a real `/status`, and an `open_loops` call that lists one of the tasks missing before. To check later: the second point in [follow-up](#follow-up-and-next-iteration).
 - **Known, not built** (from the review):
   - The `blockedWatches` case below is easier to reach than it says. Confirming a revision while an investigation is queued or running pauses that task, which then blocks the revised watch. `/continue` is refused; cancelling works.

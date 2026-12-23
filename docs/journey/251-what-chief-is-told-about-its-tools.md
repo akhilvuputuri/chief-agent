@@ -3,7 +3,7 @@
 Work dates: 23 and 24 December 2026. Written: 23 December 2026. Revised: 24 December 2026.
 Status: tested; not released. No production measurement yet.
 
-> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `d0c544b2` (PR 615). No owner conversation turn had happened on it by about 17:45 UTC on 23 December.
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `d0c544b2` (PR 615). No owner conversation turn had happened on it by about 17:30 UTC on 23 December.
 
 ## User-visible problem and preceding iteration
 
@@ -70,7 +70,7 @@ Not measured: whether Chief describes itself correctly, how often it now saves o
 - **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave REQUEST CHANGES on `06f4d487`, because the new `work_cancel` description said the turn must be bound to the task and the handler needs only an active turn. After the fix and a rebase it gave APPROVE on the merged head `3d59f3a2`.
 - **Release.** Run 51388610177 deployed `d0c544b2`; it finished at 17:01 UTC on 23 December.
 - **Host.** Reported by the operator session, which read the host after the release: the release identifier was `d0c544b2`, the gateway was healthy, and there were no error-level log lines in the first minutes.
-- **Not yet measured.** No owner conversation turn had happened on it by about 17:45 UTC on 23 December. So the direct calendar and reminder tools, saving to memory in the turn and Chief scheduling its own follow-ups have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration). Expect one rewrite of the prompt cache, because the tool definitions changed.
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the direct calendar and reminder tools, saving to memory in the turn and Chief scheduling its own follow-ups have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration). Expect one rewrite of the prompt cache, because the tool definitions changed.
 - **Known, not built:** the `calendar` helper has no work left but is still in the catalogue, so Chief could still delegate to it.
 
 ## Follow-up and next iteration

@@ -3,7 +3,7 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not released. Three faults in what the owner receives in Telegram, found in a review of 9–23 December 2026. Designs: [views](../telegram-views.md), [gathering](../gathering.md), [scheduled routines](../scheduled-routines.md), [the shell](../shell.md).
 
-> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `904defee` (PR 607). No owner conversation turn had happened on it by about 17:45 UTC on 23 December.
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `904defee` (PR 607). No owner conversation turn had happened on it by about 17:30 UTC on 23 December.
 
 ## User-visible problem and preceding iteration
 
@@ -70,7 +70,7 @@ The self-test stores a synthetic secret and has a command notify, wake and print
 - **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave REQUEST CHANGES on `a28380b4` and on `1b6ec9d8` (both described above), then APPROVE on the merged head `449c9ae5`.
 - **Release.** Run 51386795815 deployed `904defee`; it finished at 16:52 UTC on 23 December.
 - **Host.** Reported by the operator session, which read the host after the release: the release identifier was `904defee`, the gateway was healthy, and there were no error-level log lines in the first minutes.
-- **Not yet measured.** No owner conversation turn had happened on it by about 17:45 UTC on 23 December. So whole replies and the sign-in button have not been seen in production, and the sign-in view has not been opened from a real phone. Whether script messages now reach the conversation has not been queried. To check later: the first three points in [follow-up](#follow-up-and-next-iteration).
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So whole replies and the sign-in button have not been seen in production, and the sign-in view has not been opened from a real phone. Whether script messages now reach the conversation has not been queried. To check later: the first three points in [follow-up](#follow-up-and-next-iteration).
 - **Known, not built** (from the review):
   - A key that a script writes into `~/.secrets` itself is not registered for redaction until the next turn or restart. Since PR 616 a `chief tool` call registers it too; `chief notify` and `chief wake` do not.
   - A send that fails partway through a long reply still leaves the whole reply marked as sent.

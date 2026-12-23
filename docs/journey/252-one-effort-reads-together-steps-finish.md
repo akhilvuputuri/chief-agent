@@ -3,7 +3,7 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not released. Nothing here has been measured in production yet.
 
-> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `38661803` (PR 608). No owner conversation turn had happened on it by about 17:45 UTC on 23 December.
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `38661803` (PR 608). No owner conversation turn had happened on it by about 17:30 UTC on 23 December.
 
 ## User-visible problem and preceding iteration
 
@@ -54,7 +54,7 @@ Not measured: cache reads, latency, cost and answer quality after release. Wheth
 - **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on `22ecfbee` and, after a rebase and one more commit, on the merged head `aeb3785d`. No blocking finding.
 - **Release.** Its own release, run 51381930084, stopped at the check that the commit is still the head of `main`, because `main` had moved. It went live with PR 609 in `38661803`, run 51383060388, which finished at 16:35 UTC on 23 December.
 - **Host.** Reported by the operator session, which read the host after the release: the release identifier was `38661803`, the gateway was healthy, and there were no error-level log lines in the first minutes.
-- **Not yet measured.** No owner conversation turn had happened on it by about 17:45 UTC on 23 December. So the fixed effort, cache reads and reads that run together have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration).
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the fixed effort, cache reads and reads that run together have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration).
 - **Known, not built** (from the review): a message that lands just after `finish_turn` ran leaves `recorded: true` in the result of a reply that is then withheld. It was so before this change.
 
 ## Follow-up and next iteration
