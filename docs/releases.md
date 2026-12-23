@@ -8,6 +8,15 @@
 - **Tested.** A real fallback from a development machine: an invalid Anthropic key moved calls to Gemini with a cooldown and the owner's notice, and an invalid Gemini key moved them on to OpenRouter.
 - **Not measured.** A fallback in production; none has happened yet.
 
+## A review comment keeps its identity when a push makes it outdated, and an approval is not feedback (23 December 2026)
+
+- **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`; the text delivered to the coder is unchanged. A review whose state is `APPROVED` is left out of the feedback; `COMMENTED` and `CHANGES_REQUESTED` reviews and inline comments are read as before.
+- **Why.** GitHub rewrites a review comment's `line` on later pushes, so a comment the coder had just fixed came back under a new id and started another round; and an approval with a body started a round that changed nothing. Measured on production, 16 November to 12 December: 8 such rounds across 4 jobs, $2.86 (15% of coding spend), 714 s of box time and 8 boots. See [journal 242](journey/242-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was on the line it was written against keeps its id. Trusted feedback, the unresolved-thread gate and the Merge card are unchanged. No cap, wait or round count was added. No database or Compose change.
+- **Open across the release.** PRs 517 and 535 have only resolved threads and no approvals (read 23 December), so nothing of theirs is delivered again.
+- **Not measured.** A production job after the fix.
+- **Deployment.** Not yet recorded as live. Update this entry on release.
+
 ## A coding job can ask, answer and be read whole (13 December 2026)
 
 - **Code.**

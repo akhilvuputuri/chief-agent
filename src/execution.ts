@@ -137,6 +137,7 @@ export const readOperations = new Set([
   "job_analyze",
   "memory_list",
   "open_loops",
+  "agentwatch_read",
   "web_search",
   "web_read",
   // Acts on websites, but only in an anonymous session holding no owner account or record, so

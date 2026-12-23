@@ -1,5 +1,6 @@
 {
   "tests/agents.test.ts": 14.1,
+  "tests/agentwatch-read.test.ts": 3.3,
   "tests/alignment.test.ts": 7.6,
   "tests/anthropic.test.ts": 0.8,
   "tests/attachments.test.ts": 0.4,
