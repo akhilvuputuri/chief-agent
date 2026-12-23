@@ -226,7 +226,7 @@ export async function delegateMedia(
       url: t.url,
       characters: t.characters,
       retrievedAt: t.retrievedAt,
-      note: "Read with source_read(id=sourceId, offset) in 8000-character pages.",
+      note: "Read with source_read(id=sourceId, offset); follow nextOffset until null.",
     })),
   ];
   const result = await runResearchSpecialist(req, runAgent, {
