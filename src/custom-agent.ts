@@ -19,7 +19,6 @@ import {
   type ModelAdapter,
   type Message,
   type ModelMessage,
-  type ReasoningEffort,
   type ToolDefinition,
 } from "./model.js";
 import {
@@ -93,7 +92,6 @@ function exactCall(op: string, raw: string) {
 }
 import { domainOf } from "./tool-domains.js";
 import { runFamily } from "./run-family.js";
-import { higher as higherEffort } from "./effort.js";
 /** The tools a child run reports with; a child's last model call is offered only this. */
 const REPORT_TOOLS = new Set([
   "agent_report",
@@ -220,8 +218,8 @@ export class CustomAgent implements Agent {
         : req.specialist === "media" && this.specialists.media && !childModel
           ? this.specialists.media
           : this.model;
-    // Raised mid-turn by req.escalateEffort; never lowered within a turn.
-    let effort = req.effort ?? "medium";
+    // One effort for the whole run: a change makes the provider miss the cached messages.
+    const effort = req.effort ?? "medium";
     const execution = req.execution;
     if (!execution || !req.execute || !req.signal)
       throw new Error("Owner-scoped execution is required");
@@ -263,32 +261,6 @@ export class CustomAgent implements Agent {
     // that operation is refused without dispatch, and a successful read in between does
     // not reset it. Other operations are not affected (journal 209).
     const blockedOperations = new Map<string, string>();
-    // Turn progress for effort escalation: counts and tool names only.
-    let toolCalls = 0,
-      failedCalls = 0;
-    const toolsUsed = new Set<string>();
-    let pendingEffort: Promise<ReasoningEffort | undefined> | undefined;
-    // Starts an effort question for the next model call. A pending answer is kept: the
-    // higher of the two applies, so a raise is never lost.
-    const askEffort = (followUp = false) => {
-      if (!req.escalateEffort || effort === "high") return;
-      const earlier = pendingEffort;
-      const asked = req
-        .escalateEffort({
-          step,
-          toolCalls,
-          failedCalls,
-          tools: [...toolsUsed],
-          current: effort,
-          ...(followUp ? { followUp: true } : {}),
-        })
-        .catch(() => undefined);
-      pendingEffort = earlier
-        ? Promise.all([earlier, asked]).then(([a, b]) =>
-            a && b ? higherEffort(a, b) : (a ?? b),
-          )
-        : asked;
-    };
     const steer = async () => {
       if (req.signal!.aborted) throw new Stop("cancelled");
       if (!req.shouldYield?.()) return false;
@@ -306,8 +278,6 @@ export class CustomAgent implements Agent {
         // New owner input (for example the id the model asked for) can make a refused form valid.
         failures.clear();
         refusals.clear();
-        // An absorbed follow-up can be harder than the message the effort was picked for.
-        askEffort(true);
       }
       await execution.checkpoint(messages);
       if (inputs.length)
@@ -387,13 +357,6 @@ export class CustomAgent implements Agent {
           });
         }
         for (let attempt = 0; !first; attempt++) {
-          // Asked while the previous step's tools ran; it delays this call only when the
-          // tools finished first (at most the decision's timeout).
-          if (pendingEffort) {
-            const raised = await pendingEffort;
-            pendingEffort = undefined;
-            if (raised) effort = higherEffort(effort, raised);
-          }
           const remaining = await execution.consume("models");
           const start = Date.now();
           invocationId = randomUUID();
@@ -615,13 +578,9 @@ export class CustomAgent implements Agent {
         let finish: (Answer & { reason: StopReason }) | undefined;
         let finishObservation: string | undefined;
         step++;
-        // A step that only finishes the turn has no next model call to raise.
-        const working = calls.some((c) => c.function.name !== "finish_turn");
-        const failedBefore = failedCalls;
         // A watch's finding that failed to save in this step: a finish_turn in the same step
         // would end the run with nothing saved, so it does not end it.
         let reportFailed = false;
-        if (working) askEffort();
         for (const [callIndex, call] of calls.entries()) {
           if (req.shouldYield?.() || req.signal.aborted) {
             await skipCalls(callIndex);
@@ -646,10 +605,6 @@ export class CustomAgent implements Agent {
           // so it cannot take the unit the report in the same step needs.
           const lastCallRefusal = !!onlyTool && op !== onlyTool;
           if (!lastCallRefusal) await execution.consume("tools");
-          if (op !== "finish_turn") {
-            toolCalls++;
-            toolsUsed.add(op);
-          }
           const journal = await execution.beginCall(call.id, op, {
             raw: call.function.arguments,
           });
@@ -875,7 +830,6 @@ export class CustomAgent implements Agent {
             const unknown =
               dispatched && failure === "TOOL_FAILED" && externalWrites.has(op);
             if (unknown) (result as any).error.message += OUTCOME_UNKNOWN;
-            if (op !== "finish_turn") failedCalls++;
             if (op === "responsibility_report") {
               reportFailed = true;
               if (finishObservation) {
@@ -909,8 +863,6 @@ export class CustomAgent implements Agent {
           await execution.attach();
           req.afterTool?.(op);
         }
-        // A failure in this step asks again now, so the recovering call can run higher.
-        if (working && failedCalls > failedBefore && !finish) askEffort();
         if (await steer()) continue;
         if (finish) {
           answer = finish;

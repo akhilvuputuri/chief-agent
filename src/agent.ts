@@ -20,7 +20,7 @@ import {
   saveConversationState,
 } from "./conversation-state.js";
 import { HistoryStore } from "./history.js";
-import type { Message } from "./model.js";
+import type { Message, ReasoningEffort } from "./model.js";
 import type { Delivery } from "./answer.js";
 import { researchReads } from "./research-schema.js";
 import { spending, Spending } from "./spending.js";
@@ -69,11 +69,8 @@ import { runFamily } from "./run-family.js";
 import * as otel from "./otel.js";
 import { jevSawExchange, redirectOf, withJev } from "./turn-feedback.js";
 import { recordPickerCheck, type ShadowDecisions } from "./shadow.js";
-import {
-  shouldEscalate,
-  type EffortDecision,
-  type EffortPicker,
-} from "./effort.js";
+import { coordinatorEffort } from "./effort.js";
+import type { PushbackQuestion } from "./pushback.js";
 /** Writes that go to Reader through the MCP connection; a pending Reader operation holds back only these. */
 const READER_WRITES = new Set(["mcp_write", "link_save", "link_move"]);
 export interface Agent {
@@ -125,6 +122,8 @@ export class Assistant {
   private commits = new SerialQueue();
   private taskRuns = new Map<string, string>();
   private inbox: InputInbox;
+  /** Every model call of a conversation turn runs at this one effort (journal 252). */
+  private effort: ReasoningEffort;
   private inputVersions = new Map<string, number>();
   private outgoing = new Map<string, { run: string; cancelled: boolean }>();
   interruptForInput(user: string, thread?: number) {
@@ -316,13 +315,14 @@ export class Assistant {
     private budget: Budget = defaultBudget,
     private picker?: ToolPicker,
     private shadow?: ShadowDecisions,
-    private effort?: EffortPicker,
+    private pushback?: PushbackQuestion,
     /**
      * Offer every available tool domain on every call (TOOL_PICKER "all", journal 107). The
      * tool list leads the cached prompt, so a list that never changes keeps it reusable.
      */
     private stableTools = false,
   ) {
+    this.effort = coordinatorEffort();
     this.inbox = new InputInbox(db);
   }
   /**
@@ -752,19 +752,10 @@ export class Assistant {
         pendingLibraryApproval: pendingApprovals.library === true,
       };
       const previousTurns = recentTurns(history);
-      // Reasoning effort (journal 90): started here so it runs alongside the picker and
-      // adds no wait while the picker runs. Foreground only; a failure keeps medium.
-      const effortDecided =
-        !background && this.effort
-          ? this.effort.decide(
-              { message, previous: previousTurns },
-              new Spending(this.db, user, run),
-            )
-          : undefined;
       if (!background) {
         // Implicit feedback (#323): does this message redirect the answer it follows? The
-        // text rules decide; Jev's answer from the effort decision is a second opinion, used
-        // only when the exchange scored is the one Jev was shown.
+        // text rules decide; Jev's answer is a second opinion, asked only when the exchange
+        // scored is the one Jev is shown. It runs beside the turn, which never waits for it.
         const target = conversation.replyTarget;
         const last = conversation.lastExchangeHere;
         const previous = target?.runId ?? last?.runId;
@@ -775,11 +766,23 @@ export class Assistant {
           last ? { ...last, reply: answer } : last,
           previousTurns.at(-1),
         );
-        const apply = this.effort?.config.redirect?.apply;
         if (previous && previous !== run)
-          void Promise.resolve(latest ? effortDecided : undefined)
-            .catch(() => undefined)
-            .then(async (decision) => {
+          void Promise.resolve(
+            latest
+              ? this.pushback?.ask(
+                  { message, previous: previousTurns },
+                  new Spending(this.db, user, run),
+                )
+              : undefined,
+          )
+            .then(async (asked) => {
+              if (asked?.ok === false)
+                opsLog("turn.pushback_failed", "warn", {
+                  runId: run,
+                  errorCode: asked.error,
+                  latencyMs: asked.latencyMs,
+                });
+              const probability = asked?.ok ? asked.probability : undefined;
               const redirect = withJev(
                 target
                   ? redirectOf(
@@ -788,15 +791,15 @@ export class Assistant {
                       target.text,
                     )
                   : redirectOf(message, last?.request, answer),
-                decision?.redirect,
-                apply,
+                probability,
+                this.pushback?.config.apply,
               );
               if (otel.tracingEnabled())
                 otel.turnFeedback(
                   previous,
                   () => redirect,
                   last?.runId,
-                  decision?.redirect,
+                  probability,
                 );
               // Kept on the turn it redirects, so the nightly learner counts that answer as
               // a pitfall (docs/learning.md); until now the signal lived only in trace export.
@@ -1048,6 +1051,7 @@ export class Assistant {
         ...(images?.length ? { images } : {}),
         history,
         historyOmitted: stored.omitted,
+        ...(background ? {} : { effort: this.effort }),
         turnStart: history.length,
         managedDelivery,
         conversationSummary: conversation.summary,
@@ -1255,43 +1259,6 @@ export class Assistant {
           });
         },
       };
-      if (effortDecided) {
-        const traceEffort = (
-          phase: "initial" | "escalation",
-          step: number,
-          from: string | null,
-          d: EffortDecision,
-        ) =>
-          execution.trace("effort.decided", {
-            version: 1,
-            phase,
-            step,
-            previous: from,
-            ok: d.ok,
-            choice: d.choice ?? null,
-            probabilities: d.probabilities ?? null,
-            applied: d.applied,
-            latencyMs: d.latencyMs,
-            costUsd: d.costUsd,
-            model: d.model,
-            ...(d.error ? { error: d.error } : {}),
-          });
-        const initial = await effortDecided;
-        await traceEffort("initial", 0, null, initial);
-        request.effort = initial.applied;
-        const effort = this.effort!;
-        let asked = { step: 0, failedCalls: 0 };
-        request.escalateEffort = async (progress) => {
-          if (!shouldEscalate(effort.config, progress, asked)) return undefined;
-          asked = { step: progress.step, failedCalls: progress.failedCalls };
-          const d = await effort.decide(
-            { message: request.message, previous: previousTurns, progress },
-            new Spending(this.db, user, run),
-          );
-          await traceEffort("escalation", progress.step, progress.current, d);
-          return d.applied;
-        };
-      }
       const responsibility =
         background && current && this.tools.responsibilities
           ? await this.tools.responsibilities.scope(user, current.id)

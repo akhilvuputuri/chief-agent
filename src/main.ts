@@ -110,7 +110,7 @@ import { ToolPicker } from "./tool-picker.js";
 import { LinkTools } from "./links.js";
 import { LinkClassifier } from "./link-classifier.js";
 import { ShadowDecisions } from "./shadow.js";
-import { EffortPicker } from "./effort.js";
+import { PushbackQuestion } from "./pushback.js";
 import { closeServer, server } from "./server.js";
 import { stopGateway } from "./gateway-stop.js";
 import { Learner } from "./learning.js";
@@ -1091,14 +1091,14 @@ const assistant = new Assistant(
   c.SHADOW_DECISIONS === "jev" && c.OPENROUTER_API_KEY
     ? new ShadowDecisions(c.OPENROUTER_API_KEY)
     : undefined,
-  // Reasoning effort per foreground message (journal 90); off keeps medium. An unreadable
-  // config disables it instead of stopping the gateway.
-  c.EFFORT_PICKER === "jev" && c.OPENROUTER_API_KEY
+  // The pushback signal for the nightly learner (journal 252). An unreadable config
+  // disables it instead of stopping the gateway.
+  c.PUSHBACK_SIGNAL === "jev" && c.OPENROUTER_API_KEY
     ? (() => {
         try {
-          return new EffortPicker(c.OPENROUTER_API_KEY);
+          return new PushbackQuestion(c.OPENROUTER_API_KEY);
         } catch (error) {
-          opsLog("effort.config_failed", "error", errorFields(error));
+          opsLog("pushback.config_failed", "error", errorFields(error));
           return undefined;
         }
       })()
