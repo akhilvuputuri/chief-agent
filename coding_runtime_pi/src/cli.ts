@@ -37,7 +37,7 @@ const git = (...gitArgs: string[]) =>
 const runtime = new CodingRuntime({
   store: new TaskStore(join(state, "tasks"), stateKey),
   model: anthropicModel({
-    model: value("--model", "claude-opus-5-5")!,
+    model: value("--model", "claude-opus-5-6")!,
     apiKey: key,
     baseUrl: value("--base-url"),
     reasoning: "high",

@@ -979,7 +979,8 @@ test("read returns an image as an image, not its bytes as text", async () => {
     .filter((c: any) => c.type === "text")
     .map((c: any) => c.text)
     .join("");
-  assert.match(text, /Read image file \[image\/png\]/);
+  // Pi names the file since 1.11.0, so several image reads can be told apart.
+  assert.match(text, /Read image file pixel\.png \[image\/png\]/);
   assert(!text.includes("PNG\r\n"));
   assert(!text.includes("IHDR"));
 });

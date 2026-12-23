@@ -523,3 +523,18 @@ Evidence boundary:
 - **Not measured:** any real 1-hour cache write or read; the share of round starts within the hour, on which the net saving depends.
 
 > **Update, 23 December 2026 ([journal 243](243-coding-cache-misses.md#measured-split-of-the-misses--2026-12-23)):** the share is now measured on the past jobs: 18 of the 22 misses ($6.45 of $7.54) began within the hour, so by back-calculation the change would have cut those jobs' write-side spend by about $3.81. Still not measured: a job run under the change.
+
+## New models arrive through the catalogue — 23 December 2026
+
+**What changed** ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md)). Claude Opus 5.6 and Sonnet 5.6 could not be named for a Pi job until the worker carried a Pi whose catalogue lists them, so the runtime moved from Pi 1.10.0 to 1.11.0 first, ahead of the configuration.
+
+- **A new model is three changes in a fixed order.** The gateway's policy must map the slug, the worker image must carry a catalogue with the id, and only then may the configuration name it. A configuration that runs ahead of the image makes a job the worker refuses; one that runs ahead of the policy makes a job the controller refuses.
+- **Reading the provider's own list of breaking changes against what Pi sends took less time than a test would have.** Each of the 5.6 models' changes was already met by something Pi sends (`drop_block`, adaptive thinking, an explicit effort) or handles in 1.11.0 (strict schemas). None needed a change of ours.
+- **A test that quotes the dependency's own words breaks on an upgrade that improves them.** The one failing test expected "Read image file [image/png]"; Pi now names the file.
+- **"No change" has to be read from the old behaviour, not the new description.** The entry first said the file tools' new path lookup changed nothing for us. The review found what the old version did that the new one does not: it dropped a leading `@` from a path.
+
+Evidence boundary:
+
+- **Tested:** real Pi sessions on both 5.6 ids through the host route to a stand-in; the catalogue lookups; the suites that pass on 1.10.0.
+- **Read, not run:** Anthropic's documented behaviour of the 5.6 models.
+- **Not measured:** any call to a 5.6 model or to Gemini Helium; a job on Pi 1.11.0.

@@ -1,3 +1,9 @@
+# Pi 1.11.0 and the 5.6 coding models — first step tested, not yet released, 23 December 2026
+
+Branch `chore/pi-1-11-and-5-6-coding-models` ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)). The coding runtime pins Pi 1.11.0, whose catalogue lists Claude Opus 5.6, Claude Sonnet 5.6 and Gemini Helium. Nothing in the host changes, and no job uses a 5.6 model yet.
+
+Next: review and release; build the worker image from the release; then one change that pins the image and moves the Claude models of the coding configuration to 5.6 (the coder and reviewer in `config/coding-pi.json`, the reviewer alone in `config/coding.json`), after the gateway's model policy maps the new slugs. That pin also delivers the one journal 241 left owing. PR 596 itself is live in `cb0d8dd0` ([journal 241](journey/241-pi-coding-on-gemini.md#release-closure--2026-12-23)).
+
 # A secret store in Chief's home — tested, not yet released; waits for the owner's decision, 23 December 2026
 
 Branch `feat/chief-secret-store` ([journal 244](journey/244-a-secret-store-in-chiefs-home.md)). A new API key could only live in a new Compose line, and Chief never merges or releases a PR that touches Compose, so no new tool needing a key could ship by Chief's own coding path. Keys now live as files in `~/.secrets` in Chief's home, set by the owner with `/secret NAME value` in Telegram (the message is deleted; the value is kept out of history, logs, traces and the home's git history and redacted from tool output) and read by `secret(NAME)` or a script without a restart. Chief sees the names only.

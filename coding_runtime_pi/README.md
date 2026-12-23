@@ -37,6 +37,8 @@ node dist/cli.js run TASK_ID --state /private/task-state --local-execution
 
 `start` clones the repository into a disposable workspace. It defaults to planning; `--mode learn` produces source-grounded findings without an approval plan. `--model` (a Claude model from Pi's catalogue, default `claude-opus-5-5`) and `--base-url` (default Anthropic's API) configure Pi's Anthropic client; `PI_RUNTIME_API_KEY` is its key. Production clients supply their own pinned model settings.
 
+> **Update, 23 December 2026 ([journal 246](../docs/journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the runtime pins Pi 1.11.0, whose catalogue adds `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. The CLI's default model is `claude-opus-5-6`.
+
 `reply TASK_ID REVISION MESSAGE` revises scope and requires a new plan. `resume TASK_ID` explicitly resumes inspected interrupted work; it never starts automatically. `cancel TASK_ID` stops active work or prevents a ready task from running. Commands from another CLI process use signed cancellation requests. An interrupted runner lock is reconciled only when its process is gone.
 
 The local execution flag is an explicit developer choice: generated code runs with that OS user's permissions. For untrusted source use the supplied Linux container or a caller-provided isolated executor. Working directory checks do not sandbox arbitrary shell commands. Mount only the selected source and this task's private state; never mount host credentials, SSH homes or the Docker socket. Use one private owner/task environment per container.

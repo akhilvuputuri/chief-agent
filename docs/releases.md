@@ -37,6 +37,15 @@
 - **Tested.** A real fallback from a development machine: an invalid Anthropic key moved calls to Gemini with a cooldown and the owner's notice, and an invalid Gemini key moved them on to OpenRouter.
 - **Not measured.** A fallback in production; none has happened yet.
 
+## Pi coding jobs can run on Gemini; the coding runtime on Pi 1.10.0 (23 December 2026)
+
+- **Code.** The worker picks Pi's own client from the provider's model id in its assignment: Anthropic Messages for a Claude id, Google Generative AI for a Gemini id (`nativeModel`, `coding_runtime_pi/src/model.ts`). The host has a second native route, `POST /coding/worker/:id/pi/{coder,reviewer}/v1beta/models/<id>:streamGenerateContent`, which checks the request against what Pi sends, sets the thinking level and output cap, adds the Gemini key and relays Google's stream (`src/coding/pi-gemini.ts`, `piGenerate`). A Pi job's model uses Anthropic when that is its first direct step and otherwise its Gemini mapping or stand-in, with no fallback between providers. The coding runtime pins Pi 1.10.0.
+- **Why.** The Anthropic account stops being funded in mid January 2027, and Pi coding could only reach Anthropic. See [journal 241](journey/241-pi-coding-on-gemini.md) and [model providers](model-providers.md#pi-coding-on-gemini-13-december-2026).
+- **Review.** Independent review (Claude Opus 5.5) approved `0d8411d9` with no required fix and approved the final head `9df3ce2d`.
+- **Release.** [PR 596](https://github.com/akhilvuputuri/chief-agent/pull/596) merged as `cb0d8dd0`; `checks` run 51356685045 and `release` run 51357772335 succeeded, and `kite run release:status` reports the exact commit deployed with startup health passing. An ordinary release: no database or Compose change.
+- **Worker image.** Not built from this commit. New jobs keep `sha256:5c55ed31…` (Pi 1.5.2, the Anthropic client only) until the image of [journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md) is pinned.
+- **Not read, not measured.** The host was not read by the session that wrote this record. No coding request has reached the real Gemini API; journal 241 lists the live checks.
+
 ## A review comment keeps its identity when a push makes it outdated, and an approval is not feedback (23 December 2026)
 
 - **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`; the text delivered to the coder is unchanged. A review whose state is `APPROVED` is left out of the feedback; `COMMENTED` and `CHANGES_REQUESTED` reviews and inline comments are read as before.

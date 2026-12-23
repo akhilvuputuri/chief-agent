@@ -1,3 +1,10 @@
+# Pi 1.11.0 and the 5.6 coding models — first step tested, not yet released, 23 December 2026
+
+- **What ([journal 246](docs/journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the coding runtime pins Pi 1.11.0, whose catalogue lists `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. No host behaviour changes.
+- **State:** branch `chore/pi-1-11-and-5-6-coding-models`. Tested against stand-in servers. PR 596 (Pi coding on Gemini) is live in `cb0d8dd0`, without a worker image built from it.
+- **Next:** release; build the worker image; then pin it together with the Claude models of the coding configuration moving to 5.6 (the coder and reviewer in `config/coding-pi.json`, the reviewer alone in `config/coding.json`), once the gateway's model policy maps the new slugs.
+- **To confirm with the owner:** Opus 5.6 needs 30-day data retention on the Anthropic account unless the account is eligible for zero retention.
+
 # Gemini live behind Claude; moving to Opus 5.6 and Helium — 23 December 2026
 
 - **What ([journal 245](docs/journey/245-latest-models-and-gemini-fallback.md)):** Gemini is the live fallback behind Claude since PR 590's rollout (`355f3c27`); `model.routes` shows `geminiKey: true`. A real fallback was tested. This change moves the main, judge and standard roles to Claude Opus 5.6, maps Sonnet 5.6, and makes Gemini Helium Haiku's stand-in.

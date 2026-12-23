@@ -78,7 +78,7 @@ export function tools(
           return true;
         },
         // Stock find runs fd, which the box does not ship; Pi would download it at run time.
-        // Stock find's description (pi-coding-agent 1.10.0) says the pattern is relative to
+        // Stock find's description (pi-coding-agent 1.11.0) says the pattern is relative to
         // the search directory and that one without a slash matches file names at any depth;
         // like stock, a leading "./" is dropped.
         glob: async (given, root, { limit }) => {
@@ -247,7 +247,7 @@ function grep(
       const args = ["--json", "--line-number", "--color=never", "--hidden"];
       if (input.ignoreCase) args.push("--ignore-case");
       if (input.literal) args.push("--fixed-strings");
-      // As stock grep (pi-coding-agent 1.10.0): rg never matches a leading "./", so it is dropped.
+      // As stock grep (pi-coding-agent 1.11.0): rg never matches a leading "./", so it is dropped.
       if (input.glob)
         args.push("--glob", input.glob.replace(/^(!?)(?:\.\/)+/, "$1"));
       args.push("--glob", "!**/.git/**", "--glob", "!**/.env");

@@ -102,7 +102,7 @@ function catalogueModel(config: ModelConfig, family?: Family): ModelFactory {
           headers: {
             ...options?.headers,
             // Pi's cache warmer is the one caller that asks for a single output token
-            // (pi-ai 1.10.0, cache-warming.js `getCacheWarmingRequestOptions`, which
+            // (pi-ai 1.11.0, cache-warming.js `getCacheWarmingRequestOptions`, which
             // pi-coding-agent's core/cache-warmer.js `refresh` sends): agent turns and, since
             // Pi 1.4.0, compaction use the model's output limit (journals 192 and 203). It
             // warms only models whose catalogue entry has a prompt-cache lifetime, which the
