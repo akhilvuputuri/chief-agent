@@ -1,3 +1,24 @@
+## Claude Opus 5.6 and Gemini Helium (23 December 2026)
+
+- **Config.** `config/model-policy.json`:
+  - the main, judge and `standard` roles move to Claude Opus 5.6 (`claude-opus-5-6`, $4/$20);
+  - Sonnet 5.6 is mapped;
+  - Gemini Helium (`gemini-helium`, $1.50/$7.50) is Haiku 5.5's stand-in;
+  - the 5.5 mappings stay for the coding configuration.
+
+  `src/anthropic.ts` accepts both 5.6 models.
+
+- **Why.** The owner asked on 23 December for both providers' newest models. See [journal 245](journey/245-latest-models-and-gemini-fallback.md).
+- **Evidence before release.**
+  - One tiny request each to Opus 5.6 and Sonnet 5.6 from the production gateway, with the adapter's settings: HTTP 200.
+  - Both 5.6 slugs answered through OpenRouter.
+  - Helium passed a live check through Chief's adapter.
+- **Review.** Independent review (Claude Opus 5.5) approved head `86ac87e5`.
+- **Release.** [PR 598](https://github.com/akhilvuputuri/chief-agent/pull/598) merged as `c55ff340`; the `checks` (51366140216) and `release` (51367706472) runs succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file names `c55ff340`; the deployed policy has the new roles and stand-ins; `model.routes` shows `geminiKey: true`.
+- **Not measured.** A Chief turn on Opus 5.6.
+- **Owed.** Pi coding moves to the 5.6 models with Pi 1.11.0 in PR 601 and a later pin.
+
 ## Gemini is live as the fallback behind Claude (23 December 2026)
 
 - **Change.** `compose.yaml` passes `GEMINI_API_KEY` to the gateway (one line), through the reviewed operator rollout `scripts/deploy-gemini-key.py`. The key is in the host's private `.env`. `MODEL_PROVIDER` stays `anthropic`, so Claude still serves first and Gemini serves a call only after a Claude failure before any output.

@@ -1,3 +1,13 @@
+# Claude Opus 5.6 and Gemini Helium — released, 23 December 2026
+
+Live in `c55ff340` (PR 598, [journal 245](journey/245-latest-models-and-gemini-fallback.md)). The main, judge and standard roles are Claude Opus 5.6, Gemini Helium is Haiku's stand-in, and Gemini is the live fallback behind Claude.
+
+Next:
+
+- read the first Opus 5.6 calls in the logs;
+- Pi coding on 5.6 (PR 601, then the worker image pin);
+- the full switch to Gemini when the owner asks.
+
 # Outdated review comments are not redelivered, and an approval is not feedback — released, 23 December 2026
 
 Live in `c06bd3d7` ([PR 542](https://github.com/akhilvuputuri/chief-agent/pull/542), [journal 247](journey/247-outdated-review-comment-redelivered.md#release-closure--2026-12-23); numbered 242 until today). A squash of the reviewed head `dc977330`, approved by an independent review and green on CI. The release workflow's first run stopped at its "current main" guard, having been started for `b81b63b9`, no longer main's tip; the second run released `c06bd3d7`. The host's release file reads `c06bd3d7…` and the gateway was healthy 50 seconds after the restart.
