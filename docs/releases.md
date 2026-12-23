@@ -1,6 +1,6 @@
 ## The fixes from the December review of use (23 December 2026)
 
-A review of two weeks of use (9–23 December 2026) produced a ranked list of faults, and the owner approved fixing them on 23 December. Nine pull requests from it are live.
+A review of two weeks of use (9–23 December 2026) produced a ranked list of faults, and the owner approved fixing them on 23 December. Ten pull requests from it are live.
 
 | Change                                                                                                                                           | PR  | Merged as  | Reviewed head | Live in    | Release run (finished, UTC) |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | --- | ---------- | ------------- | ---------- | --------------------------- |
@@ -13,11 +13,13 @@ A review of two weeks of use (9–23 December 2026) produced a ranked list of fa
 | True tool descriptions; calendar and reminders held by Chief itself ([journal 251](journey/251-what-chief-is-told-about-its-tools.md))           | 615 | `d0c544b2` | `3d59f3a2`    | `d0c544b2` | 51388610177 (17:01)         |
 | The start of older history holds still for the prompt cache ([journal 253](journey/253-history-that-holds-still.md))                             | 612 | `244f30f7` | `0d69a9b2`    | `9f29830c` | 51391984055 (17:17)         |
 | Shadow decisions, the tool picker and `tools_load` removed ([journal 259](journey/259-remove-shadow-and-picker.md))                              | 617 | `32bf95f2` | `28c72b3b`    | `32bf95f2` | 51394406234 (17:28)         |
+| Small faults the reviews of the others left ([journal 260](journey/260-small-faults-the-reviews-left.md))                                        | 619 | `66013b22` | `76847acc`    | `66013b22` | 51396959405 (17:41)         |
 
+- **What PR 619 changed.** `open_loops` lists paused tasks of inactive watches and a second paused task of an active one. `/status` shows blocked watches. A refused helper report says where the quote is. Recent calendar cards have a stable order when their times tie, and a test that failed at random is fixed.
 - **Owner decisions, 23 December.** Effort is fixed at medium. Chief holds the calendar and reminder tools itself, which reverses part of the coordinator-only decision of 1 October. Chief saves to memory in the turn without asking first, and may schedule its own follow-ups in a foreground turn. Approval cards are unchanged.
 - **Review.** Each merged head was approved by an independent reviewer (a Claude Opus subagent that did not write the change, reading by SHA and running no tests). Changes were requested once on PRs 612 and 615 and twice on PR 607 before approval. Hosted CI passed on every merged head.
 - **Release.** Ordinary releases; no database or Compose change. Three merges did not go live by their own run, because `main` had moved and the release stops unless its commit is still the head: PR 608 (run 51381930084), PR 611 (run 51384858002) and PR 612 (run 51391768757). Each went live with the next release, as in the table.
-- **Host.** Reported by the operator session: after each release the host's release identifier was the "Live in" commit, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Host.** Reported by the operator session: after each release the host's release identifier was the "Live in" commit, the gateway was healthy, and there were no error-level log lines in the first minutes (for PR 619, the first minute; that host was read at about 17:55 UTC).
 - **Measured after release.** One thing, by a read-only query: the first check of the blocked watch recorded `blocked_by:<task id>`, where earlier checks had recorded `success` (n = 1).
 - **Not measured.** By about 17:45 UTC no owner conversation turn had happened since PR 608 went live, so fixed effort, cache reads, reads that run together, whole replies, the sign-in button, direct calendar tools and saving to memory in the turn have not been seen in production. The stock watch has only observations from outside its window. Each journal says what to check.
 - **To go back.** Revert the commit concerned; there is no migration to undo.

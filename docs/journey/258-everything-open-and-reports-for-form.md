@@ -78,9 +78,10 @@ One report also cited an approval ID as a ref "not found". The review took it fo
 - **Release.** Its own release, run 51384858002, stopped at the check that the commit is still the head of `main`, because `main` had moved. It went live in `91719cc1`, run 51385467901, which finished at 16:46 UTC on 23 December.
 - **Host.** Reported by the operator session, which read the host after the release: the release identifier was `91719cc1`, the gateway was healthy, and there were no error-level log lines in the first minutes.
 - **Not yet measured.** A production turn that calls `open_loops`, and refusals of helper reports. To check later: the comparison in [follow-up](#follow-up-and-next-iteration).
-- **Correction.** "`pausedTasks`: every paused task" above was wrong when written: a paused task that belongs to a watch no longer active is not listed. The review found it. PR 619, open when this was written, changes it.
+- **Correction.** "`pausedTasks`: every paused task" above was wrong when written: a paused task that belongs to a watch no longer active is not listed. The review found it. A second paused task of an active watch was missing too.
+- **Update, 24 December 2026 ([journal 260](260-small-faults-the-reviews-left.md)):** PR 619, live in `66013b22`, lists both, and says so where `/continue` would refuse the task. The tool's description now states the three-day limit on followed questions.
 - **Known, not built** (from the review): a quote with no ID that is short enough to match several calls takes the earliest one, which may be the wrong one; a card that has expired can still be described as waiting for the owner on an `awaiting_approval` task.
-- **Known, not built:** `blockedWatches` does not compare revisions. If a watch was revised after its task paused, it is shown as blocked with the offer to continue, which `/continue` refuses; cancelling works.
+- **Known, not built:** `blockedWatches` does not compare revisions. Confirming a revision of a watch while its investigation is queued or running pauses that task, which then blocks the revised watch. The watch is shown with the offer to continue, which `/continue` refuses; cancelling works.
 
 ## Follow-up and next iteration
 
