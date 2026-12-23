@@ -18,6 +18,17 @@ const day = (now: Date) =>
   }).format(now);
 const hash = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
+/**
+ * A candidate `c` an investigation may take. Every unread message, event or parcel change
+ * counts, but a schedule slot only says "it is time to look", so only the newest one does:
+ * older slots stay as records and never start a run of their own.
+ */
+const ELIGIBLE = `c.task_id IS NULL AND (c.source_key NOT LIKE 'schedule:%' OR NOT EXISTS(
+  SELECT 1 FROM responsibility_candidates n WHERE n.responsibility_id=c.responsibility_id AND n.revision=c.revision
+  AND n.source_key LIKE 'schedule:%' AND n.source_key>c.source_key))`;
+/** One investigation at a time per watch `r`; a paused one waits for the owner. */
+const UNFINISHED = `EXISTS(SELECT 1 FROM responsibility_investigations i JOIN work_tasks t ON t.id=i.task_id
+  WHERE i.responsibility_id=r.id AND t.status NOT IN ('done','cancelled'))`;
 type Change = { key: string; payload: any };
 /** Cheap source checks have no model dependency. Work and sends remain separate. */
 export class ResponsibilityWorker {
@@ -120,7 +131,7 @@ export class ResponsibilityWorker {
       // Budget rollover can make a queued batch runnable even when no source is due.
       const owners = (
         await this.db.query(
-          `SELECT DISTINCT c.user_id FROM responsibility_candidates c JOIN responsibilities r ON r.id=c.responsibility_id AND r.revision=c.revision WHERE r.status='active' AND c.task_id IS NULL LIMIT 20`,
+          `SELECT DISTINCT c.user_id FROM responsibility_candidates c JOIN responsibilities r ON r.id=c.responsibility_id AND r.revision=c.revision WHERE r.status='active' AND ${ELIGIBLE} AND NOT ${UNFINISHED} LIMIT 20`,
         )
       ).rows;
       for (const { user_id } of owners)
@@ -259,12 +270,16 @@ export class ResponsibilityWorker {
       ];
       next = following as Date;
     }
+    // While an earlier investigation is paused nothing can launch, so this check did not do its
+    // job: it is recorded as blocked by that task, never as a success. What a source reported is
+    // still saved; another schedule slot would say nothing new, so none is added.
     await this.db.query(
       `WITH live AS (SELECT t.id FROM responsibility_triggers t JOIN responsibilities r ON r.id=t.responsibility_id AND r.revision=t.revision WHERE t.id=$1 AND t.lease=$2 AND r.status='active' FOR UPDATE OF t),
+      blocked AS (SELECT w.id FROM responsibility_investigations i JOIN work_tasks w ON w.id=i.task_id WHERE i.responsibility_id=$4 AND w.status='paused' ORDER BY i.created_at LIMIT 1),
       saved AS (INSERT INTO responsibility_candidates(id,user_id,responsibility_id,revision,source_key,payload)
-        SELECT gen_random_uuid(),$3,$4,$5,c->>'key',c->'payload' FROM jsonb_array_elements($6::jsonb)c,live ON CONFLICT DO NOTHING RETURNING id),
-      checked AS (INSERT INTO responsibility_checks(id,user_id,trigger_id,outcome,candidates) SELECT gen_random_uuid(),$3,$1,'success',(SELECT count(*) FROM saved) FROM live)
-      UPDATE responsibility_triggers SET cursor=$7::jsonb,next_check=$8,last_check=$9,last_success=$9,health='healthy',lease=NULL,lease_until=NULL WHERE id=$1 AND EXISTS(SELECT 1 FROM live)`,
+        SELECT gen_random_uuid(),$3,$4,$5,c->>'key',c->'payload' FROM jsonb_array_elements($6::jsonb)c,live WHERE NOT ($10::boolean AND EXISTS(SELECT 1 FROM blocked)) ON CONFLICT DO NOTHING RETURNING id),
+      checked AS (INSERT INTO responsibility_checks(id,user_id,trigger_id,outcome,candidates) SELECT gen_random_uuid(),$3,$1,COALESCE((SELECT 'blocked_by:'||id FROM blocked),'success'),(SELECT count(*) FROM saved) FROM live)
+      UPDATE responsibility_triggers SET cursor=$7::jsonb,next_check=$8,last_check=$9,last_success=CASE WHEN EXISTS(SELECT 1 FROM blocked) THEN last_success ELSE $9 END,health='healthy',lease=NULL,lease_until=NULL WHERE id=$1 AND EXISTS(SELECT 1 FROM live)`,
       [
         t.id,
         lease,
@@ -275,6 +290,7 @@ export class ResponsibilityWorker {
         JSON.stringify(cursor),
         next,
         now,
+        t.kind === "schedule",
       ],
     );
   }
@@ -306,16 +322,16 @@ export class ResponsibilityWorker {
         `WITH owner_lock AS (SELECT id FROM users WHERE id=$1 FOR UPDATE),
       selected AS (SELECT r.*,v.spec FROM responsibilities r JOIN responsibility_revisions v ON v.responsibility_id=r.id AND v.revision=r.revision,owner_lock
         WHERE r.user_id=$1 AND r.status='active' AND (v.spec->>'expiresAt' IS NULL OR (v.spec->>'expiresAt')::timestamptz>$4)
-        AND EXISTS(SELECT 1 FROM responsibility_candidates c WHERE c.responsibility_id=r.id AND c.revision=r.revision AND c.task_id IS NULL)
-        AND NOT EXISTS(SELECT 1 FROM responsibility_investigations i JOIN work_tasks t ON t.id=i.task_id WHERE i.responsibility_id=r.id AND t.status NOT IN ('done','cancelled'))
+        AND EXISTS(SELECT 1 FROM responsibility_candidates c WHERE c.responsibility_id=r.id AND c.revision=r.revision AND ${ELIGIBLE})
+        AND NOT ${UNFINISHED}
         AND (SELECT count(*) FROM responsibility_investigations i WHERE i.user_id=$1 AND (i.created_at AT TIME ZONE 'Asia/Singapore')::date=$2::date)<25
         AND (SELECT count(*) FROM responsibility_investigations i WHERE i.responsibility_id=r.id AND (i.created_at AT TIME ZONE 'Asia/Singapore')::date=$2::date)<6
-        ORDER BY (SELECT min(created_at) FROM responsibility_candidates c WHERE c.responsibility_id=r.id AND c.task_id IS NULL) LIMIT 1 FOR UPDATE OF r),
+        ORDER BY (SELECT min(created_at) FROM responsibility_candidates c WHERE c.responsibility_id=r.id AND ${ELIGIBLE}) LIMIT 1 FOR UPDATE OF r),
       task AS (INSERT INTO work_tasks(id,user_id,objective,request,status,budget_initialized,budget_ms,budget_models,budget_tools,delivery_context)
         SELECT $3,$1,'Monitoring: '||(spec->>'title'),'Investigate the saved responsibility and exact candidate changes. Record responsibility_report then finish.','queued',true,300000,10,30,'{"source":"responsibility"}' FROM selected RETURNING id),
       v AS (INSERT INTO work_revisions(task_id,revision,request,objective) SELECT $3,1,'Investigate saved responsibility','Monitoring: '||(spec->>'title') FROM selected,task),
       i AS (INSERT INTO responsibility_investigations(task_id,user_id,responsibility_id,revision) SELECT $3,$1,s.id,s.revision FROM selected s,task RETURNING task_id),
-      batch AS (SELECT c.id FROM responsibility_candidates c,selected s WHERE c.responsibility_id=s.id AND c.revision=s.revision AND c.task_id IS NULL ORDER BY c.created_at,c.id LIMIT (SELECT CASE WHEN spec ? 'calendar' THEN 1 ELSE 30 END FROM selected))
+      batch AS (SELECT c.id FROM responsibility_candidates c,selected s WHERE c.responsibility_id=s.id AND c.revision=s.revision AND ${ELIGIBLE} ORDER BY c.created_at,c.id LIMIT (SELECT CASE WHEN spec ? 'calendar' THEN 1 ELSE 30 END FROM selected))
       UPDATE responsibility_candidates SET task_id=$3 WHERE id IN (SELECT id FROM batch) AND EXISTS(SELECT 1 FROM i) RETURNING id`,
         [user, day(now), task, now],
       ),

@@ -870,10 +870,17 @@ export class StockMonitor {
               // text — sees the selected session's timestamp, not the
               // regular quote's, so a pre/post-market alert lands on the
               // trading date its price actually belongs to.
-              const basis = { ...q, price, quoteTime: basisTime };
+              // Before the open the provider's daily bar is still the last session's: its
+              // close is the previous close, and its `previous_close` is one session older.
+              const prevClose =
+                useExtended &&
+                q.tradingDate &&
+                q.tradingDate < zoned(basisTime, item.exchange_timezone).date
+                  ? q.price
+                  : q.prevClose;
+              const basis = { ...q, price, prevClose, quoteTime: basisTime };
               const verdict = this.evaluate(item, {
-                ...q,
-                price,
+                ...basis,
                 providerChangePct: providerPct,
               });
               if (verdict.decision) {
@@ -903,7 +910,7 @@ export class StockMonitor {
               // level directly so boundary math is exact.
               if (
                 price <
-                q.prevClose * (1 - (item.drop_pct ?? item.eff_drop) / 100)
+                prevClose * (1 - (item.drop_pct ?? item.eff_drop) / 100)
               ) {
                 // The owner may have paused the item or the whole feature while
                 // the quote request was in flight — recheck before enqueueing.

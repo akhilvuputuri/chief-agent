@@ -77,3 +77,7 @@ The remaining cloud/local gap is operator-mediated schema installation and activ
 > **Update, 8 December 2026 ([journal 235](journey/235-a-restart-keeps-a-watchs-check.md)):** built and tested, not yet released: a restart no longer pauses an investigation that had been launched and had not begun. It stays queued and runs afterwards, so the watch is not stopped. An investigation that was running is paused as before, with the notice to continue or cancel.
 
 > **Update, 8 December 2026 (released):** live in `797064a2` (PR 580, [journal 235](journey/235-a-restart-keeps-a-watchs-check.md)). Not yet seen in production.
+
+> **Update, 23 December 2026 ([journal 256](journey/256-watches-that-could-not-fire.md)):** a paused investigation still stops its watch from starting another, and is still never resumed automatically, but the watch now says so. Checks made meanwhile are recorded as `blocked_by:<task id>`, not `success`, and do not advance the last success. `responsibility_list` and `responsibility_history` return `health` (`healthy`, `degraded` or `blocked`) and `blocked_by` (the paused task, its pause reason and when it started), and the Mini App shows it. `blockedWatches` in `src/responsibilities.ts` lists an owner's blocked watches. `degraded` still describes sources only.
+>
+> A blocked watch adds no further schedule slots, and only the newest slot of a schedule can start an investigation. Mail, meetings and parcel changes found while blocked are still saved and investigated later. Continuing or cancelling the paused task clears the block.

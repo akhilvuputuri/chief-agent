@@ -233,7 +233,9 @@ export class TwelveDataProvider implements MarketDataProvider {
     const body = await this.get("/quote", {
       symbol: refs.map((r) => r.symbol).join(","),
       mic_code: mic,
-      interval: "1min",
+      // No `interval`: `previous_close` and `percent_change` describe the bar before the
+      // requested interval, so only the default (1day) gives the previous trading day's
+      // close. Freshness is unaffected: rowToQuote reads `last_quote_at`.
       ...(opts.extended ? { prepost: "true" } : {}),
     });
     const rows: any[] = body?.symbol

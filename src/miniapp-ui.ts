@@ -645,7 +645,15 @@ async function responsibilities(id?: string, offset = 0) {
     const section = el("section", undefined, "block");
     section.append(
       el("h2", r.spec.title),
-      el("p", r.status + (r.degraded ? " · source degraded" : ""), "muted"),
+      el(
+        "p",
+        r.status +
+          (r.blocked_by
+            ? ` · blocked: investigation ${r.blocked_by.taskId} is paused; continue or cancel it`
+            : "") +
+          (r.degraded ? " · source degraded" : ""),
+        "muted",
+      ),
       el("p", r.spec.outcome),
       el("p", r.understanding || "No finding yet."),
     );
