@@ -55,6 +55,37 @@ No database or Compose change. Independent review: pending.
 - **Not verified:** a call to the real agentwatch, with its real sizes and times; whether the model picks the tool and reads the figures correctly for the owner's questions; that the running turn appears in `/api/traces` with its finished calls, which is read from the code of both sides.
 - **What the figures leave out:** coding jobs, a few small direct model calls and embeddings ([tracing](../tracing.md#spans)), and the server.
 
+### Release closure — 23 December 2026
+
+[PR 597](https://github.com/akhilvuputuri/chief-agent/pull/597), approved head `878116b1` (independent review, Claude Opus: **approve**, no defects), merged as `b81b63b9`, live since `c06bd3d7` (release run 51365098445; that commit also carries PR 542). Read back from the host afterwards: `RELEASE` is `c06bd3d7` and the gateway is healthy. The tool has not been called in production yet: no owner turn had asked a cost question when this was written, so everything about its use is still tested, not measured.
+
+The "Daily cost" monitor's limit was changed on the live agentwatch the same day, from $5 to $20, through its API; its window, service and other settings are unchanged.
+
+Reviewer's notes, not changed:
+
+- The `/api/auth/` check reads the path before it is decoded, so a percent-encoded form reaches the GET session-status route. Login and logout are POST and stay out of reach.
+- The tool's description names coding jobs as untraced. `docs/tracing.md` also lists Jev decisions, other small direct model calls and embeddings, which `calls_without_cost` does not count, so totals run slightly low.
+- "Kept for about an hour" is a minimum for a saved answer: files are pruned only when a later shell command runs.
+- An unreachable agentwatch or a timeout comes back as not retryable, so the automatic retry for transient reads is skipped; the reason still reaches the model.
+
+### Measured the same day: what the older history in a prompt is made of
+
+Read-only, with Chief's own `HistoryStore.recent` on production data, sizes only, after the owner turn of 15:08 UTC. The older history it returned, which is everything before the latest owner message, held 124 messages and 185,047 characters and reached back 9 owner messages:
+
+| Part of older history                              | Messages | Characters | Share |
+| -------------------------------------------------- | -------- | ---------- | ----- |
+| Tool results already shortened to excerpts         | 22       | 78,876     | 43%   |
+| Arguments of Chief's tool calls                    | 42       | 28,893     | 16%   |
+| Tool results kept whole, 1,800 characters or fewer | 35       | 27,445     | 15%   |
+| Tool results kept whole, over 1,800 characters     | 7        | 18,433     | 10%   |
+| Chief's own text                                   | 51       | 12,077     | 7%    |
+| Wrappers of those tool calls                       | 42       | 10,211     | 6%    |
+| The owner's messages                               | 9        | 8,575      | 5%    |
+
+So about nine tenths of the older history (journal 211's allowance) is tool results, tool-call arguments and their wrappers, and about one tenth is what was said. A shortened result still takes about 3,600 characters on average, because its envelope keeps up to 24 references beside 1,800 characters of excerpts; `gmail_search` results are 65,734 characters of the older history. The seven results kept whole over 1,800 characters all carry a read reference and are between 2,067 and 3,170 characters: `compactToolGroup` in `src/context-continuity.ts` leaves a result whole when its envelope would be no smaller. The latest exchange, 12 messages and 22,113 characters, is returned beside the older history and shortened later, in `src/context.ts`; it is not in the table.
+
+The `context.selected` event of the 15:08 turn's first call gives the whole prompt: 350,405 characters, of which older history 174,834, tools 76,087 (84 tools), memories 22,524, runtime context 21,060, instructions 11,101 and summary 8,350.
+
 ## Follow-up and next iteration
 
 - After release, ask Chief the three questions above and compare each answer with agentwatch's own page.
