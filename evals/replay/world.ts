@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { Assistant } from "../../src/agent.js";
 import type { Delivery } from "../../src/answer.js";
 import { readConfig } from "../../src/config.js";
+import { CalendarActions } from "../../src/calendar-actions.js";
 import { CustomAgent } from "../../src/custom-agent.js";
 import { ensureUser, type Database } from "../../src/db.js";
 import {
@@ -59,6 +60,8 @@ export type WorldOptions = {
   topics?: boolean;
   /** Offer watches, whose proposals reach the owner as cards with buttons. */
   watches?: boolean;
+  /** Offer calendar drafts against a stand-in calendar that keeps what is created. */
+  calendar?: boolean;
 };
 
 export type World = Awaited<ReturnType<typeof world>>;
@@ -131,11 +134,25 @@ export async function world(
   const responsibilities = options.watches
     ? new Responsibilities(db, {})
     : undefined;
+  const created: { title: string }[] = [];
+  const calendarActions = options.calendar
+    ? new CalendarActions(
+        db,
+        {
+          create: async (_user: string, id: string, draft: any) => {
+            created.push(draft);
+            return { id: id.replaceAll("-", "") } as any;
+          },
+          findCreated: async () => null,
+        },
+        OWNER,
+      )
+    : undefined;
   const tools = new JobTools(
     db,
     web,
     // gmail … media: collaborators the scenarios do not use (the order is src/main.ts's).
-    ...([undefined, undefined, undefined, undefined, undefined] as const),
+    ...([undefined, undefined, undefined, calendarActions, undefined] as const),
     ...([
       undefined,
       undefined,
@@ -197,6 +214,7 @@ export async function world(
       shellHome: true,
       toolBridge: true,
       ...(responsibilities ? { responsibilities: true } : {}),
+      ...(calendarActions ? { calendar: true } : {}),
     },
     // The gateway's defaults (src/config.ts).
     { ms: 900000, models: 40, tools: 100 },
@@ -372,6 +390,8 @@ export async function world(
     home,
     feed,
     seen,
+    /** With `options.calendar`: the events created so far. */
+    created,
     count,
     /** Model calls made so far, by Chief and its helpers. */
     modelCalls: () => calls,

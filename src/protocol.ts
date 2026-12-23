@@ -113,6 +113,7 @@ export const browserAction = z
       "scroll",
       "back",
       "wait",
+      "eval",
       "print",
       "screenshot",
       "download",
@@ -142,6 +143,8 @@ export const browserAction = z
     direction: z.enum(["up", "down", "left", "right"]).optional(),
     pixels: z.number().int().min(1).max(10_000).optional(),
     ms: z.number().int().min(1).max(10_000).optional(),
+    // eval: the JavaScript to run in the page.
+    js: z.string().min(1).max(8000).optional(),
     paper: z.enum(["A4", "Letter", "Legal", "A3", "A5", "Tabloid"]).optional(),
     landscape: z.boolean().optional(),
     marginMm: z.number().min(0).max(50).optional(),

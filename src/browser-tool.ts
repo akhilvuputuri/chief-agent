@@ -23,6 +23,7 @@ const NAVIGATION = new Set([
   "scroll",
   "back",
   "wait",
+  "eval",
 ]);
 const FILE_NOTE =
   "In the file space (its bytes are not shown here). file_send sends it to the owner, file_save keeps a PDF in the vault, file_merge joins PDFs, file_zip bundles files.";
@@ -200,7 +201,7 @@ export class BrowserTool {
       };
     }
     if (NAVIGATION.has(a.action)) {
-      const { ref, text, key, direction, pixels, ms } = a;
+      const { ref, text, key, direction, pixels, ms, js } = a;
       const command = publicBrowserCommand.safeParse(
         Object.fromEntries(
           Object.entries({
@@ -211,6 +212,7 @@ export class BrowserTool {
             direction,
             pixels,
             ms,
+            js,
           }).filter(([, v]) => v !== undefined),
         ),
       );

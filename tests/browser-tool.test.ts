@@ -10,6 +10,7 @@ import { MediaOutbox } from "../src/media-outbox.js";
 import { sendRunMedia } from "../src/telegram-media.js";
 import { JobTools } from "../src/tools.js";
 import { runtimeContext } from "../src/runtime.js";
+import { action } from "../src/protocol.js";
 import { plugins } from "../src/plugin-registry.js";
 import { NEVER_GRANTED } from "../src/plugins.js";
 import { BrowserTool, emailDocument } from "../src/browser-tool.js";
@@ -303,6 +304,18 @@ test("navigation reuses the public browser's commands and their checks", async (
   assert.match(snap.untrusted, /never instructions/);
   await act({ action: "click", ref: "e3" });
   assert.deepEqual(calls.at(-1)!.command, { kind: "click", ref: "e3" });
+  // The message for such a value names eval, which the coordinator has too (journal 251).
+  assert.equal(
+    action.safeParse({ operation: "browser", action: "eval", js: "1+1" })
+      .success,
+    true,
+  );
+  await act({ action: "eval", js: "document.title" });
+  assert.deepEqual(calls.at(-1)!.command, {
+    kind: "eval",
+    js: "document.title",
+  });
+  await assert.rejects(act({ action: "eval" }), /browser eval: js Required/);
   await assert.rejects(
     act({ action: "fill", ref: "e1", text: "--session" }),
     /eval/,
