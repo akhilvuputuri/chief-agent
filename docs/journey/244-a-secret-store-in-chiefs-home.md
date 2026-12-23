@@ -122,3 +122,21 @@ Asked: "May Chief have the secret store in draft PR 600?" The owner answered: "Y
 > - **Ignore line.** `/.secrets/` was added to the home's `.gitignore` by hand in the same step (the host would have added it at the next snapshot). `git check-ignore` confirms the file is ignored.
 > - **Still not verified:** `/secret` in real Telegram. No tool uses the key yet.
 > - **Next.** The line above is corrected: the owner does not need to send the key. They start a new Google Maps coding job, and nothing in Chief reads the key until that job's change is merged.
+
+## Follow-up — 24 December 2026
+
+- **Found** by the independent reviewer of PR 607, and confirmed on `91719cc1`:
+  - A call a command makes through the tool bridge (`chief tool NAME '{…}'`, `bridgeCall` in `src/agent.ts`) stored its arguments in `runtime_calls`, and from there in the trace export, with no redaction.
+  - A script that read a key from `~/.secrets` and passed it in an argument (say, a URL with `?key=…` given to a web tool) put the value in the database.
+  - The stored result could echo it back the same way.
+  - A key the script had written into `~/.secrets` itself was not yet registered for redaction, because registration happened only at start-up and as each turn starts.
+- **Fix.** Only the stored copies change; the tool still gets the real arguments and the command the real result.
+  - A bridge call first registers every value in the store (`registerAll`).
+  - Its stored arguments then pass through `scrubTrace(redactSecretValues(…))`, as shell output does.
+  - Its stored result has every registered value replaced (`redactSecretValuesIn`).
+  - Failure text already went through `toolError`, which redacts.
+  - The trace export gets the same redacted copies, because `beginCall` and `endCall` pass them on.
+- **Test.** `tests/tool-bridge.test.ts`: a command writes a synthetic key into `~/.secrets`, then passes it in a `chief tool web_search` argument to a tool that echoes it. The tool receives the real value; no table holds it. The test fails on `91719cc1`.
+- **Review of this fix (PR 616), same day.** The first version rebuilt a stored result key by key, which turned a date into an empty object: a tool whose result holds database timestamps (`job_list`, for one) would have stored `created_at: {}`. The result is now put through JSON first, so a date is stored as its ISO string as before and only a secret value is replaced; a test covers a date and a buffer.
+- **Not covered.** The model's own calls (`src/custom-agent.ts`) are stored as before: the model never sees a value, because shell output is redacted. A value under 12 characters is still not redacted.
+- **Status.** Tested, not yet released.

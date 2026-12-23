@@ -70,6 +70,26 @@ export function redactSecretValues(text: string) {
   return text;
 }
 
+/**
+ * A copy of a value, as JSON would store it, with every recorded secret value replaced in
+ * each string. The value is put through JSON first, so a Date is its ISO string and a Buffer
+ * its JSON form, as they are when stored without redaction; walking the object itself would
+ * turn a Date into an empty object.
+ */
+export function redactSecretValuesIn(value: unknown): unknown {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") return redactSecretValues(v);
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object")
+      return Object.fromEntries(
+        Object.entries(v).map(([k, item]) => [k, walk(item)]),
+      );
+    return v;
+  };
+  const text = JSON.stringify(value);
+  return text === undefined ? value : walk(JSON.parse(text));
+}
+
 /** For tests. */
 export function clearSecretValues() {
   values.clear();
