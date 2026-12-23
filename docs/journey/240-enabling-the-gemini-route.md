@@ -1,7 +1,7 @@
 # 240 — What does it take to let production Chief use the Gemini route?
 
 Work date: 13 December 2026. Written: 13 December 2026.
-Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. It changes `compose.yaml`, so it ships only through the reviewed operator rollout in [model providers](../model-providers.md#gemini-key-rollout-procedure). `BASE` in the rollout script is unset on purpose: it is set to the live release SHA in a reviewed commit just before merging.
+Status: rolled out 23 December 2026 (`355f3c27`, PR 590); Gemini is live as the fallback behind Claude. Earlier: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. It changes `compose.yaml`, so it ships only through the reviewed operator rollout in [model providers](../model-providers.md#gemini-key-rollout-procedure). `BASE` in the rollout script is unset on purpose: it is set to the live release SHA in a reviewed commit just before merging.
 
 ## User-visible problem and preceding iteration
 
@@ -37,6 +37,15 @@ Status: prepared; not merged; not rolled out. Branch `ops/gemini-key-rollout`. I
 Offline tests only (above). Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API (the list in [journal 239](239-gemini-direct-provider.md#verification-and-outcome)); the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
 
 > **Update, 13 December 2026:** the live check is done ([journal 239](239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. What remains before merging: the owner's key in the host `.env`, `BASE` set to the live release, and independent review.
+
+### Release closure — 2026-12-23
+
+[PR 590](https://github.com/akhilvuputuri/chief-agent/pull/590) merged as `355f3c27` after the independent review (Claude Opus 5.5) approved head `3754d452` with no required fix, and every check on that head passed. `BASE` was `cb0d8dd0`, the host's `RELEASE` after PR 596's automatic release.
+
+- **Rollout:** the archive of the exact merge commit and the merged script went to the host. The uploaded script's SHA-256 matched the merged file (`3106cf71…`). `sudo python3 /tmp/deploy-gemini-key.py /tmp/gemini-release.tar 355f3c27…` printed `{"deployed": "355f3c27…", "healthy": true, "geminiKey": "configured"}`. The uploaded files were then removed.
+- **On the host:** `RELEASE` is `355f3c27`, `/healthz` is ok, the gateway container has a non-empty `GEMINI_API_KEY` (presence only), and `model.routes` shows `geminiKey: true`. Every Claude role is still first on `anthropic-direct`, and there were no warn or error lines after the start.
+- **Later releases:** the automatic `checks` (51359897374) and `release` (51360864697) runs for `355f3c27` succeeded, so the installed Compose file is accepted.
+- **A real fallback** from Anthropic to Gemini, and on to OpenRouter, was then tested from a development machine ([journal 243](243-latest-models-and-gemini-fallback.md)).
 
 ## Follow-up and next iteration
 

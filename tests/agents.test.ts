@@ -324,7 +324,7 @@ test("model tiers map to reviewed model IDs and fall back to the main model with
   });
   assert.deepEqual(resolveAgentModel("standard", "main/model", policy), {
     tier: "standard",
-    model: "anthropic/claude-opus-5.5",
+    model: "anthropic/claude-opus-5.6",
   });
   assert.throws(
     () => resolveAgentModel("strong", "main/model", policy),
@@ -422,7 +422,7 @@ test("a domain agent runs on its tier and effort, writes under its own run, and 
     assert.equal(result.approvals[0].operation, "job_delete");
     assert.deepEqual(result.model, {
       tier: "standard",
-      id: "anthropic/claude-opus-5.5",
+      id: "anthropic/claude-opus-5.6",
     });
     assert.equal(result.effort, "high");
     return text("Deleting the Acme role needs your approval.");
@@ -482,7 +482,7 @@ test("a domain agent runs on its tier and effort, writes under its own run, and 
     assert.notEqual(approval.run_id, approval.parent);
     assert.deepEqual(
       used.filter((u) => u.who === "agent").map((u) => [u.model, u.effort])[0],
-      ["anthropic/claude-opus-5.5", "high"],
+      ["anthropic/claude-opus-5.6", "high"],
     );
     assert(
       used

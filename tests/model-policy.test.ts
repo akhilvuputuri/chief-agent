@@ -72,11 +72,12 @@ test("reviewed policy price ceilings replace the environment's, and stay bounded
   );
   // The bundled policy names a main model whose listed price fits its own ceilings.
   const bundled = readModelPolicy();
-  assert.equal(bundled.main, "anthropic/claude-opus-5.5");
+  assert.equal(bundled.main, "anthropic/claude-opus-5.6");
   // The judge was another family so it would not grade its own work. On 11 November 2026 the
-  // owner chose Opus 5.5, the main and learner model, for its judgement (journal 164). Without
-  // one in the policy it uses the standard tier.
-  assert.equal(resolveJudgeModel("main/model"), "anthropic/claude-opus-5.5");
+  // owner chose Opus 5.5, the main and learner model, for its judgement (journal 164); it moved
+  // to Opus 5.6 with the main model on 23 December 2026 (journal 243). Without one in the
+  // policy it uses the standard tier.
+  assert.equal(resolveJudgeModel("main/model"), "anthropic/claude-opus-5.6");
   // The cross-check of a nightly sample is another family than the judge, or it checks
   // nothing the judge's own repeats do not; without one in the policy there is none.
   assert.equal(resolveJudgeSecondModel(), "openai/gpt-6.1-sol");
@@ -117,6 +118,23 @@ test("reviewed policy price ceilings replace the environment's, and stay bounded
 
 test("the reviewed Anthropic map lists native IDs and first-party prices, and nothing is derived", () => {
   const bundled = readModelPolicy();
+  // Opus 5.6 and Sonnet 5.6, released 21 December 2026, at the 5.5 prices (journal 243).
+  assert.deepEqual(
+    resolveAnthropicModel("anthropic/claude-opus-5.6", bundled),
+    {
+      nativeModel: "claude-opus-5-6",
+      prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+      fallback: true,
+    },
+  );
+  assert.deepEqual(
+    resolveAnthropicModel("anthropic/claude-sonnet-5.6", bundled),
+    {
+      nativeModel: "claude-sonnet-5-6",
+      prices: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+      fallback: true,
+    },
+  );
   assert.deepEqual(
     resolveAnthropicModel("anthropic/claude-opus-5.5", bundled),
     {
@@ -243,28 +261,32 @@ test("the reviewed Gemini map names native IDs, prices and stand-ins, and reject
     ...neon,
     standIn: false,
   });
-  // Every Claude model the policy uses has a Gemini stand-in: Neon for Opus and Sonnet,
-  // the cheaper Hydrogen for Haiku (owner, 13 December 2026).
-  const hydrogen = {
-    servedModel: "google/gemini-4-hydrogen",
-    nativeModel: "gemini-4-hydrogen",
+  // Every Claude model the policy uses has a Gemini stand-in: Neon for Opus and Sonnet, the
+  // cheaper Hydrogen for Haiku (owner, 13 December 2026), and since 23 December 2026 Helium,
+  // the newer Gemini model at Hydrogen's price (journal 243).
+  const helium = {
+    servedModel: "google/gemini-helium",
+    nativeModel: "gemini-helium",
     prices: { input: 1.5, output: 7.5, cacheRead: 0.075 },
     fallback: true,
   };
-  assert.deepEqual(resolveGeminiModel("google/gemini-4-hydrogen", bundled), {
-    ...hydrogen,
+  assert.deepEqual(resolveGeminiModel("google/gemini-helium", bundled), {
+    ...helium,
     standIn: false,
   });
   for (const slug of [
     bundled.main!,
     bundled.judge!,
     ...Object.values(bundled.agents!.tiers),
+    "anthropic/claude-sonnet-5.6",
+    // Still mapped: the coding configuration names them until it moves to 5.6.
+    "anthropic/claude-opus-5.5",
     "anthropic/claude-sonnet-5.5",
   ])
     assert.deepEqual(
       resolveGeminiModel(slug, bundled),
       {
-        ...(slug === "anthropic/claude-haiku-5.5" ? hydrogen : neon),
+        ...(slug === "anthropic/claude-haiku-5.5" ? helium : neon),
         standIn: true,
       },
       slug,

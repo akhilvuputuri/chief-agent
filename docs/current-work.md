@@ -1,3 +1,9 @@
+# Gemini live behind Claude; moving to Opus 5.6 and Helium — 23 December 2026
+
+Gemini is live as the fallback since PR 590's rollout (`355f3c27`, [journal 240](journey/240-enabling-the-gemini-route.md)). A real fallback from Claude to Gemini, and on to OpenRouter, was tested from a development machine ([journal 243](journey/243-latest-models-and-gemini-fallback.md)). In this change, not yet merged: Opus 5.6 for the main, judge and standard roles, Sonnet 5.6 mapped, and Gemini Helium as Haiku's stand-in.
+
+Next: review and release; read the first Opus 5.6 calls in the logs. Pi coding moves to Pi 1.11.0 and the 5.6 models in its own change, with the worker image pin owed since PR 596. The full switch to Gemini (`MODEL_PROVIDER` `gemini`) waits for the owner.
+
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 
 Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
