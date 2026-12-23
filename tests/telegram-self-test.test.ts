@@ -5,6 +5,11 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { scenarios } from "../evals/replay/scenarios.js";
 import { OWNER, world } from "../evals/replay/world.js";
+import { Gathering } from "../src/gathering/controller.js";
+import { action } from "../src/gathering/schema.js";
+import { GatheringBrowsers } from "../src/gathering/sessions.js";
+import { FileVault } from "../src/gathering/vault.js";
+import { sendBrowserSignIn } from "../src/telegram.js";
 
 // Chief's own Telegram code against a stand-in Bot API (evals/replay/fake-telegram.ts): a
 // scripted owner sends messages and files and taps buttons over HTTP, as Telegram would
@@ -264,6 +269,216 @@ test("self-test: /secret stores a key, deletes the message, and the value is in 
   } finally {
     setOpsSink(previous);
     clearSecretValues();
+    await w.close();
+  }
+});
+
+test("self-test: a long reply reaches the owner whole, its last line included", async () => {
+  const w = await world(
+    scripted([
+      say("Here is the plan. " + "step ".repeat(1500) + "Which day suits you?"),
+    ]) as any,
+    undefined,
+    { telegram: true },
+  );
+  try {
+    await w.ask("Plan it.");
+    const shown = w.telegram!.owner.sees();
+    assert.ok(shown.length > 1);
+    assert.match(shown[0]!.text, /^Here is the plan\./);
+    assert.match(shown.at(-1)!.text, /Which day suits you\?$/);
+    for (const s of shown) assert.ok(s.text.length <= 4096);
+    assert.equal(
+      shown
+        .map((s) => s.text)
+        .join("")
+        .match(/step/g)!.length,
+      1500,
+    );
+    assert.deepEqual(
+      shown.flatMap((s) => s.buttons),
+      [],
+    );
+  } finally {
+    await w.close();
+  }
+});
+
+test("self-test: a browser sign-in reaches the owner as a button that opens the sign-in view, from a turn and from background work", async () => {
+  const w = await world(scripted() as any, undefined, {
+    telegram: true,
+    topics: true,
+  });
+  try {
+    const tg = w.telegram!;
+    const key = Buffer.alloc(32, 7);
+    let fail = false;
+    const browsers = new GatheringBrowsers(
+      w.db,
+      key,
+      {
+        call: async (_user, id, command) =>
+          command.kind === "open"
+            ? {
+                sessionId: id,
+                snapshotId: randomUUID(),
+                origin: "https://billing.example.com",
+                path: "/",
+                needsOwner: true,
+                links: [],
+                invoiceDates: [],
+                notice: "Login page",
+              }
+            : {},
+      },
+      async (user, session) => {
+        if (fail) throw new Error("synthetic Telegram failure");
+        await sendBrowserSignIn(
+          tg.bot,
+          w.db,
+          "https://chief.example.com",
+          user,
+          session,
+        );
+      },
+    );
+    const gather = new Gathering(
+      w.db,
+      new FileVault(w.db, key),
+      undefined,
+      browsers,
+    );
+    const call = async (run: string, input: object) =>
+      (await gather.call(OWNER, run, action.parse(input))) as any;
+    const run = randomUUID();
+    await w.db.query(
+      "INSERT INTO work_turns(run_id,user_id,request) VALUES($1,$2,'Get my invoice')",
+      [run, OWNER],
+    );
+    const c = await call(run, {
+      operation: "gather_start",
+      requestKey: randomUUID(),
+      objective: "Get the invoice",
+      targets: [
+        {
+          key: "one",
+          label: "Example Billing",
+          month: "2026-09",
+          browserOrigins: ["https://billing.example.com"],
+        },
+      ],
+      sources: ["browser"],
+    });
+    assert.doesNotMatch(JSON.stringify(c), /\/miniapp\//);
+    const browser = (from: string, command: object) =>
+      call(from, {
+        operation: "gather_browser",
+        id: c.id,
+        targetKey: "one",
+        command,
+      });
+    const { sessionId } = await browser(run, {
+      kind: "open",
+      url: "https://billing.example.com/",
+    });
+    // The same collection's later pass, with no owner message behind it.
+    const pass = randomUUID();
+    await w.db.query(
+      "INSERT INTO work_turns(run_id,user_id,request,task_id,revision,background) VALUES($1,$2,'Get my invoice',$3,1,true)",
+      [pass, OWNER, c.taskId],
+    );
+    for (const from of [run, pass]) {
+      const before = tg.owner.sees().length;
+      const result = await browser(from, { kind: "handoff", sessionId });
+      const [sent, ...more] = tg.owner.sees().slice(before);
+      assert.deepEqual(more, []);
+      assert.ok(sent!.thread, "not in a topic");
+      assert.deepEqual(sent!.buttons, [
+        [
+          {
+            text: "Sign in to billing.example.com",
+            url: `https://chief.example.com/miniapp/?view=gathering&browser=${sessionId}`,
+          },
+        ],
+      ]);
+      // Telegram adds initData only for a web_app button; a url button opens a plain page.
+      const markup = tg.fake.calls.at(-1)!.payload.reply_markup;
+      assert.ok(
+        (typeof markup === "string" ? JSON.parse(markup) : markup)
+          .inline_keyboard[0][0].web_app,
+      );
+      // The model is told of the button and is given no link to paste.
+      assert.equal(result.signInButtonSent, true);
+      assert.match(result.notice, /Sign in to billing\.example\.com/);
+      assert.doesNotMatch(JSON.stringify(result), /\/miniapp\//);
+    }
+    // A button that could not be sent is not reported as sent.
+    fail = true;
+    await assert.rejects(
+      browser(run, { kind: "handoff", sessionId }),
+      /sending them the sign-in button failed/,
+    );
+    assert.deepEqual(tg.fake.unknown, []);
+  } finally {
+    await w.close();
+  }
+});
+
+test("self-test: what a script sent the owner is in the next turn's conversation, with its source and time", async () => {
+  const asked: any[][] = [];
+  const steps = [
+    call("shell", { command: `chief notify "The backup finished."` }),
+    say("Started."),
+    call("routine_create", {
+      name: "Gate watch",
+      instruction: "Tell the owner about gate changes.",
+      schedule: "every 5m",
+      missedPolicy: "latest",
+      command: "echo 'Gate changed to B4.'",
+      onOutput: "send",
+    }),
+    say("Watching."),
+    say("Yes, that was the gate."),
+  ];
+  const w = await world(
+    {
+      generate: async (input: any) => (
+        asked.push(input.messages),
+        steps.shift() ?? say("Done.")
+      ),
+    } as any,
+    undefined,
+    { telegram: true },
+  );
+  try {
+    await w.earlier("Hello.", "Hello, what do you need?");
+    await w.ask("Back up my files.");
+    await w.ask("Watch the gate.");
+    await w.advanceToNextRoutine();
+    const reply = await w.ask("What was that?");
+    assert.match(reply, /Yes, that was the gate\./);
+    const seen = asked
+      .at(-1)!
+      .filter((m) => m.role === "assistant")
+      .map((m) =>
+        typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+      );
+    const one = (text: RegExp) => {
+      const found = seen.filter((m) => text.test(m));
+      assert.equal(found.length, 1, `${text}: ${found.length}`);
+      return found[0]!;
+    };
+    assert.match(
+      one(/The backup finished\./),
+      /^\[Already sent to the owner on .+ SGT\. From a command Chief ran\]/,
+    );
+    assert.match(
+      one(/Gate changed to B4\./),
+      /^\[Already sent to the owner on .+ SGT\. From routine 'Gate watch'\]/,
+    );
+    // The turn whose command sent a message kept its own reply too.
+    one(/Started\./);
+  } finally {
     await w.close();
   }
 });

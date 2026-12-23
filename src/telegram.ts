@@ -16,7 +16,8 @@ import { TelegramViews, viewCallback } from "./telegram-views.js";
 import type { Collection, View } from "./telegram-view-render.js";
 import { formatTelegram } from "./telegram-format.js";
 import { telegramChunks, type Portfolio } from "./portfolio.js";
-import { slowReply } from "./delivery-routing.js";
+import { destination, slowReply } from "./delivery-routing.js";
+import { signInLabel } from "./gathering/sessions.js";
 import { runFamily } from "./run-family.js";
 import {
   inThread,
@@ -1456,9 +1457,10 @@ export function telegram(
             reply.runId &&
             (await deliveryGuard())
           ) {
+            // Not while a sign-in is waiting: its own button is the one to tap.
             const collection = (
               await db.query(
-                "SELECT c.id FROM gather_collections c JOIN work_turns w ON w.task_id=c.task_id AND w.user_id=c.user_id WHERE w.run_id=$1 AND c.user_id=$2 LIMIT 1",
+                "SELECT c.id FROM gather_collections c JOIN work_turns w ON w.task_id=c.task_id AND w.user_id=c.user_id WHERE w.run_id=$1 AND c.user_id=$2 AND NOT EXISTS(SELECT 1 FROM gather_browser_sessions s WHERE s.collection_id=c.id AND s.user_id=c.user_id AND s.state='owner' AND s.expires_at>now()) LIMIT 1",
                 [reply.runId, user],
               )
             ).rows[0];
@@ -1677,6 +1679,55 @@ export function sendLibraryApprovals(
   return approvalSends.run(user, () =>
     sendLibraryApprovalsOnce(bot, db, user, guard, thread, run),
   );
+}
+/**
+ * The button that opens a waiting browser's sign-in view (src/gathering/sessions.ts). It is
+ * sent when the sign-in is asked for, from a turn or from background work alike, to the thread
+ * the owner started the collection in. Only a Telegram button opens the Mini App with the signed
+ * `initData` it needs; the same address written in a reply opens a dead end (journal 255).
+ */
+export async function sendBrowserSignIn(
+  bot: Pick<ReturnType<typeof telegram>, "api" | "topics">,
+  db: Database,
+  miniOrigin: string | undefined,
+  user: string,
+  session: { id: string; origin: string; taskId: string },
+) {
+  if (!miniOrigin) throw new Error("The Mini App is not configured");
+  const label = signInLabel(session.origin);
+  // The owner started every collection, in this thread.
+  const origin = (
+    await db.query(
+      "SELECT delivery_context->'threadId' AS thread FROM work_tasks WHERE id=$1 AND user_id=$2",
+      [session.taskId, user],
+    )
+  ).rows[0];
+  const to = destination({ kind: "owner_work", threadId: origin?.thread });
+  const sent = await bot.topics.deliver(user, to, (extra) =>
+    bot.api.sendMessage(
+      user,
+      "Sign in here, open the invoice history, then tap Done. The sign-in stays open for 30 minutes.",
+      {
+        ...extra,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: label,
+                web_app: {
+                  url: `${miniOrigin}/miniapp/?view=gathering&browser=${session.id}`,
+                },
+              },
+            ],
+          ],
+        },
+      },
+    ),
+  );
+  await event(db, user, session.id, "telegram.sign_in_sent", {
+    messageId: sent.message_id,
+    taskId: session.taskId,
+  });
 }
 /**
  * Link-choice cards (docs/links.md): a link Chief was unsure about, with Study list / Reader /

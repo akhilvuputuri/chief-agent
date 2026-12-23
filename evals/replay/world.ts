@@ -16,7 +16,10 @@ import type { Delivery } from "../../src/answer.js";
 import { readConfig } from "../../src/config.js";
 import { CustomAgent } from "../../src/custom-agent.js";
 import { ensureUser, type Database } from "../../src/db.js";
-import { workDestination } from "../../src/delivery-routing.js";
+import {
+  recordDelivered,
+  workDestination,
+} from "../../src/delivery-routing.js";
 import { FileSpace } from "../../src/file-space.js";
 import type { ModelAdapter } from "../../src/model.js";
 import { Responsibilities } from "../../src/responsibilities.js";
@@ -298,7 +301,8 @@ export async function world(
         kind: "unprompted",
         text: [d.sourceLabel, d.reply].filter(Boolean).join("\n\n"),
       });
-    if (d.runId) await assistant.recordDelivery(user, d.runId, d.reply);
+    if (typeof delivery !== "string")
+      await recordDelivered(db, assistant, user, d);
   };
 
   // A socket's path is limited to about 100 bytes, so it is kept short.
@@ -391,6 +395,7 @@ export async function world(
     /** Present with `options.telegram`: the stand-in, and the owner's hands in the chat. */
     telegram: tg && {
       fake: tg.fake,
+      bot: tg.bot,
       owner: tg.owner,
       quiet,
       /** Taps a button and waits for Chief to act on it; true if the tap was answered. */

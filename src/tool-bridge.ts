@@ -71,8 +71,9 @@ export const NOTIFY_MAX = 50_000;
  * `chief notify`: a command tells the owner something itself, when no turn is running to
  * say it (a background job that finished, one branch of a scheduled command). The message
  * goes out as a routine's sent output does, labelled with where it came from, and whatever
- * approval cards are waiting go out with it. It is not added to the conversation: as with
- * a routine's sent output, a later turn is not shown it.
+ * approval cards are waiting go out with it. The sender records it in the conversation, as
+ * it does a routine's sent output, so a later turn knows what the owner was told
+ * (recordDelivered in src/delivery-routing.ts, journal 255).
  */
 export function commandNotifier(
   db: Database,
