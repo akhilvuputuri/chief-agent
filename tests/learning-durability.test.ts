@@ -39,12 +39,20 @@ let ordinal = 0;
 /** One ordinary conversation turn: what the owner wrote, when, and Chief's reply. */
 async function turn(
   db: Database,
-  o: { says: string; reply?: string; at: Date },
+  o: {
+    says: string;
+    reply?: string;
+    at: Date;
+    /** Why the run stopped; only an answered turn is an item. */
+    stop?: string;
+    /** Store the pointer a long answer is followed by. */
+    pointer?: boolean;
+  },
 ) {
   const run = randomUUID();
   await db.query(
-    "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason,started_at) VALUES($1,'owner',NULL,'stopped','answer',$2)",
-    [run, o.at],
+    "INSERT INTO runtime_runs(id,user_id,task_id,state,stop_reason,started_at) VALUES($1,'owner',NULL,'stopped',$3,$2)",
+    [run, o.at, o.stop ?? "answer"],
   );
   await db.query(
     "INSERT INTO work_turns(run_id,user_id,request,task_id,background) VALUES($1,'owner',$2,NULL,false)",
@@ -54,18 +62,27 @@ async function turn(
     "INSERT INTO conversation_inputs(id,user_id,run_id,message,state,received_at) VALUES($1,'owner',$2,$3,'completed',$4)",
     [randomUUID(), run, o.says, o.at],
   );
-  const payload = { role: "assistant", content: o.reply ?? "Done." };
-  const hash = createHash("sha256")
-    .update(JSON.stringify(payload) + ++ordinal)
-    .digest("hex");
-  await db.query(
-    "INSERT INTO message_contents(user_id,hash,payload,characters) VALUES('owner',$1,$2::jsonb,$3)",
-    [hash, JSON.stringify(payload), payload.content.length],
-  );
-  await db.query(
-    "INSERT INTO conversation_messages(user_id,ordinal,hash,run_id) VALUES('owner',$1,$2,$3)",
-    [ordinal, hash, run],
-  );
+  for (const content of [
+    o.reply ?? "Done.",
+    ...(o.pointer
+      ? [
+          `[Saved answer details: observationId=${randomUUID()}. Use observation_read with offsets to retrieve the original answer envelope for follow-up questions.]`,
+        ]
+      : []),
+  ]) {
+    const payload = { role: "assistant", content };
+    const hash = createHash("sha256")
+      .update(JSON.stringify(payload) + ++ordinal)
+      .digest("hex");
+    await db.query(
+      "INSERT INTO message_contents(user_id,hash,payload,characters) VALUES('owner',$1,$2::jsonb,$3)",
+      [hash, JSON.stringify(payload), content.length],
+    );
+    await db.query(
+      "INSERT INTO conversation_messages(user_id,ordinal,hash,run_id) VALUES('owner',$1,$2,$3)",
+      [ordinal, hash, run],
+    );
+  }
   return run;
 }
 
@@ -717,7 +734,7 @@ test("a standing fact is never demoted to a note, and a note is not promoted on 
   assert.deepEqual((await head(db, "early"))!.flags, []);
 });
 
-test("a changed value starts its own evidence, so the old claim's days do not vouch for the new one", async (t) => {
+test("a changed mind starts its own evidence, so the old claim's days do not vouch for the new one", async (t) => {
   const db = await setup(t);
   const window = await turn(db, {
     says: "Book me a window seat",
@@ -750,6 +767,7 @@ test("a changed value starts its own evidence, so the old claim's days do not vo
         "Book me an aisle seat",
         "standing",
         aisle,
+        { changed: true },
       ),
       ["learn_finish", {}],
     ]).adapter,
@@ -1060,7 +1078,7 @@ test("the learner reads what Chief said just before a turn, and a note may brack
     },
   ]);
   assert.ok(note.flags.includes("chief_context"));
-  assert.equal(LEARNER_PROMPT_VERSION, "learner-v8");
+  assert.equal(LEARNER_PROMPT_VERSION, "learner-v9");
 });
 
 test("a period read for procedures leaves out what Chief said before each turn", () => {
@@ -1084,4 +1102,189 @@ test("a period read for procedures leaves out what Chief said before each turn",
   assert.equal(items.length, 1);
   assert.equal("chiefBefore" in items[0]!, false);
   assert.equal(items[0]!.reply, "Done, it loaded.");
+});
+
+test("the learner reads the reply the owner received, not the pointer stored after a long answer", async (t) => {
+  const db = await setup(t);
+  const answer = "The ferry leaves at nine. Shall I add it to your calendar?";
+  const asked = await turn(db, {
+    says: "When does the ferry leave?",
+    reply: answer,
+    pointer: true,
+    at: new Date(NIGHT.getTime() - 51 * HOUR),
+  });
+  const next = await turn(db, {
+    says: "No, just the time is enough",
+    at: new Date(NIGHT.getTime() - 50 * HOUR),
+  });
+  const { adapter, inputs } = model(() => [["learn_finish", {}]]);
+  await run(db, adapter);
+  const items = new Map<string, any>(
+    shown(inputs[0]).tasks.map((x: any) => [x.id, x]),
+  );
+  assert.equal(items.get(asked).reply, answer);
+  assert.equal(items.get(next).chiefBefore, answer);
+  // "No" answers the question the reply really ended with, so it is not a correction.
+  assert.equal(items.get(asked).label, "success");
+  assert.doesNotMatch(JSON.stringify(inputs[0]), /Saved answer details/);
+});
+
+test("a quote from the owner's next message is accepted and bound to the turn that holds it", async (t) => {
+  const db = await setup(t);
+  const at = (hours: number) => new Date(NIGHT.getTime() - hours * HOUR);
+  const asked = await turn(db, {
+    says: "Which museum opens first tomorrow?",
+    reply: "I sent you a voice note with the list.",
+    at: at(50),
+  });
+  // This turn failed, so it is never an item: the words are only ever shown as ownerNext.
+  const failed = await turn(db, {
+    says: "Please never send voice notes, always write it out",
+    at: at(49.9),
+    stop: "failed",
+  });
+  const later = await turn(db, {
+    says: "I prefer matinees to evening shows",
+    at: at(40),
+  });
+  const { adapter, inputs } = model((_input, n) =>
+    n === 1
+      ? [
+          fact(
+            "voice_notes",
+            "Never wants voice notes; wants answers written out",
+            "Please never send voice notes, always write it out",
+            "standing",
+            asked,
+          ),
+          // In the batch, but in another item than the one cited.
+          fact(
+            "theatre",
+            "Prefers matinees to evening shows",
+            "I prefer matinees to evening shows",
+            "standing",
+            asked,
+          ),
+          fact(
+            "invented",
+            "Always wants balcony seats",
+            "I always want balcony seats",
+            "standing",
+            asked,
+          ),
+          ["learn_finish", {}],
+        ]
+      : [["learn_finish", {}]],
+  );
+  const result = await run(db, adapter);
+  const items = shown(inputs[0]).tasks;
+  assert.ok(!items.some((x: any) => x.id === failed));
+  assert.equal(items.find((x: any) => x.id === asked).next, undefined);
+  // An invented quote is refused as before.
+  assert.deepEqual([result.facts, result.refused], [2, 1]);
+  assert.equal(await head(db, "invented"), undefined);
+  const saved = (await head(db, "voice_notes"))!;
+  const input = (
+    await db.query("SELECT id FROM conversation_inputs WHERE run_id=$1", [
+      failed,
+    ])
+  ).rows[0].id;
+  assert.deepEqual(saved.source.turnRunIds, [failed]);
+  assert.deepEqual(saved.source.messageIds, [input]);
+  assert.deepEqual((await head(db, "theatre"))!.source.turnRunIds, [later]);
+});
+
+test("a standing fact restated in new words keeps the days it was seen on", async (t) => {
+  const db = await setup(t);
+  const first = await turn(db, {
+    says: "I always water the ferns on Sundays",
+    at: new Date(NIGHT.getTime() - 50 * HOUR),
+  });
+  await run(
+    db,
+    model(() => [
+      fact(
+        "fern_watering",
+        "Waters the ferns on Sundays",
+        "I always water the ferns on Sundays",
+        "standing",
+        first,
+      ),
+      ["learn_finish", {}],
+    ]).adapter,
+  );
+  const night2 = new Date(NIGHT.getTime() + 2 * DAY);
+  const second = await turn(db, {
+    says: "Sunday again, so I watered the ferns",
+    at: new Date(night2.getTime() - 30 * HOUR),
+  });
+  await run(
+    db,
+    model(() => [
+      fact(
+        "fern_watering",
+        "Waters their ferns every Sunday",
+        "Sunday again, so I watered the ferns",
+        "standing",
+        second,
+      ),
+      ["learn_finish", {}],
+    ]).adapter,
+    night2,
+  );
+  const restated = (await head(db, "fern_watering"))!;
+  assert.equal(restated.value, "Waters their ferns every Sunday");
+  assert.deepEqual(restated.source.seenDays, ["2026-11-25", "2026-11-28"]);
+  assert.equal((restated.source.messageIds as string[]).length, 2);
+  assert.ok(!restated.flags.includes("habitual_framing"));
+});
+
+test("a note the repair made of an old fact shows the day of its work, and a repeat on another day promotes it", async (t) => {
+  const db = await setup(t);
+  const store = new MemoryStore(db);
+  const old = await turn(db, {
+    says: "Use a large font on this poster",
+    at: new Date("2026-11-10T04:00:00Z"),
+  });
+  const input = (
+    await db.query("SELECT id FROM conversation_inputs WHERE run_id=$1", [old])
+  ).rows[0].id;
+  // As the repair writes one from before days were recorded: no support, no seenDays.
+  await store.write("owner", {
+    key: "font_size",
+    value: "Asked for a large font on a poster",
+    kind: "fact",
+    origin: "learned",
+    reason: "Rewritten",
+    source: {
+      messageIds: [input],
+      workDate: "2026-11-10",
+      durability: "one_off",
+    },
+  });
+  const again = await turn(db, {
+    says: "Large font on the menu as well please",
+    at: new Date(NIGHT.getTime() - 30 * HOUR),
+  });
+  const { adapter } = model((asked) => {
+    const note = shown(asked).current.find((c: any) => c.key === "font_size");
+    assert.equal(note.once, "2026-11-10");
+    return [
+      fact(
+        "font_size",
+        "Prefers a large font on printed things",
+        "Large font on the menu as well",
+        "standing",
+        again,
+      ),
+      ["learn_finish", {}],
+    ];
+  });
+  assert.equal((await run(db, adapter)).facts, 1);
+  const promoted = (await head(db, "font_size"))!;
+  assert.equal(isNote(promoted), false);
+  assert.deepEqual(promoted.source.seenDays, ["2026-11-10", "2026-11-26"]);
+  assert.ok(
+    (await store.select("owner")).learned.some((l) => l.key === "font_size"),
+  );
 });

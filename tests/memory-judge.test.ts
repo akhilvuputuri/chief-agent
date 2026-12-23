@@ -1652,6 +1652,31 @@ test("the judge reads Chief's side of a fact's exchange and the fact's bracketed
   assert.equal(JUDGE_PROMPT_VERSION, "judge-v4");
 });
 
+test("the judge reads the reply the owner received, not the pointer stored after a long answer", async (t) => {
+  const db = await setup(t);
+  const aisle = await learned(db, "seat", "Prefers aisle seats", [
+    randomUUID(),
+  ]);
+  const { run } = await turn(db, {
+    says: "Book the Tokyo flight",
+    reply: "Booked 14C, an aisle seat.",
+    selected: [aisle.id],
+  });
+  const content = `[Saved answer details: observationId=${randomUUID()}. Use observation_read with offsets to retrieve the original answer envelope for follow-up questions.]`;
+  await db.query(
+    "INSERT INTO message_contents(user_id,hash,payload,characters) VALUES('owner','pointer',$1::jsonb,$2)",
+    [JSON.stringify({ role: "assistant", content }), content.length],
+  );
+  await db.query(
+    "INSERT INTO conversation_messages(user_id,ordinal,hash,run_id) VALUES('owner',$1,'pointer',$2)",
+    [++ordinal, run],
+  );
+  const { adapter, inputs } = model(() => []);
+  await judge(db, adapter);
+  const [shownTurn] = shownTo(inputs[0]).turns;
+  assert.equal(shownTurn.reply, "Booked 14C, an aisle seat.");
+});
+
 test("another provider's model is shown the owner's words only, and Chief's words passed off as the owner's are a planted error", () => {
   const fact = {
     id: "f1",
