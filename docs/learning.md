@@ -135,6 +135,15 @@ Each task shown to the model is held to about 12,000 characters: steps are dropp
 
 ### Host checks
 
+> **Update, 23 December 2026 ([journal 257](journey/257-the-learner-reads-what-was-said.md)):** prompt `learner-v9`. Four changes to what the learner reads and how its proposals are held to it.
+>
+> - **The reply is the one the owner received.** The `[Saved answer details: …]` pointer stored after a long answer, and text beside a tool call, are not taken for the reply. The learner, the judge and `chiefBefore` all read it through `replyOf`.
+> - **A quote may come from any of the owner's messages shown in the batch**, `ownerNext` included. The fact is bound to the message that holds the quote (its ID, turn and day), whichever item was cited, and `learner.applied` then records `boundTo`. A quote found nowhere is refused as before. The next message's own turn is often not an item, because it failed, waits on the owner or belongs to a task.
+> - **A restated fact keeps its evidence.** New wording under a key no longer starts its support again. When the owner has changed their mind, the learner sends `changed: true` and the earlier messages and days are dropped. This replaces "a changed value is a new claim and starts its own" below.
+> - **`learn_finish` is answered after the proposals beside it.** When some were refused it is told how many were not saved. The single retry is unchanged.
+>
+> A note's `once` is now the day of its occasion also when the repair wrote it from a fact without `seenDays`; it was the day of the rewrite.
+
 > **Update, 22 November 2026 ([journal 205](journey/205-whose-supported-is-it.md)):** prompt `learner-v8`. A turn shown to the learner carries `chiefBefore`: the last 1,000 characters of Chief's reply in the turn before it, when that was within six hours, the same text the judge reads. A bracketed detail's quote may be found there as well as in Chief's reply or another of the owner's messages, and such a detail is still accepted on a `one_off` note only. It is dropped from an item that is over its size, after the owner's next message, and the procedure pass is not shown it. Under `learner-v7` the learner's one attempt at a bracket quoted that text and was refused, because its item did not hold it.
 
 > **Update, 13 November 2026 ([journal 195](journey/195-what-the-owner-pointed-at.md)):** prompt `learner-v7`. A fact may name what the owner only pointed at, and the prompt says outright that one request is no trait.
@@ -203,6 +212,8 @@ Reading one item at a time produced narrow rules overgeneralised from one exampl
 **Losing detail.** Rewriting can compress away what mattered, so a revision under 60% of the previous length is flagged `shrunk`. Like `paraphrased`, it is findable but raises no warning. Each earlier version stays in `memory_revisions`. Nothing checks whether a longer revision lost detail.
 
 ### Nightly judge
+
+> **Update, 23 December 2026 ([journal 257](journey/257-the-learner-reads-what-was-said.md)):** the judge no longer reads the `[Saved answer details: …]` pointer as Chief's reply, for a turn, the exchange before it or a fact's messages. A turn whose run failed with only text beside a tool call now counts as having no reply and is skipped. The prompt is unchanged (`judge-v4`).
 
 > **Update, 22 November 2026 ([journal 205](journey/205-whose-supported-is-it.md)):** three changes to what the judge reads and when it is tested. The prompt is unchanged (`judge-v4`).
 >

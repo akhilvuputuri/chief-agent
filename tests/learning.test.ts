@@ -385,7 +385,10 @@ test("a run writes checked facts with provenance and trust, refuses the rest, an
       .map((m: any) => JSON.parse(m.content));
     assert.deepEqual(results, [
       { accepted: true },
-      { refused: "The quote must be the owner's exact words in a cited task" },
+      {
+        refused:
+          "The quote must be the owner's exact words in an item shown to you",
+      },
       { refused: "Unknown tool" },
       {
         refused: "Invalid arguments",
@@ -685,7 +688,8 @@ test("a fact must be stated by the quote, never by attached text, and the owner'
         .map((m: any) => JSON.parse(m.content)),
       [
         {
-          refused: "The quote must be the owner's exact words in a cited task",
+          refused:
+            "The quote must be the owner's exact words in an item shown to you",
         },
         {
           refused: "At least one of the value's words must come from the quote",
@@ -1172,14 +1176,22 @@ test("every run records what it read, what the model said and each proposal's ve
     of("learner.proposal").map((p) => p.verdict),
     [
       { accepted: true },
-      { refused: "The quote must be the owner's exact words in a cited task" },
+      {
+        refused:
+          "The quote must be the owner's exact words in an item shown to you",
+      },
       {
         refused: "Invalid arguments",
         detail:
           "value: Required; quote: Required; durability: Required; taskIds: Required; reason: Required",
       },
       { accepted: true },
-      { ok: true },
+      // Written with the refused proposals, so not the end, and told what was not saved.
+      {
+        ok: false,
+        notSaved: 2,
+        note: "The proposals refused in this response were not saved, whatever the summary says",
+      },
       // The retry turn that the refusals earned.
       { ok: true },
     ],
@@ -1584,10 +1596,44 @@ test("refused proposals get one more turn even when the model already finished",
     await db.query("SELECT data FROM events WHERE type='learner.retry'")
   ).rows;
   assert.equal(retries.length, 1);
+  // Each finish is told what was not saved: its summary was written before the verdicts.
+  const finishes = (
+    await db.query(
+      "SELECT data FROM events WHERE type='learner.proposal' AND data->>'tool'='learn_finish' ORDER BY id",
+    )
+  ).rows.map((r: any) => r.data.verdict);
+  assert.deepEqual(
+    finishes.map((v: any) => [v.ok, v.notSaved]),
+    [
+      [false, 1],
+      [true, 1],
+    ],
+  );
   assert.equal(
     (await new MemoryStore(db).active("owner"))[0]?.value,
     "Prefers window seats",
   );
+});
+
+test("a task's reply is what the owner received, not the pointer stored after a long answer", async (t) => {
+  const db = await setup(t);
+  const id = await task(db, { ownerSays: ["Book the morning flight"] });
+  const run = (
+    await db.query("SELECT id FROM runtime_runs WHERE task_id=$1", [id])
+  ).rows[0].id;
+  const content = `[Saved answer details: observationId=${randomUUID()}. Use observation_read with offsets to retrieve the original answer envelope for follow-up questions.]`;
+  await db.query(
+    "INSERT INTO message_contents(user_id,hash,payload,characters) VALUES('owner','pointer',$1::jsonb,$2)",
+    [JSON.stringify({ role: "assistant", content }), content.length],
+  );
+  await db.query(
+    "INSERT INTO conversation_messages(user_id,ordinal,hash,run_id) VALUES('owner',$1,'pointer',$2)",
+    [++ordinal, run],
+  );
+  const { adapter, inputs } = model(() => [["learn_finish", {}]]);
+  await learner(db, adapter).tick("owner");
+  const [item] = JSON.parse(inputs[0].messages[1].content).tasks;
+  assert.equal(item.reply, "Booked the morning flight.");
 });
 
 const batchIds = (input: any) =>
@@ -2223,7 +2269,11 @@ test("the host holds procedures to two items, shown evidence, lessons it may abs
     { accepted: true },
     { refused: "This procedure was already proposed in this review" },
     { accepted: true },
-    { ok: true },
+    {
+      ok: false,
+      notSaved: 7,
+      note: "The proposals refused in this response were not saved, whatever the summary says",
+    },
   ]);
   assert.equal(result.procedures, 2);
   assert.equal(
