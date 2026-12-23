@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23 to 2026-12-24. Written/revised: 2026-12-24.
 Status: tested, not released. Nothing here is measured in production yet; the queries below are how it will be.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `9f29830c` (PR 612). No owner conversation turn had happened on it by about 17:45 UTC on 23 December.
+
 ## User-visible problem and preceding iteration
 
 [Journal 234](234-older-conversation-from-the-cache.md) moved the changing exchange index out of the way and marked the conversation for the provider's cache, expecting the next owner message to read it back. Two weeks of use showed that it seldom did, so the owner paid for the same conversation again on most messages. [Journal 248](248-old-tool-calls-as-one-line.md), released while this was being built, made that conversation much smaller: exchanges before the last three list their tool calls one per line, and the allowance is 80,000 characters. It left in place how the start of the history is chosen, which is what this entry is about.
@@ -109,6 +111,15 @@ CROSS JOIN LATERAL (
 WHERE l.previous IS NOT NULL
 GROUP BY 1 ORDER BY 1;
 ```
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 612](https://github.com/akhilvuputuri/chief-agent/pull/612) was merged as `244f30f7`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave REQUEST CHANGES on `ed1bfc51`, the version before the fit onto journal 248 (described above), then APPROVE on the merged head `0d69a9b2`, reviewed as a whole.
+- **Release.** Its own release, run 51391768757, stopped at the check that the commit is still the head of `main`, because `main` had moved. It went live in `9f29830c`, run 51391984055, which finished at 17:17 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `9f29830c`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:45 UTC on 23 December. So cache reads, the start of the history and `turn.redirect` have not been seen in production. To check later: [the queries above](#how-to-measure-it-after-release), with the release time set to 17:17 UTC on 23 December (01:17 on 24 December in Singapore), not the placeholder in the second query. Whether the provider's lookback reaches the earlier cache entry can only be seen there.
+- **Known, not built** (from the review): if a request is so large, near 1.08 million characters, that the headroom check forces older history out, those exchanges are in neither the window nor the index.
 
 ## Follow-up and next iteration
 

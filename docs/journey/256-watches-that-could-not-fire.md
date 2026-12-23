@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not released. Neither fix has been seen working on live data.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `801112f4` (PR 605). The first check of the blocked watch was recorded as blocked; the stock fix is not yet confirmed on live prices.
+
 ## User-visible problem and preceding iteration
 
 A review of two weeks of use (9–23 December 2026) found two watches that ran on schedule, logged no errors and could not do their job:
@@ -54,6 +56,18 @@ No schema change. Independent review is pending.
 Tested with invented fixtures. The stock tests cover a provider response whose `previous_close` follows the requested interval, and a pre-market price. The watch tests cover the recorded outcome, the reported health, no new slots while blocked, one investigation from a 60-slot backlog, and mail kept while blocked. They fail on the previous code.
 
 Not measured: whether `last_quote_at` stays as fresh on the live plan at the daily interval. If it did not, checks would be logged as `stale`, not compared wrongly.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 605](https://github.com/akhilvuputuri/chief-agent/pull/605) was merged as `801112f4`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on the merged head `cbeb878f`, with no blocking finding. This closes the "pending" above.
+- **Release.** Run 51374487680 deployed `801112f4`; it finished at 15:55 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `801112f4`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Measured in production** (read-only query, by about 17:45 UTC on 23 December, n = 1): the first check of the blocked watch after the release recorded `blocked_by:<task id>`. Earlier checks had recorded `success`.
+- **Not yet measured.** The stock watch has only observations from outside its window so far, so whether the previous close holds steady through a trading day has not been observed, nor how fresh the quote time is at the daily interval. No block has been cleared yet. To check later: the three points in [follow-up](#follow-up-and-next-iteration).
+- **Known, not built** (from the review):
+  - Extended-hours quotes are now sent with the daily interval, but the provider documents that option only for intervals of 1 to 30 minutes. Resolve this before extended hours, off in production, are turned on.
+  - A one-time schedule slot that falls due while its watch is blocked is not saved. The only watch in production runs on an interval.
 
 ## Follow-up and next iteration
 

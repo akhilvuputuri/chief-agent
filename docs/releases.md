@@ -1,3 +1,27 @@
+## The fixes from the December review of use (23 December 2026)
+
+A review of two weeks of use (9–23 December 2026) produced a ranked list of faults, and the owner approved fixing them on 23 December. Nine pull requests from it are live.
+
+| Change                                                                                                                                           | PR  | Merged as  | Reviewed head | Live in    | Release run (finished, UTC) |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | --- | ---------- | ------------- | ---------- | --------------------------- |
+| Web pages and search results arrive whole ([journal 254](journey/254-web-results-cut-twice.md))                                                  | 604 | `abfbdb57` | `4fd8d7ea`    | `abfbdb57` | 51373046067 (15:48)         |
+| The stock-drop watch can fire; a blocked watch says so ([journal 256](journey/256-watches-that-could-not-fire.md))                               | 605 | `801112f4` | `cbeb878f`    | `801112f4` | 51374487680 (15:55)         |
+| The learner and judge read the real reply and keep the owner's words ([journal 257](journey/257-the-learner-reads-what-was-said.md))             | 606 | `2ccc0622` | `11de30dd`    | `2ccc0622` | 51376063885 (16:02)         |
+| One fixed effort, reads run together, a chosen step finishes ([journal 252](journey/252-one-effort-reads-together-steps-finish.md))              | 608 | `6282da98` | `aeb3785d`    | `38661803` | 51383060388 (16:35)         |
+| `open_loops` lists everything open; helper reports are not refused for form ([journal 258](journey/258-everything-open-and-reports-for-form.md)) | 611 | `4deebf87` | `55a8cfef`    | `91719cc1` | 51385467901 (16:46)         |
+| Replies sent whole, sign-in as a button, script messages recorded ([journal 255](journey/255-what-reaches-the-owner.md))                         | 607 | `904defee` | `449c9ae5`    | `904defee` | 51386795815 (16:52)         |
+| True tool descriptions; calendar and reminders held by Chief itself ([journal 251](journey/251-what-chief-is-told-about-its-tools.md))           | 615 | `d0c544b2` | `3d59f3a2`    | `d0c544b2` | 51388610177 (17:01)         |
+| The start of older history holds still for the prompt cache ([journal 253](journey/253-history-that-holds-still.md))                             | 612 | `244f30f7` | `0d69a9b2`    | `9f29830c` | 51391984055 (17:17)         |
+| Shadow decisions, the tool picker and `tools_load` removed ([journal 259](journey/259-remove-shadow-and-picker.md))                              | 617 | `32bf95f2` | `28c72b3b`    | `32bf95f2` | 51394406234 (17:28)         |
+
+- **Owner decisions, 23 December.** Effort is fixed at medium. Chief holds the calendar and reminder tools itself, which reverses part of the coordinator-only decision of 1 October. Chief saves to memory in the turn without asking first, and may schedule its own follow-ups in a foreground turn. Approval cards are unchanged.
+- **Review.** Each merged head was approved by an independent reviewer (a Claude Opus subagent that did not write the change, reading by SHA and running no tests). Changes were requested once on PRs 612 and 615 and twice on PR 607 before approval. Hosted CI passed on every merged head.
+- **Release.** Ordinary releases; no database or Compose change. Three merges did not go live by their own run, because `main` had moved and the release stops unless its commit is still the head: PR 608 (run 51381930084), PR 611 (run 51384858002) and PR 612 (run 51391768757). Each went live with the next release, as in the table.
+- **Host.** Reported by the operator session: after each release the host's release identifier was the "Live in" commit, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Measured after release.** One thing, by a read-only query: the first check of the blocked watch recorded `blocked_by:<task id>`, where earlier checks had recorded `success` (n = 1).
+- **Not measured.** By about 17:45 UTC no owner conversation turn had happened since PR 608 went live, so fixed effort, cache reads, reads that run together, whole replies, the sign-in button, direct calendar tools and saving to memory in the turn have not been seen in production. The stock watch has only observations from outside its window. Each journal says what to check.
+- **To go back.** Revert the commit concerned; there is no migration to undo.
+
 ## The coding runtime on Pi 1.11.0 (23 December 2026)
 
 - **Code.** `coding_runtime_pi` pins `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` 1.11.0 (was 1.10.0) in both lockfiles; with them minimatch 11.0.13 (was 11.0.9). Pi's catalogue now lists `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. No host behaviour changes. One difference reaches every job: Pi's file tools no longer drop a leading `@` from a path.

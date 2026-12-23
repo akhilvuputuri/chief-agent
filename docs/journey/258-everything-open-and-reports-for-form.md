@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested; not yet reviewed, merged or released. No migration and no Compose change, so an ordinary release can deploy it.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `91719cc1` (PR 611). No production call of the tool, and no helper report since, has been read yet.
+
 ## User-visible problem and preceding iteration
 
 Two faults from the review of 9–23 December 2026.
@@ -68,6 +70,17 @@ One report also cited an approval ID as a ref "not found". The review took it fo
   - The new check accepts 7 of the 8 refused reports. The eighth, whose quote is in no result, is still refused.
   - `openItems` returns four coding jobs, two paused tasks, the blocked watch, two to-dos and one question nothing has followed: a count of 10. With one recent followed question the result is about 4,600 characters. Of the review's nine rows it does not cover to-dos kept in a script's own file or calendar events with placeholder times.
 - **Not measured:** a production turn calling the tool, or refusals after release.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 611](https://github.com/akhilvuputuri/chief-agent/pull/611) was merged as `4deebf87`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on `0f3ba705`, on `9acc40b3` after one rebase, and on the merged head `55a8cfef` after a second. No blocking finding.
+- **Release.** Its own release, run 51384858002, stopped at the check that the commit is still the head of `main`, because `main` had moved. It went live in `91719cc1`, run 51385467901, which finished at 16:46 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `91719cc1`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** A production turn that calls `open_loops`, and refusals of helper reports. To check later: the comparison in [follow-up](#follow-up-and-next-iteration).
+- **Correction.** "`pausedTasks`: every paused task" above was wrong when written: a paused task that belongs to a watch no longer active is not listed. The review found it. PR 619, open when this was written, changes it.
+- **Known, not built** (from the review): a quote with no ID that is short enough to match several calls takes the earliest one, which may be the wrong one; a card that has expired can still be described as waiting for the owner on an `awaiting_approval` task.
+- **Known, not built:** `blockedWatches` does not compare revisions. If a watch was revised after its task paused, it is shown as blocked with the offer to continue, which `/continue` refuses; cancelling works.
 
 ## Follow-up and next iteration
 
