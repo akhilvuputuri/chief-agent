@@ -219,6 +219,7 @@ export async function world(
           TELEGRAM_BOT_TOKEN: "7000000001:self-test-token",
           TELEGRAM_ALLOWED_USER_IDS: OWNER,
           TELEGRAM_API_ROOT: fake.root,
+          MINIAPP_ORIGIN: "https://chief.example.com",
         });
         const bot = telegram(config, assistant, db);
         await bot.init();
@@ -367,6 +368,7 @@ export async function world(
 
   return {
     db,
+    tools,
     home,
     feed,
     seen,

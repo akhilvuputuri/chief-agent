@@ -37,16 +37,19 @@ Status: tested, not released. Three faults in what the owner receives in Telegra
 ## Implementation and review
 
 - **Whole replies.** `src/telegram-views.ts` sends every part of the reply, with its numbers. Records, sections and sources open under the last message. New input can withhold a reply before its first message, and no longer between its messages. Views already open keep their paging. The instructions no longer say that long prose is paged.
-- **Sign-in.** `sendBrowserSignIn` (`src/telegram.ts`) sends "Sign in to HOST" to the thread the collection was started in and records `telegram.sign_in_sent`. The tool result says the button was sent and carries no link. If sending fails, the result says so, and asking again sends a new one. While a sign-in waits, the "Open invoices" button is not sent beside it. The collection's own link in tool results is replaced by how the owner opens it (`/invoices`).
+- **Sign-in.** `sendBrowserSignIn` (`src/telegram.ts`) sends "Sign in to HOST" to the thread the collection was started in and records `telegram.sign_in_sent`. The tool result says the button was sent and carries no link. If the send cannot be confirmed, the result says so, and asking again sends a new one. While a sign-in waits, the "Open invoices" button is not sent beside it. The collection's own link in tool results is replaced by how the owner opens it (`/invoices`).
+- **What Chief is told.** The `shell` and `routine_create` descriptions said Chief is not shown what a command sent. They now say it is recorded in the conversation, and that a background run does not read it.
 - **What scripts sent.** `recordDelivered` (`src/delivery-routing.ts`) records a sent message with its source and time. A run's delivery is recorded under its run as before, and an unprompted one now carries the same label. If recording a script's message fails, that is logged and the script is not told that sending failed, since it would send again. The exchange index lists such a message on its own line.
 
 No database, Compose or image change.
 
 ## Verification and outcome
 
-Tested with the stand-in Telegram ([journal 236](236-a-stand-in-for-telegram.md)): a long reply arrives whole with its last line; a sign-in arrives as a `web_app` button from a turn and from a background pass, with no link in the tool's result; the next turn's model request holds what `chief notify` and a routine's command sent. Unit tests cover buttons under the last message, input arriving between messages, old views and the exchange index.
+Tested with the stand-in Telegram ([journal 236](236-a-stand-in-for-telegram.md)): a long reply arrives whole with its last line; a sign-in arrives as a `web_app` button from a turn and from a background pass, with no link in the tool's result, and "Open invoices" is not sent beside it; the next turn's model request holds what `chief notify` and a routine's command sent. Unit tests cover buttons under the last message, input arriving between messages, old views and the exchange index.
 
 The first full check failed on one test in `scripts/gathering-boundaries.test.mjs`, which asks for a handoff and gave the browsers no sender. The test was corrected; that stage and the ones after it then passed.
+
+The independent review of `a28380b4` asked for one change: correct the two tool descriptions in the same PR that makes them false. It also noted that an expired sign-in needs a newly opened browser, not another handoff, and that a timed-out send is unconfirmed, not failed. All three are corrected.
 
 **Not measured:** any of this in production. The Mini App's sign-in view was not opened from a real phone.
 

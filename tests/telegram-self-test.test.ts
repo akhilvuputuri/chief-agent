@@ -305,10 +305,12 @@ test("self-test: a long reply reaches the owner whole, its last line included", 
 });
 
 test("self-test: a browser sign-in reaches the owner as a button that opens the sign-in view, from a turn and from background work", async () => {
-  const w = await world(scripted() as any, undefined, {
-    telegram: true,
-    topics: true,
-  });
+  let during = async () => {};
+  const w = await world(
+    { generate: async () => (await during(), say("Done.")) } as any,
+    undefined,
+    { telegram: true, topics: true },
+  );
   try {
     const tg = w.telegram!;
     const key = Buffer.alloc(32, 7);
@@ -412,11 +414,36 @@ test("self-test: a browser sign-in reaches the owner as a button that opens the 
       assert.match(result.notice, /Sign in to billing\.example\.com/);
       assert.doesNotMatch(JSON.stringify(result), /\/miniapp\//);
     }
+    // A turn on this collection offers "Open invoices", but not beside a waiting sign-in.
+    Object.assign(w.tools, { gathering: gather });
+    during = async () => {
+      await w.db.query(
+        "UPDATE work_turns SET task_id=$1,revision=1 WHERE user_id=$2 AND task_id IS NULL",
+        [c.taskId, OWNER],
+      );
+    };
+    const offered = async () => {
+      const before = tg.owner.sees().length;
+      await w.ask("How is it going?");
+      return tg.owner
+        .sees()
+        .slice(before)
+        .flatMap((s) => s.buttons.flat().map((b) => b.text));
+    };
+    assert.deepEqual(await offered(), []);
+    const state = (value: string) =>
+      w.db.query("UPDATE gather_browser_sessions SET state=$2 WHERE id=$1", [
+        sessionId,
+        value,
+      ]);
+    await state("readonly");
+    assert.deepEqual(await offered(), ["Open invoices"]);
+    await state("owner");
     // A button that could not be sent is not reported as sent.
     fail = true;
     await assert.rejects(
       browser(run, { kind: "handoff", sessionId }),
-      /sending them the sign-in button failed/,
+      /could not be confirmed that the sign-in button reached them/,
     );
     assert.deepEqual(tg.fake.unknown, []);
   } finally {

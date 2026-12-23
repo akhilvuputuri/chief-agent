@@ -249,12 +249,12 @@ export class GatheringBrowsers {
           taskId: row.task_id,
         });
       } catch (error) {
-        opsLog("gathering.sign_in_failed", "error", {
+        opsLog("gathering.sign_in_unconfirmed", "error", {
           ref: row.id,
           ...errorFields(error),
         });
         throw new ToolValidationError(
-          "The browser is ready for the owner, but sending them the sign-in button failed. Request the handoff again to send it.",
+          "The browser is ready for the owner, but it could not be confirmed that the sign-in button reached them. Request the handoff again to send another.",
         );
       }
       return {
@@ -262,7 +262,7 @@ export class GatheringBrowsers {
         origin: row.origin,
         needsOwner: true,
         signInButtonSent: true,
-        notice: `The host has just sent the owner a Telegram message with the button "${signInLabel(row.origin)}", which opens this browser for 30 minutes. Tell the owner to tap that button, sign in, go to invoice history and tap Done. Do not write a link: this view opens only from the button. If the button expired or the owner cannot find it, request the handoff again and the host sends a new one. Passwords and authentication codes are entered by the owner, never by the agent. After Done the owner continues the collection's task with /continue; no task resumes automatically.`,
+        notice: `The host has just sent the owner a Telegram message with the button "${signInLabel(row.origin)}", which opens this browser for 30 minutes. Tell the owner to tap that button, sign in, go to invoice history and tap Done. Do not write a link: this view opens only from the button. If the owner cannot find it, request the handoff again and the host sends a new one. After 30 minutes the browser closes and its button stops working: open the portal again, then request a handoff for the new session. Passwords and authentication codes are entered by the owner, never by the agent. After Done the owner continues the collection's task with /continue; no task resumes automatically.`,
       };
     }
     if (command.kind === "close") {
