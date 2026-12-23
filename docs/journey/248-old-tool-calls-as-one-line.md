@@ -99,6 +99,23 @@ Most of the 56,884 is the two exchanges that keep their results.
 - When the allowance is nearly full, `boundHistory` skips a reply that does not fit and still keeps short owner messages before it, so the oldest part of a cut window can hold questions without their answers. That was already so; it is more visible with a smaller allowance.
 - The block alignment moves a cut window's start by up to 40 stored messages. In a conversation of long texts and few tool calls, that is a larger share of a smaller window.
 
+### Release closure — 24 December 2026
+
+[PR 609](https://github.com/akhilvuputuri/chief-agent/pull/609) took three review rounds (Claude Opus): requested changes at `7abb2358` and at `94137e62` (both recorded above), approved at `20c3427e` with the note that the new assertion did not fail on the old code, and approved again at `ecd15016` once the fixture was replaced by a result whose second excerpt would be smaller (33 pass and 1 fail on the earlier source, 34 pass with the fix). Hosted CI passed. Merged as `38661803` and released by run 51383060388 at 16:33 UTC on 23 December (24 December in Singapore). Read back from the host: `RELEASE` is `38661803`, gateway healthy.
+
+**Measured on production straight after the release**, read-only, with the released `HistoryStore.recent`, sizes and counts only. No owner turn had run on the new code yet, so this is the history the next prompt would carry, not a prompt that was sent:
+
+| Older history                                  | 23 December, before | 24 December, after |
+| ---------------------------------------------- | ------------------- | ------------------ |
+| Characters                                     | 185,047             | 77,006             |
+| Messages                                       | 124                 | 88                 |
+| Owner messages reached                         | 9                   | 18                 |
+| Share that is the owner's and Chief's own text | 11%                 | 39%                |
+
+After the change, the 16 exchanges older than the last three take 50,975 characters: 13 lists holding 81 tool calls (21,863 characters, 79 of the 81 lines with a read ID), Chief's text 18,137 and the owner's messages 9,351. The two exchanges kept as before take 26,032 characters, of which tool results are 18,953. The latest exchange, returned beside the older history, was 19,489 characters.
+
+**Not yet measured:** the size of a prompt actually sent, the cost of a turn, cache reads and writes, and whether Chief reads a result again when a follow-up needs one. Those need owner turns on the new code.
+
 ## Follow-up and next iteration
 
 After release, compare `context.selected` (`historySize`, `historyMessages`) and `model.completed` usage with the figures above, run journal 234's cache query, and look for `observation_read` calls that name an ID from a listed line.

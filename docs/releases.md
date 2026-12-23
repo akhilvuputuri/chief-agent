@@ -1,3 +1,12 @@
+## Old tool calls as one line each in older history (24 December 2026)
+
+- **What merged.** PR 609 (`38661803`): in the older history sent with every prompt, exchanges before the last three keep their text and list each tool call on one line (tool, start of the arguments, read IDs, failure); the last three exchanges are unchanged; `historyAllowanceChars` is 80,000 (was 200,000). No model call added, no stored message changed. [Journal 248](journey/248-old-tool-calls-as-one-line.md).
+- **Review.** Independent review (Claude Opus) requested changes twice: a background task's later runs lost the read IDs of large results, and the first fix for that let an excerpt be excerpted again. Both fixed with tests; the final head `ecd15016` was approved and hosted CI passed.
+- **Release.** Ordinary release; no database or Compose change. Run 51383060388 deployed `38661803`. `RELEASE` reads `38661803`, gateway healthy.
+- **Measured after release.** On production the older history is 77,006 characters reaching 18 owner messages (185,047 and 9 the day before).
+- **Not measured.** A prompt actually sent on the new code, the cost of a turn, cache reads, and whether Chief reads an old result again when it needs one.
+- **To go back.** Revert the commit; nothing stored changed.
+
 ## A secret store in Chief's home (23 December 2026)
 
 - **Change.** API keys live as files in `~/.secrets` in Chief's home. The owner sets one with `/secret NAME value` in Telegram, and the message is deleted. Values are kept out of the home's history and redacted from tool output. Gateway code reads one with `secret(NAME)` and a script reads the file, with no Compose line or restart.

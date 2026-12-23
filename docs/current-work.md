@@ -1,3 +1,9 @@
+# Old tool calls as one line each in older history — live in `38661803`, 24 December 2026
+
+Exchanges older than the last three keep the owner's and Chief's text and list each tool call on one line with the ID to read its result again; the older-history allowance is 80,000 characters ([journal 248](journey/248-old-tool-calls-as-one-line.md), PR 609). Measured on production after the release: older history 77,006 characters reaching 18 owner messages, against 185,047 and 9 the day before.
+
+Next: read the first owner turns on it for the prompt actually sent, the cost of a turn and cache reads, and whether Chief reads an old result again when a follow-up needs one. A model-written summary of what leaves the window was considered and not built; it is worth revisiting only if those turns show Chief losing threads.
+
 # Secret store released; coding cache change live on the host only — 23 December 2026
 
 - **Secret store** ([journal 244](journey/244-a-secret-store-in-chiefs-home.md#release-closure--2026-12-23)). Live in `b08e702a` (PR 600, squash of the reviewed head `1603b85d`). The host's `RELEASE` read `b08e702a` at about 16:12 UTC, and the gateway was healthy. `~/.secrets` does not exist yet; the first `/secret` creates it. Not verified: a real `/secret` in Telegram (the delete of the owner's message, a real key) and a tool reading a stored key. Next, with the owner: a new Google Maps coding job, with the key sent as `/secret GOOGLE_MAPS_API_KEY`.
