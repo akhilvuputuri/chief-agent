@@ -84,7 +84,22 @@ function references(text: string) {
     }
   };
   try {
-    visit(JSON.parse(text), "", 0);
+    const parsed = JSON.parse(text);
+    // An excerpt envelope (compactToolGroup) already lists the original's references. A
+    // background run stores the history it was given, so by the time its exchange is listed
+    // one per line the large results are envelopes: read the IDs from there (journal 248).
+    const kept = (
+      parsed as { contextProjection?: unknown; references?: unknown }
+    )?.contextProjection
+      ? (parsed as { references?: unknown }).references
+      : undefined;
+    if (Array.isArray(kept)) {
+      for (const ref of kept.slice(0, 24))
+        if (typeof ref?.path === "string" && typeof ref?.value === "string")
+          found.push({ path: ref.path, value: ref.value });
+      return found;
+    }
+    visit(parsed, "", 0);
   } catch {
     // A prose result has no validated structured references.
   }

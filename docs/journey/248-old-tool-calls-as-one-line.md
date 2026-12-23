@@ -62,7 +62,9 @@ The cost of this: the last three exchanges are written to the cache again on eac
 
 **What the model is told.** The state note now counts the listed calls, counts excerpts in all three recent exchanges (it had counted only the previous exchange and the current turn), and says a result is read again with `observation_read` and its `observationId`, or `source_read` and its `sourceId`. Listed calls and their results no longer count as omitted.
 
-Stored messages, in-turn compaction, the 40-message block alignment and the load bound are unchanged.
+The owner's stored conversation, in-turn compaction, the 40-message block alignment and the load bound are unchanged. A background run still stores the history it was given in its own journal, as before, so a later run of the same task lists calls whose large results are already excerpt envelopes; a line reads its IDs from the envelope's references in that case (found in review, below).
+
+**Review (24 December 2026, Claude Opus, head `7abb2358`): requested changes.** One defect, reproduced by chaining `HistoryStore.recent` and `append` as a background run does: from a task's fifth run, the line for an old call with a large result had no read ID, because the stored result was already an excerpt envelope and the ID reader looked only for literal keys. On `main` the same chain kept every ID. Fixed: the reader takes the IDs from an envelope's references, with a test. The reviewer found the wire payloads valid on the direct Anthropic route and on Gemini (a list stays a system message, or becomes a reminder in a user turn), the three newest exchanges identical to before, older text exact, and the counts right; how OpenRouter places a mid-conversation system message for Claude is unverified, as journal 234 already says. It also noted that Anthropic's documentation advises keeping tool output out of system messages, and a line can carry up to 160 characters of a failed call's error text, as the in-turn digest already does.
 
 ## Verification and outcome
 
