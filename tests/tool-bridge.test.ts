@@ -1340,3 +1340,43 @@ test("a key a command passes to chief tool, even one it wrote to ~/.secrets just
     await f.close();
   }
 });
+
+test("a stored result keeps its dates and other JSON forms when secret values are taken out of it", async () => {
+  const { clearSecretValues, redactSecretValuesIn, registerSecretValue } =
+    await import("../src/secret-values.js");
+  const value = `synthetic-${randomBytes(12).toString("hex")}`;
+  registerSecretValue(value);
+  try {
+    const when = new Date("2026-12-24T00:00:00.000Z");
+    const outcome = {
+      result: {
+        rows: [
+          { created_at: when, note: `key=${value}`, count: 3, gone: null },
+        ],
+        bytes: Buffer.from("ab"),
+      },
+      receiptId: "r-1",
+    };
+    const stored = redactSecretValuesIn(outcome);
+    // What is stored differs from the plain JSON form only where the value stood.
+    assert.deepEqual(stored, {
+      result: {
+        rows: [
+          {
+            created_at: "2026-12-24T00:00:00.000Z",
+            note: "key=[REDACTED_CREDENTIAL]",
+            count: 3,
+            gone: null,
+          },
+        ],
+        bytes: JSON.parse(JSON.stringify(Buffer.from("ab"))),
+      },
+      receiptId: "r-1",
+    });
+    // The outcome the command gets back is untouched.
+    assert.equal(outcome.result.rows[0]!.created_at, when);
+    assert.equal(redactSecretValuesIn(undefined), undefined);
+  } finally {
+    clearSecretValues();
+  }
+});

@@ -137,5 +137,6 @@ Asked: "May Chief have the secret store in draft PR 600?" The owner answered: "Y
   - Failure text already went through `toolError`, which redacts.
   - The trace export gets the same redacted copies, because `beginCall` and `endCall` pass them on.
 - **Test.** `tests/tool-bridge.test.ts`: a command writes a synthetic key into `~/.secrets`, then passes it in a `chief tool web_search` argument to a tool that echoes it. The tool receives the real value; no table holds it. The test fails on `91719cc1`.
+- **Review of this fix (PR 616), same day.** The first version rebuilt a stored result key by key, which turned a date into an empty object: a tool whose result holds database timestamps (`job_list`, for one) would have stored `created_at: {}`. The result is now put through JSON first, so a date is stored as its ISO string as before and only a secret value is replaced; a test covers a date and a buffer.
 - **Not covered.** The model's own calls (`src/custom-agent.ts`) are stored as before: the model never sees a value, because shell output is redacted. A value under 12 characters is still not redacted.
 - **Status.** Tested, not yet released.
