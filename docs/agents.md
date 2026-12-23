@@ -112,6 +112,8 @@ A package chooses one of the host's contracts. It cannot add its own validation 
 
 > **Update, 23 December 2026 ([journal 258](journey/258-everything-open-and-reports-for-form.md)):** the host finds the ID itself. A call may be named by its `observationId` or its `receiptId`, in either ID field, with or without words around it. A quote whose ID is missing or wrong is looked for in all of the agent's own results (JSON inside a string is decoded) and gets the ID of the call that returned it; a quote in none of them is refused as before. A `public_browser` page still needs its `sourceId`. Refs may also name an ID from the domain state the host supplied, and `findings` may be left out.
 
+> **Update, 24 December 2026 ([journal 260](journey/260-small-faults-the-reviews-left.md)):** a quote with a wrong `sourceId` that is in what a `public_browser` call returned is still refused, but the message now says it is there and needs the `sourceId` that read returned. Before, it said the quote was in no other call.
+
 - **`public-research/v1`**. One result per target with source-quoted evidence ([research specialist](research-specialist.md)).
 - **`media/v1`**. Facts per image or document with page or region references; image extractions are stored and reused ([media specialist](media-specialist.md)). Media agents may only read stored sources.
 

@@ -1,7 +1,10 @@
 import { tidyOwnerText } from "./owner-text.js";
 import { invoiceFacts, privateInvoiceIntake } from "./gathering/facts.js";
 import { mutePending } from "./stocks.js";
-import { preview as responsibilityPreview } from "./responsibilities.js";
+import {
+  blockedWatches,
+  preview as responsibilityPreview,
+} from "./responsibilities.js";
 import { ResponsibilityDelivery } from "./responsibility-worker.js";
 import {
   deliveredItem,
@@ -763,6 +766,18 @@ export function telegram(
           text = id
             ? renderWork(await work.snapshot(user, id))
             : renderWorkList(await work.list(user));
+          const blocked =
+            !id && assistant.tools?.responsibilities
+              ? await blockedWatches(db, user)
+              : [];
+          if (blocked.length)
+            text +=
+              "\n\nBlocked watches. Each checks nothing until you continue or cancel its paused task, or ask me to cancel the watch:\n\n" +
+              blocked
+                .map(
+                  (w) => `${w.title} — blocked by task ${w.blockedBy.taskId}`,
+                )
+                .join("\n");
         } else if (name === "continue") {
           const result = await assistant.grant(user, id);
           text = result.rows.length
@@ -971,14 +986,9 @@ export function telegram(
     }
     if (
       command &&
-      [
-        "/status",
-        "/roles",
-        "/items",
-        "/schedules",
-        "/drafts",
-        "/briefing",
-      ].includes(command)
+      ["/roles", "/items", "/schedules", "/drafts", "/briefing"].includes(
+        command,
+      )
     ) {
       await ensureUser(db, user);
       const claimed = await db.query(
@@ -988,26 +998,10 @@ export function telegram(
       if (!claimed.rows.length) return;
       try {
         const view: View =
-          command === "/status"
-            ? { kind: "task" }
-            : command === "/briefing"
-              ? { kind: "briefing" }
-              : { kind: "records", collection: command.slice(1) as Collection };
+          command === "/briefing"
+            ? { kind: "briefing" }
+            : { kind: "records", collection: command.slice(1) as Collection };
         await views.open(user, here, view);
-        if (command === "/status" && assistant.tools?.responsibilities) {
-          const rows = await assistant.tools.responsibilities.list(user);
-          if (rows.length)
-            await ctx.reply(
-              rows
-                .map(
-                  (r) =>
-                    `${r.spec.title}: ${r.status}${r.degraded ? " (source degraded)" : ""}\nLast check: ${r.last_check ?? "not yet"} · Next: ${r.next_check ?? "none"}\nInvestigations today: ${r.investigations_today}/6\n${r.last_finding ? "Last finding: " + r.last_finding.decision + " (" + r.last_finding.reason + ")" : "No finding yet"}`,
-                )
-                .join("\n\n")
-                .slice(0, 3900),
-              inThread(thread),
-            );
-        }
         await db.query(
           "UPDATE inbound_updates SET status='completed' WHERE update_id=$1",
           [ctx.update.update_id],

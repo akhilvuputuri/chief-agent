@@ -816,6 +816,19 @@ test("open_loops shows a blocked watch and the paused task that blocks it as one
   ]);
   assert.equal((await open(true)).count, 1);
   assert.equal((await open(false)).count, 0);
+  // Once its watch is no longer active the paused task blocks nothing, but it is still open.
+  await f.db.query("UPDATE responsibilities SET status='cancelled'");
+  const left = await open(true);
+  assert.deepEqual(left.blockedWatches, []);
+  assert.deepEqual(
+    left.pausedTasks.map((t) => t.id),
+    [newer.task],
+  );
+  assert.match(
+    left.pausedTasks[0]!.awaiting,
+    /\/continue refuses it; work_canc/,
+  );
+  assert.equal(left.count, 1);
 });
 
 test("open_loops keeps a question after a later message, with what the owner said next", async () => {

@@ -1344,6 +1344,82 @@ test("Telegram confirms only the exact owner-bound proposal card; generic approv
     await f.pg.close();
   }
 });
+test("/status in Telegram names a blocked watch and the paused task that blocks it", async () => {
+  const f = await fixture();
+  try {
+    await f.create({
+      title: "Synthetic schedule",
+      parcelIds: [],
+      gmail: undefined,
+      schedule: "every 1h",
+      end: "until_cancelled",
+    });
+    await f.due();
+    await f.worker.tick();
+    const task = (await f.db.query("SELECT id FROM work_tasks")).rows[0].id;
+    // The chat's user is numeric; the fixture's owner is not.
+    await ensureUser(f.db, "123");
+    for (const table of [
+      "work_tasks",
+      "responsibilities",
+      "responsibility_revisions",
+      "responsibility_investigations",
+    ])
+      await f.db.query(`UPDATE ${table} SET user_id='123' WHERE user_id='a'`);
+    const bot = telegram(
+      readConfig({
+        DATABASE_URL: "postgres://test:test@localhost/test",
+        TELEGRAM_BOT_TOKEN: "123456789:synthetic-test-token",
+        TELEGRAM_ALLOWED_USER_IDS: "123",
+        RESPONSIBILITIES: "on",
+      }),
+      { tools: { responsibilities: f.service } } as any,
+      f.db,
+    );
+    bot.botInfo = {
+      id: 999,
+      is_bot: true,
+      first_name: "Test",
+      username: "test_bot",
+    } as any;
+    const sent: string[] = [];
+    bot.api.config.use(async (_previous, method, payload) => {
+      if (method === "sendMessage") sent.push((payload as any).text);
+      return { ok: true, result: true } as any;
+    });
+    let update = 0;
+    const status = async () => {
+      sent.length = 0;
+      update++;
+      await bot.handleUpdate({
+        update_id: update,
+        message: {
+          message_id: update,
+          date: 0,
+          chat: { id: 123, type: "private", first_name: "Owner" },
+          from: { id: 123, is_bot: false, first_name: "Owner" },
+          text: "/status",
+        },
+      } as any);
+      return sent.join("\n");
+    };
+    assert.doesNotMatch(await status(), /Blocked watches/);
+    await f.db.query(
+      "UPDATE work_tasks SET status='paused',pause_reason='finding_missing'",
+    );
+    const shown = await status();
+    assert.match(shown, new RegExp(`/continue ${task}\\n/cancel ${task}`));
+    assert.match(shown, /continue or cancel its paused task.*cancel the watch/);
+    assert.match(
+      shown,
+      new RegExp(`Synthetic schedule — blocked by task ${task}`),
+    );
+    await f.db.query("UPDATE work_tasks SET status='cancelled'");
+    assert.equal(await status(), "No unfinished tracked tasks.");
+  } finally {
+    await f.pg.close();
+  }
+});
 test("Gmail pagination advances its durable watermark only after the scan completes", async () => {
   const f = await fixture();
   try {

@@ -53,7 +53,7 @@ export async function recentCalendarApprovals(db: Database, user: string) {
       `SELECT id,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' WHEN status='denied' AND payload->>'execution'='revoked' THEN 'revoked' ELSE status END AS status,
          created_at,expires_at,payload->'draft' AS draft,payload->>'execution' AS execution,payload->'result' AS result
        FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND created_at > now() - interval '1 day'
-       ORDER BY created_at DESC LIMIT 5`,
+       ORDER BY created_at DESC,id LIMIT 5`,
       [user],
     )
   ).rows;
