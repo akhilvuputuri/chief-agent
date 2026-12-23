@@ -206,7 +206,7 @@ export class GitHubAutomation implements PrAutomationRepository {
       ...comments,
       ...activeInlineComments(inline, resolved),
       // An approval asks for no change, so its body is not feedback; comments left inline with
-      // it arrive above, through the inline comments (journal 242).
+      // it arrive above, through the inline comments (journal 247).
       ...reviews.filter(
         (r: any) =>
           r.state !== "PENDING" &&
@@ -245,7 +245,7 @@ export class GitHubAutomation implements PrAutomationRepository {
        * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
        * it moves it when the lines above shift and sets it to null when the comment becomes
        * outdated. So the current line is no part of the identity: with it, the coder's own
-       * fix turned a handled comment into a new one (journal 242). An identity issued while
+       * fix turned a handled comment into a new one (journal 247). An identity issued while
        * the comment was still on the line it was written against is unchanged by this.
        */
       const identity = JSON.stringify({

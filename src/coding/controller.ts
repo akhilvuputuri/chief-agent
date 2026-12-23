@@ -2066,12 +2066,25 @@ export class CodingController {
       .update(canonicalJson(uncapped))
       .digest("hex");
     // Pi's cache warming replays a request with a one-token output cap. A refused warm call
-    // is no failure of the job, so it is not recorded as a rejection (journal 192).
+    // is no failure of the job, so it is not recorded as a rejection (journal 192), but it is
+    // logged with its reason, so a measurement can tell a warm that was refused from one that
+    // was never sent (journal 243).
+    const refuseWarm = (message: string, reason: string) => {
+      opsLog("coding.cache_warm_refused", "info", {
+        taskId: job.id,
+        reason,
+        kind: role,
+      });
+      return refusal(message);
+    };
     if (
       purpose === "cache_warm" &&
       (raw as { max_tokens?: unknown })?.max_tokens !== 1
     )
-      return refusal("A cache-warming request has a one-token output cap");
+      return refuseWarm(
+        "A cache-warming request has a one-token output cap",
+        "warm_output_cap",
+      );
     if (purpose === "cache_warm") {
       const previous = (
         await this.db.query(
@@ -2080,8 +2093,9 @@ export class CodingController {
         )
       ).rows[0]?.shape;
       if (previous !== shape)
-        return refusal(
+        return refuseWarm(
           "A cache-warming request must replay the role's previous request",
+          previous === undefined ? "warm_no_previous_call" : "warm_not_replay",
         );
     }
     const version = Array.isArray(request.version)
@@ -2291,8 +2305,16 @@ export class CodingController {
     // the host is still closing. More come from a box that should not hold gateway
     // connections; they get a retryable refusal.
     const holding = this.piQueued.get(job.id) ?? 0;
-    if (holding >= PI_QUEUE)
+    if (holding >= PI_QUEUE) {
+      // A refused warm call is otherwise invisible to a measurement (journal 243).
+      if (purpose === "cache_warm")
+        opsLog("coding.cache_warm_refused", "info", {
+          taskId: job.id,
+          reason: "warm_queue_full",
+          kind: role,
+        });
       return refusal("Too many model requests are waiting for this job", 503);
+    }
     this.piQueued.set(job.id, holding + 1);
     const previous = this.piSlots.get(job.id) ?? Promise.resolve();
     let freeSlot!: () => void;

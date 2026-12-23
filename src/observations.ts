@@ -13,6 +13,12 @@ const FILE_READ_LIMITS = { field: 60_000, total: 70_000 };
 // agentwatch_read returns at most 50,000 characters of JSON whole, and saves a longer answer
 // to a file whose name it gives (src/agentwatch-read.ts).
 const AGENTWATCH_LIMITS = { field: 12_000, total: 70_000 };
+// Web reads and searches bound their own results: web_read and source_read return one
+// SOURCE_PAGE_CHARS page and compute nextOffset from it (src/tools.ts), and a search returns
+// every result its provider sent (src/providers.ts). Under the default limits a page was cut
+// again to 8,000 characters after that offset was computed, and later search results were
+// lost (journal 254).
+const WEB_LIMITS = { field: Infinity, total: Infinity };
 const LIMITS: Record<string, { field: number; total: number }> = {
   gmail_search: EMAIL_LIMITS,
   gmail_thread: EMAIL_LIMITS,
@@ -21,6 +27,9 @@ const LIMITS: Record<string, { field: number; total: number }> = {
   shell: SHELL_LIMITS,
   file_read: FILE_READ_LIMITS,
   agentwatch_read: AGENTWATCH_LIMITS,
+  web_read: WEB_LIMITS,
+  source_read: WEB_LIMITS,
+  web_search: WEB_LIMITS,
 };
 /** Longest payload field and serialised result an operation's projection keeps whole. */
 export function projectionLimits(operation: string) {

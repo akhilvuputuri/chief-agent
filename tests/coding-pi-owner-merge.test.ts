@@ -473,7 +473,7 @@ test("MR feedback becomes labelled inbox items for the same coder session, with 
   assert.equal(later.counts().merges, 0);
 });
 
-test("a comment the coder's own push made outdated is not delivered again; a new or edited one is (journal 242)", async (t) => {
+test("a comment the coder's own push made outdated is not delivered again; a new or edited one is (journal 247)", async (t) => {
   const f = await fixture(t);
   const published = await f.job();
   const repo = settings.repository;

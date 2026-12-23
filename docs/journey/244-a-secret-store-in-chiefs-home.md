@@ -84,6 +84,10 @@ Tested on a development machine, 23 December 2026:
 
 Not verified: the real Telegram delete of an incoming message in a private chat (the Bot API documents it; the stand-in only records the call), a real key, and a real tool reading one.
 
+## Owner decision — 23 December 2026
+
+Asked: "May Chief have the secret store in draft PR 600?" The owner answered: "Yes, merge it." The credential-handling change is approved; it is tested and not yet released.
+
 ## Follow-up and next iteration
 
 - The owner's decision on this credential-handling change, then an ordinary release (no Compose or database change).

@@ -1,11 +1,51 @@
+## Claude Opus 5.6 and Gemini Helium (23 December 2026)
+
+- **Config.** `config/model-policy.json`:
+  - the main, judge and `standard` roles move to Claude Opus 5.6 (`claude-opus-5-6`, $4/$20);
+  - Sonnet 5.6 is mapped;
+  - Gemini Helium (`gemini-helium`, $1.50/$7.50) is Haiku 5.5's stand-in;
+  - the 5.5 mappings stay for the coding configuration.
+
+  `src/anthropic.ts` accepts both 5.6 models.
+
+- **Why.** The owner asked on 23 December for both providers' newest models. See [journal 245](journey/245-latest-models-and-gemini-fallback.md).
+- **Evidence before release.**
+  - One tiny request each to Opus 5.6 and Sonnet 5.6 from the production gateway, with the adapter's settings: HTTP 200.
+  - Both 5.6 slugs answered through OpenRouter.
+  - Helium passed a live check through Chief's adapter.
+- **Review.** Independent review (Claude Opus 5.5) approved head `86ac87e5`.
+- **Release.** [PR 598](https://github.com/akhilvuputuri/chief-agent/pull/598) merged as `c55ff340`; the `checks` (51366140216) and `release` (51367706472) runs succeeded. An ordinary release: no database or Compose change.
+- **On the host.** The release file names `c55ff340`; the deployed policy has the new roles and stand-ins; `model.routes` shows `geminiKey: true`.
+- **Not measured.** A Chief turn on Opus 5.6.
+- **Owed.** Pi coding moves to the 5.6 models with Pi 1.11.0 in PR 601 and a later pin.
+
+## Chief reads its own traces and costs (23 December 2026)
+
+- **What merged.** PR 597 (`b81b63b9`): `agentwatch_read`, a read-only GET of agentwatch's `/api/` with the host attaching the key; ISO times converted for the metrics route; an answer over 50,000 characters saved to a file in the home with its first 12,000 characters returned. [Journal 242](journey/242-chief-reads-its-own-traces.md).
+- **Review.** Independent review (Claude Opus) approved the exact head `878116b1` with no defects; hosted CI passed.
+- **Release.** Ordinary release; no database or Compose change. Run 51365098445 deployed `c06bd3d7`, which carries it. `RELEASE` reads `c06bd3d7`, gateway healthy.
+- **Also that day, on the live agentwatch.** The "Daily cost" monitor's limit went from $5 to $20 at the owner's instruction: it had fired six times between 5 and 23 December on ordinary days, because a turn now costs about $0.75.
+- **Not measured.** The tool has not been called by a real turn.
+
+## Gemini is live as the fallback behind Claude (23 December 2026)
+
+- **Change.** `compose.yaml` passes `GEMINI_API_KEY` to the gateway (one line), through the reviewed operator rollout `scripts/deploy-gemini-key.py`. The key is in the host's private `.env`. `MODEL_PROVIDER` stays `anthropic`, so Claude still serves first and Gemini serves a call only after a Claude failure before any output.
+- **Why.** The owner asked on 23 December for Gemini behind Claude while the Claude quota lasts, until mid January. See [journal 240](journey/240-enabling-the-gemini-route.md) and [journal 245](journey/245-latest-models-and-gemini-fallback.md).
+- **Review.** Independent review (Claude Opus 5.5) approved head `3754d452` with no required fix.
+- **Release.** [PR 590](https://github.com/akhilvuputuri/chief-agent/pull/590) merged as `355f3c27`. The operator rollout printed `"healthy": true, "geminiKey": "configured"`. The later automatic `checks` (51359897374) and `release` (51360864697) runs succeeded.
+- **On the host.** `RELEASE` is `355f3c27`, `/healthz` is ok, the gateway has the key (presence only), and `model.routes` shows `geminiKey: true` with every Claude role still first on `anthropic-direct`.
+- **Tested.** A real fallback from a development machine: an invalid Anthropic key moved calls to Gemini with a cooldown and the owner's notice, and an invalid Gemini key moved them on to OpenRouter.
+- **Not measured.** A fallback in production; none has happened yet.
+
 ## A review comment keeps its identity when a push makes it outdated, and an approval is not feedback (23 December 2026)
 
 - **Code.** `src/coding/github-automation.ts`: a PR comment's feedback id is hashed from its GitHub id, last edit, author, path, body and `original_line`, no longer from its current `line`; the text delivered to the coder is unchanged. A review whose state is `APPROVED` is left out of the feedback; `COMMENTED` and `CHANGES_REQUESTED` reviews and inline comments are read as before.
-- **Why.** GitHub rewrites a review comment's `line` on later pushes, so a comment the coder had just fixed came back under a new id and started another round; and an approval with a body started a round that changed nothing. Measured on production, 16 November to 12 December: 8 such rounds across 4 jobs, $2.86 (15% of coding spend), 714 s of box time and 8 boots. See [journal 242](journey/242-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
+- **Why.** GitHub rewrites a review comment's `line` on later pushes, so a comment the coder had just fixed came back under a new id and started another round; and an approval with a body started a round that changed nothing. Measured on production, 16 November to 12 December: 8 such rounds across 4 jobs, $2.86 (15% of coding spend), 714 s of box time and 8 boots. See [journal 247](journey/247-outdated-review-comment-redelivered.md) and the update in [coding automation](coding-automation.md#pi-owner-confirmed-merge).
 - **Unchanged.** An edited comment and a new comment are still delivered. A comment delivered while it was on the line it was written against keeps its id. Trusted feedback, the unresolved-thread gate and the Merge card are unchanged. No cap, wait or round count was added. No database or Compose change.
 - **Open across the release.** PRs 517 and 535 have only resolved threads and no approvals (read 23 December), so nothing of theirs is delivered again.
 - **Not measured.** A production job after the fix.
 - **Deployment.** Not yet recorded as live. Update this entry on release.
+- **Release (23 December 2026).** [PR 542](https://github.com/akhilvuputuri/chief-agent/pull/542) merged as `c06bd3d7`, a squash of the reviewed head `dc977330` (independent review, Claude Opus 5.5, approved that head; CI green on it); main's checks passed. The release workflow's first run failed its "current main" guard because it was started for `b81b63b9` (PR 597), no longer main's tip; the second run released `c06bd3d7`. The host's release file reads `c06bd3d7…` and the gateway container was healthy 50 seconds after the restart. An ordinary release: no database or Compose change. Not yet seen on a real pull request: no coding job has run since.
 
 ## A coding job can ask, answer and be read whole (13 December 2026)
 
