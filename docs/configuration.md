@@ -12,6 +12,8 @@ A secret or identifier reaches the production gateway only if `compose.yaml` pas
 
 > **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** `GEMINI_API_KEY`, an optional Google AI Studio key (environment only), is not passed by `compose.yaml`; enabling it needs one Compose line through a separate reviewed operator rollout, not yet written. Until then a value in the server `.env` has no effect. Not released.
 
+> **Update, 13 December 2026 ([journal 240](journey/240-enabling-the-gemini-route.md)):** the enabling change makes `compose.yaml` pass `GEMINI_API_KEY` to the gateway, defaulting to empty, which keeps Gemini out of every chain. It reaches production only through its reviewed operator rollout in [model providers](model-providers.md#gemini-key-rollout-procedure); until that has run, a value in the server `.env` has no effect. Prepared, not merged, not rolled out.
+
 Other reviewed policy files already in the repo:
 
 - `config/model-policy.json`: main and agent models, the nightly judge's model (`judge`, [learning](learning.md#nightly-judge)) and the model that cross-checks a sample of its verdicts (`judgeSecond`, since 13 November 2026), optional `priceCeilings` and optional `providers.anthropic`, the models that may go directly to Anthropic with their native IDs and list prices ([model providers](model-providers.md)). A pinned main model wins over `AGENT_MODEL`. When `priceCeilings` is set, it wins over `OPENROUTER_MAX_INPUT_PRICE`/`OPENROUTER_MAX_OUTPUT_PRICE` from both the environment and `config/runtime.json`, which keeps mirroring the code defaults.

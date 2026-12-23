@@ -490,3 +490,19 @@ Evidence boundary:
 - **Tested:** real Pi sessions through the real host route to a stand-in for the Gemini API, including compaction, a reviewer approval as proof, relayed errors and 18 refused request shapes; the Anthropic route's tests unchanged.
 - **Measured:** what Pi 1.10.0's Google client puts on the wire, what it sends when a Claude session continues on Gemini, and a session started on Pi 1.5.2 continuing on 1.10.0 through the host's Anthropic checks.
 - **Not measured:** any real Gemini call through the Pi route; a whole job on Gemini 4 Neon (quality, time, cost); a Neon reviewer reviewing a Neon coder.
+
+## The same comment twice, and an approval as a request — 23 December 2026
+
+**What changed** ([journal 242](242-outdated-review-comment-redelivered.md)). A PR comment's feedback id was a hash that included its `line`. GitHub rewrites `line` on later pushes (null when a review comment becomes outdated, a new number when lines above it shift), so the coder's own fix gave each comment it addressed a new id, and the comment was delivered again before the thread was resolved. Separately, every non-pending review on the head was feedback, so an approval with a short body started a round. Together, measured on production from 16 November to 12 December: 8 rounds that needed no change across 4 jobs, $2.86 and 8 box boots.
+
+- An identity must be built only from fields the other system never changes by itself. Read which fields a provider rewrites (here `line` and `position`, with `original_line` kept) before hashing a whole record.
+- The text shown to the model and the key that says "already delivered" are two things. Building one from the other ties delivery to every detail of presentation.
+- When a job repeats work, look for what made the input look new before adding anything that counts or limits the repeats.
+- Read what an input asks for, not only that it arrived. An approval is a review, but it asks for nothing.
+- The first write-up said the two line fields are equal until a comment is outdated. The reviewer found comments in this repository where they differ while the comment is current. A statement about another system's data needs a look at more than the one incident's rows.
+
+Evidence boundary:
+
+- **Measured:** the repeat deliveries and the approval round on production (jobs `8966bd0f`, `ea667364`, `cd6b97b4`); the fields GitHub returns for PR 535's comments; the threads and reviews of the open PRs 517 and 535.
+- **Tested locally:** the real PR reader feeding the real automation starts no round for an outdated comment or an approval and does for a new or edited comment; the tests fail on main's code.
+- **Not measured:** a production job after the fix.

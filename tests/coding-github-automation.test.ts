@@ -193,6 +193,7 @@ test("an inline comment's feedback names its comment id without changing its ide
     body: "Stop retrying after expiry",
     path: "src/fixture.ts",
     line: 3,
+    original_line: 3,
   });
   f.comments.push({
     id: 42,
@@ -296,6 +297,62 @@ test("comments edited after a prior review get a new feedback identity; oversize
   assert.notEqual((await f.gh.inspect(f.t)).feedback[0].id, first);
   f.comments[0].body = "x".repeat(8000);
   await assert.rejects(f.gh.inspect(f.t), /bounds/);
+});
+test("a push that makes a review comment outdated leaves its identity alone; an edit or a new comment does not (journal 242)", async () => {
+  const f = fixture();
+  // As GitHub returned one of Devin's findings before and after the coder's next push.
+  const finding = {
+    id: 4001,
+    user: { login: "devin-ai-integration[bot]", type: "Bot" },
+    path: "src/fixture.ts",
+    line: 195 as number | null,
+    original_line: 195,
+    position: 1 as number | null,
+    original_position: 1,
+    commit_id: "e".repeat(40),
+    original_commit_id: "e".repeat(40),
+    created_at: "2026-11-27T12:59:55Z",
+    updated_at: "2026-11-27T12:59:58Z",
+    body: "The fallback is read before it is set.\n<!-- BUG_fixture_0001 -->",
+  };
+  f.inline.push(finding);
+  const [current] = (await f.gh.inspect(f.t)).feedback;
+  assert.match(current.text, /"line":195/);
+  // A comment delivered before this change, while it was on the line it was written against,
+  // keeps the identity it had then (the hash of its id, last edit and the text delivered
+  // before journal 238 added the comment id).
+  const { comment_id, ...delivered } = JSON.parse(current.text);
+  assert.equal(comment_id, 4001);
+  assert.equal(
+    current.id,
+    createHash("sha256")
+      .update(`4001:2026-11-27T12:59:58Z:${JSON.stringify(delivered)}`)
+      .digest("hex"),
+  );
+  // A push that changes lines above it moves the comment and leaves it current.
+  finding.line = 210;
+  finding.position = 17;
+  finding.commit_id = "9".repeat(40);
+  const [moved] = (await f.gh.inspect(f.t)).feedback;
+  assert.match(moved.text, /"line":210/);
+  assert.equal(moved.id, current.id);
+  finding.line = null;
+  finding.position = null;
+  finding.commit_id = "f".repeat(40);
+  const [outdated] = (await f.gh.inspect(f.t)).feedback;
+  // The coder is still told where the comment points now; only the identity ignores it.
+  assert.match(outdated.text, /"line":null/);
+  assert.equal(outdated.id, current.id);
+  // The same words on another line are another comment.
+  f.inline.push({ ...finding, id: 4002, original_line: 224 });
+  const both = (await f.gh.inspect(f.t)).feedback.map((i) => i.id);
+  assert.equal(both.length, 2);
+  assert.equal(both[0], current.id);
+  assert.notEqual(both[1], current.id);
+  // An edit by its author is new feedback, outdated or not.
+  finding.body = "The fallback is still read before it is set.";
+  finding.updated_at = "2026-11-27T13:30:00Z";
+  assert.notEqual((await f.gh.inspect(f.t)).feedback[0].id, current.id);
 });
 test("a Pi PR's rounds are driven only by the owner, collaborators, Devin and CI, and their text is whole (journal 193)", async () => {
   const f = fixture();
@@ -490,6 +547,56 @@ test("Devin's all-clear summary review is not feedback, while its inline finding
   assert.equal(i.feedback.length, 2);
   assert.match(JSON.stringify(i.feedback), /Heading level is wrong/);
   assert.match(JSON.stringify(i.feedback), /keep the older entries/);
+});
+
+test("an approving review is not feedback, while the comments left inline with it are (journal 242)", async () => {
+  // Job cd6b97b4: the owner's APPROVE review with a body started a round that changed nothing.
+  const f = fixture();
+  f.reviews.push({
+    id: 60,
+    state: "APPROVED",
+    commit_id: head,
+    submitted_at: "2026-12-11T17:47:00Z",
+    user: { login: "akhilvuputuri" },
+    body: "Looks good, merge when ready",
+  });
+  assert.deepEqual((await f.gh.inspect(f.t)).feedback, []);
+  // An inline comment submitted with the same approval still reaches the coder.
+  f.inline.push({
+    id: 61,
+    pull_request_review_id: 60,
+    updated_at: "2026-12-11T17:47:00Z",
+    user: { login: "akhilvuputuri" },
+    body: "Nit: rename this helper",
+    path: "src/fixture.ts",
+    line: 7,
+    original_line: 7,
+  });
+  // A review that comments or asks for changes is still feedback.
+  f.reviews.push(
+    {
+      id: 62,
+      state: "COMMENTED",
+      commit_id: head,
+      submitted_at: "2026-12-11T17:50:00Z",
+      user: { login: "akhilvuputuri" },
+      body: "One more thought on naming",
+    },
+    {
+      id: 63,
+      state: "CHANGES_REQUESTED",
+      commit_id: head,
+      submitted_at: "2026-12-11T17:51:00Z",
+      user: { login: "akhilvuputuri" },
+      body: "Please add a test",
+    },
+  );
+  const texts = (await f.gh.inspect(f.t)).feedback.map((i) => i.text);
+  assert.equal(texts.length, 3);
+  assert.match(texts.join("\n"), /rename this helper/);
+  assert.match(texts.join("\n"), /thought on naming/);
+  assert.match(texts.join("\n"), /add a test/);
+  assert.doesNotMatch(texts.join("\n"), /merge when ready/);
 });
 
 test("a permission lookup that fails ignores only that commenter; the owner's and Devin's comments still count (journal 193)", async () => {

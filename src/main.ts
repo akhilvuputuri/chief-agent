@@ -118,6 +118,7 @@ import { RecallIndex } from "./recall.js";
 import { MemoryStore } from "./memory.js";
 import { captureRequested } from "./otel-content.js";
 import { AlertRelay, alertsBase } from "./trace-alerts.js";
+import { AgentwatchRead } from "./agentwatch-read.js";
 import {
   logsEndpoint,
   agentwatchHeaders,
@@ -1014,6 +1015,7 @@ const availability: Record<string, boolean> = {
   ...(shellTool ? { shell: true } : {}),
   ...(shellTool?.persistent ? { shellHome: true } : {}),
   ...(toolBridge ? { toolBridge: true } : {}),
+  ...(tracesUrl ? { agentwatch: true } : {}),
 };
 const assistant = new Assistant(
   db,
@@ -1066,6 +1068,14 @@ const assistant = new Assistant(
     browserTool,
     googleConnect,
     shellTool,
+    // Chief's own traces, at the address the alert relay polls.
+    tracesUrl
+      ? new AgentwatchRead(
+          alertsBase(tracesUrl),
+          agentwatchHeaders(),
+          c.GMAIL_OWNER_USER_ID || c.TELEGRAM_ALLOWED_USER_IDS.split(",")[0]!,
+        )
+      : undefined,
   ),
   availability,
   {

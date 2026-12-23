@@ -4,11 +4,25 @@ Branch `feat/chief-secret-store` ([journal 244](journey/244-a-secret-store-in-ch
 
 A credential-handling change: it needs the owner's explicit yes before merge. Not verified: a real Telegram delete and a real key. The store is not in the nightly database backup; a rebuilt host needs the keys set again.
 
+# Outdated review comments are not redelivered, and an approval is not feedback — tested, not yet released, 23 December 2026
+
+Branch `fix/review-comment-stable-identity` (PR 542, merged with main at `cb0d8dd0`). A PR review comment's feedback id no longer includes its current `line`, which GitHub moves or sets to null on later pushes; it uses `original_line`. An APPROVED review is no longer treated as feedback ([journal 242](journey/242-outdated-review-comment-redelivered.md)). Measured on production, 16 November to 12 December: the two caused 8 feedback rounds that needed no change across 4 jobs ($2.86, 15% of coding spend, 714 s of box time, 8 boots). The open job PRs 517 and 535 have only resolved threads and no approvals, so nothing of theirs is delivered again.
+
+Next: independent review and release; then check the next job whose coder fixes a review finding, or whose PR the owner approves: each comment should be delivered once, and an approval should start no round.
+
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 
 Branch `feat/pi-coding-on-gemini` ([journal 241](journey/241-pi-coding-on-gemini.md)). A Pi coding job's model can be served by Gemini: the worker runs Pi's own Google client against a new host route, and the host adds the Gemini key and relays the stream. A model goes to Anthropic when that is its first direct step and otherwise to its Gemini mapping or stand-in; a job never falls back between the two. The coding runtime moves from Pi 1.5.2 to 1.10.0. Anthropic Pi jobs are unchanged.
 
 Tested against stand-in servers only; the live verification of journal 239 covered Chief's own adapter, not this route. Next: independent review and release; a worker image built from the release and pinned; then the Gemini key rollout (draft PR 590), the live checks listed in the journal, and `MODEL_PROVIDER` to `gemini` when the owner switches. An owner decision before the switch: the reviewer's model when the coder is Neon.
+
+# Gemini key rollout — prepared, not merged, 13 December 2026
+
+Branch `ops/gemini-key-rollout` ([journal 240](journey/240-enabling-the-gemini-route.md)). One Compose line, `GEMINI_API_KEY: ${GEMINI_API_KEY:-}`, and the reviewed operator rollout `scripts/deploy-gemini-key.py`, modelled on the Anthropic key rollout ([procedure](model-providers.md#gemini-key-rollout-procedure)). Offline tests only; not merged, not rolled out. Once merged, no other release can land until the rollout runs.
+
+Before merging: PR 588 (the Gemini provider) released; a live check of the adapter against the real API; the owner's key in the host `.env`; `BASE` set to the live release in a reviewed commit; independent review.
+
+> **Update, 13 December 2026:** the live check is done ([journal 239](journey/239-gemini-direct-provider.md#live-verification--2026-12-13)); no code change was needed. What remains before merging: the owner's key in the host `.env`, `BASE` set to the live release, and independent review.
 
 # Gemini direct provider — verified against the real API, 13 December 2026
 

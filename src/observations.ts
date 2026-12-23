@@ -10,6 +10,9 @@ const EMAIL_LIMITS = { field: 20_000, total: 110_000 };
 const SHELL_LIMITS = { field: 8000, total: 220_000 };
 // file_read shows at most 50,000 characters as serialised (src/home-files.ts).
 const FILE_READ_LIMITS = { field: 60_000, total: 70_000 };
+// agentwatch_read returns at most 50,000 characters of JSON whole, and saves a longer answer
+// to a file whose name it gives (src/agentwatch-read.ts).
+const AGENTWATCH_LIMITS = { field: 12_000, total: 70_000 };
 const LIMITS: Record<string, { field: number; total: number }> = {
   gmail_search: EMAIL_LIMITS,
   gmail_thread: EMAIL_LIMITS,
@@ -17,6 +20,7 @@ const LIMITS: Record<string, { field: number; total: number }> = {
   gmail_attachment: EMAIL_LIMITS,
   shell: SHELL_LIMITS,
   file_read: FILE_READ_LIMITS,
+  agentwatch_read: AGENTWATCH_LIMITS,
 };
 /** Longest payload field and serialised result an operation's projection keeps whole. */
 export function projectionLimits(operation: string) {
