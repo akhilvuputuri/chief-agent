@@ -126,6 +126,9 @@ export function compactToolGroup(group: Message[], maxResultChars = 1800) {
       message.content.length <= maxResultChars
     )
       return message;
+    // Already an excerpt envelope (a background run stores the history it was given):
+    // excerpting it again would show the envelope's own start, not the result's.
+    if (message.content.startsWith('{"contextProjection"')) return message;
     const retainedReferences = references(message.content);
     if (
       !retainedReferences.some((ref) =>

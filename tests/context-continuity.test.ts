@@ -459,6 +459,14 @@ test("a call whose large result is already an excerpt keeps its read ID when it 
   const list = listed.find((m) => m.role === "system")!;
   assert.match(String(list.content), /web_read\(.*→ observationId=obs-12345/);
   assert.match(String(turnDigest([excerpted])), /observationId=obs-12345/);
+  // Excerpting an excerpt would show the envelope's own start in place of the result's.
+  assert.deepEqual(compactToolGroup(excerpted), excerpted);
+  const rows = toolGroup("gmail_search", {
+    observationId: "obs-rows",
+    results: Array.from({ length: 60 }, (_, i) => ({ id: `message-${i}` })),
+  });
+  const once = compactToolGroup(rows);
+  assert.deepEqual(compactToolGroup(once), once);
 });
 
 test("wire-size overflow compacts recoverable latest results while retaining reasoning, account provenance and original journal", () => {

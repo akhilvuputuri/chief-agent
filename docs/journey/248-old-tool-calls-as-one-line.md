@@ -66,6 +66,8 @@ The owner's stored conversation, in-turn compaction, the 40-message block alignm
 
 **Review (24 December 2026, Claude Opus, head `7abb2358`): requested changes.** One defect, reproduced by chaining `HistoryStore.recent` and `append` as a background run does: from a task's fifth run, the line for an old call with a large result had no read ID, because the stored result was already an excerpt envelope and the ID reader looked only for literal keys. On `main` the same chain kept every ID. Fixed: the reader takes the IDs from an envelope's references, with a test. The reviewer found the wire payloads valid on the direct Anthropic route and on Gemini (a list stays a system message, or becomes a reminder in a user turn), the three newest exchanges identical to before, older text exact, and the counts right; how OpenRouter places a mid-conversation system message for Claude is unverified, as journal 234 already says. It also noted that Anthropic's documentation advises keeping tool output out of system messages, and a line can carry up to 160 characters of a failed call's error text, as the in-turn digest already does.
 
+**Second review (24 December, head `94137e62`): requested changes.** The first fix made an envelope yield its IDs, and `compactToolGroup` uses the same reader, so it then excerpted an excerpt whenever that came out smaller: from a task's fourth chained run a result of 60 rows went from 4,112 to 4,103 characters with the envelope's own start shown in place of the data. Fixed: an existing envelope is returned unchanged, with a test that excerpting twice equals once.
+
 ## Verification and outcome
 
 **Tested** (`tests/history.test.ts`, `tests/context-cache.test.ts`):
