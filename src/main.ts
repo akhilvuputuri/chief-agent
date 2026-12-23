@@ -29,6 +29,7 @@ import { codingSettings } from "./coding/schema.js";
 import { codingApi } from "./coding/api.js";
 import {
   destination,
+  recordDelivered,
   taskDelivery,
   workDestination,
 } from "./delivery-routing.js";
@@ -130,6 +131,7 @@ import {
   telegram,
   sendCalendarApprovals,
   sendLibraryApprovals,
+  sendBrowserSignIn,
   sendLinkChoices,
   sendPortfolioApprovals,
   sendResponsibilityApprovals,
@@ -827,7 +829,8 @@ if (c.GATHERING_RUNTIME === "on") {
             "http://gathering-browser:3001",
             c.GATHERING_BROWSER_KEY,
           ),
-          c.MINIAPP_ORIGIN,
+          (user, session) =>
+            sendBrowserSignIn(bot, db, c.MINIAPP_ORIGIN, user, session),
         )
       : undefined;
   gathering = new Gathering(
@@ -835,7 +838,6 @@ if (c.GATHERING_RUNTIME === "on") {
     new FileVault(db, key),
     c.GMAIL_OWNER_USER_ID && c.GOOGLE_REFRESH_TOKEN ? gmail : undefined,
     browsers,
-    c.MINIAPP_ORIGIN,
   );
 }
 if (c.PUBLIC_BROWSER === "on" && !c.PUBLIC_BROWSER_KEY)
@@ -1340,8 +1342,8 @@ async function sendWorkMessage(user: string, text: string | Delivery) {
       );
     },
   );
-  if (delivery.runId)
-    await assistant.recordDelivery(user, delivery.runId, delivery.reply);
+  if (typeof text !== "string")
+    await recordDelivered(db, assistant, user, delivery);
 }
 const routineScheduler: RoutineScheduler = new RoutineScheduler(
   db,

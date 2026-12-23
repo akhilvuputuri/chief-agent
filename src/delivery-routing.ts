@@ -1,5 +1,7 @@
 import type { Database } from "./db.js";
 import type { Delivery } from "./answer.js";
+import { HistoryStore } from "./history.js";
+import { errorFields, opsLog } from "./ops-log.js";
 
 export type Destination =
   | { kind: "general" }
@@ -78,6 +80,45 @@ export async function taskDelivery(
                 : "From background work:",
         }),
   } satisfies Delivery;
+}
+
+/**
+ * What the owner was sent outside a turn of theirs, as the conversation keeps it: with where
+ * it came from and when, so a later turn knows it as something the owner was already told.
+ */
+export const deliveredText = (delivery: Delivery, at = new Date()) =>
+  delivery.sourceLabel
+    ? `[Already sent to the owner on ${at.toLocaleString("en-SG", {
+        timeZone: "Asia/Singapore",
+        dateStyle: "medium",
+        timeStyle: "short",
+      })} SGT. ${delivery.sourceLabel.replace(/:$/, "")}]\n\n${delivery.reply}`
+    : delivery.reply;
+
+/**
+ * Records a sent background message in the conversation. A run's reply is recorded under that
+ * run. What a script sent (a routine command's output, `chief notify`) was written by no run,
+ * so it is recorded without one: naming the run it was sent during would clash with that
+ * run's own messages (journal 255).
+ */
+export async function recordDelivered(
+  db: Database,
+  assistant: {
+    recordDelivery(user: string, run: string, reply: string): Promise<void>;
+  },
+  user: string,
+  delivery: Delivery,
+) {
+  const text = deliveredText(delivery);
+  if (delivery.runId)
+    return assistant.recordDelivery(user, delivery.runId, text);
+  // The owner has the message. A failure here must not tell the script it was not sent, or
+  // it would send it again.
+  await new HistoryStore(db)
+    .appendSent(user, text)
+    .catch((error) =>
+      opsLog("conversation.record_failed", "error", errorFields(error)),
+    );
 }
 
 export const slowReply = (

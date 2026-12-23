@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Database } from "../db.js";
 import { publicHttps } from "../security.js";
 import { ToolValidationError } from "../tool-errors.js";
+import { errorFields, opsLog } from "../ops-log.js";
 import type { Collection } from "./controller.js";
 import type { GatherAction, GatherTarget } from "./schema.js";
 import { decryptBytes, encryptBytes, FileVault } from "./vault.js";
@@ -30,6 +31,9 @@ export function targetOrigins(t: GatherTarget) {
     ? t.browserOrigins
     : (vendorOrigins[vendor] ?? []);
 }
+/** The sign-in button's text; the tool's result names it too. */
+export const signInLabel = (origin: string) =>
+  `Sign in to ${new URL(origin).host}`;
 const observation = z
   .object({
     sessionId: z.string().uuid(),
@@ -122,7 +126,15 @@ export class GatheringBrowsers {
     private db: Database,
     private key: Buffer,
     private client: BrowserClient,
-    private origin = "",
+    /**
+     * Sends the owner the Telegram button that opens this session's sign-in view. The Mini
+     * App works only when Telegram opens it, from a button; a link in a reply cannot
+     * (journal 255).
+     */
+    private sendSignIn: (
+      user: string,
+      session: { id: string; origin: string; taskId: string },
+    ) => Promise<unknown>,
   ) {}
   private async session(
     user: string,
@@ -230,13 +242,27 @@ export class GatheringBrowsers {
         [row.id, user],
       );
       await this.client.call(user, row.id, { kind: "await_owner" });
+      try {
+        await this.sendSignIn(user, {
+          id: row.id,
+          origin: row.origin,
+          taskId: row.task_id,
+        });
+      } catch (error) {
+        opsLog("gathering.sign_in_unconfirmed", "error", {
+          ref: row.id,
+          ...errorFields(error),
+        });
+        throw new ToolValidationError(
+          "The browser is ready for the owner, but it could not be confirmed that the sign-in button reached them. Request the handoff again to send another.",
+        );
+      }
       return {
         sessionId: row.id,
         origin: row.origin,
         needsOwner: true,
-        view: `${this.origin}/miniapp/?view=gathering&browser=${row.id}`,
-        notice:
-          "Open the browser view to sign in and navigate to invoice history. Passwords and authentication codes are entered by the owner, never by the agent. Click Done, then /continue the collection's task. No task resumes automatically.",
+        signInButtonSent: true,
+        notice: `The host has just sent the owner a Telegram message with the button "${signInLabel(row.origin)}", which opens this browser for 30 minutes. Tell the owner to tap that button, sign in, go to invoice history and tap Done. Do not write a link: this view opens only from the button. If the owner cannot find it, request the handoff again and the host sends a new one. After 30 minutes the browser closes and its button stops working: open the portal again, then request a handoff for the new session. Passwords and authentication codes are entered by the owner, never by the agent. After Done the owner continues the collection's task with /continue; no task resumes automatically.`,
       };
     }
     if (command.kind === "close") {
@@ -256,9 +282,8 @@ export class GatheringBrowsers {
         sessionId: row.id,
         origin: row.origin,
         needsOwner: true,
-        view: `${this.origin}/miniapp/?view=gathering&browser=${row.id}`,
         notice:
-          "The owner controls this browser. The agent must wait; it cannot read or act during login.",
+          "The owner controls this browser. The agent must wait; it cannot read or act during login. The owner opens it with the sign-in button the host sent in Telegram, never with a link. If they need a new button, request the handoff again.",
       };
     if (command.kind === "observe") {
       try {

@@ -2,6 +2,8 @@
 
 The model still writes conversational prose. An optional answer envelope gives it places for detailed sections, numbers, sources and references to actual saved records. Telegram renders these on demand in one editable message. Plain prose longer than 1,800 rendered UTF-16 units uses the same progressive disclosure automatically; the full text is preserved. This is not a Mini App, generated image or new response template.
 
+> **Update, 23 December 2026 ([journal 255](journey/255-what-reaches-the-owner.md)):** a long reply is no longer paged. The whole reply (with its numbers) is sent, as consecutive messages where Telegram's limit needs it, and only records, sections and sources are behind buttons, under the last message. Once the first message is out, new input no longer withholds the rest. Views opened earlier keep their paging until they expire.
+
 ## Reply tidy-up for any model
 
 Answer and progress deliveries pass through `tidyOwnerText` (`src/owner-text.ts`) before sending ([journal 102](journey/102-reply-style-for-any-model.md)). This covers the reply, section titles and bodies, number labels and values, and source labels. Voice replies pass through it too.

@@ -28,6 +28,8 @@ import type { Delivery } from "./answer.js";
 import type { Database } from "./db.js";
 import { event } from "./db.js";
 import { errorFields, opsLog } from "./ops-log.js";
+import { redactSecretValues } from "./secret-values.js";
+import { scrubTrace } from "./trace-scrub.js";
 
 /** Whose call it is: the owner, and the run its record is kept under. */
 export type BridgeScope = { user: string; run: string };
@@ -54,6 +56,16 @@ export type BridgeHost = {
   wake?(scope: BridgeScope, text: unknown): Promise<BridgeOutcome>;
 };
 
+/**
+ * A command's text with secret values and credential shapes removed, as in the shell's
+ * results (src/shell-tool.ts), and without the blank space around it. A command can read a
+ * secret and pass it on, and its text goes to Telegram, the database and the model.
+ */
+const commandText = (text: unknown) =>
+  typeof text === "string"
+    ? (scrubTrace(redactSecretValues(text)) as string).trim()
+    : "";
+
 /** The routine whose command runs under this scope, if one does (src/routines.ts). */
 async function routineOf(db: Database, scope: BridgeScope) {
   return (
@@ -71,8 +83,9 @@ export const NOTIFY_MAX = 50_000;
  * `chief notify`: a command tells the owner something itself, when no turn is running to
  * say it (a background job that finished, one branch of a scheduled command). The message
  * goes out as a routine's sent output does, labelled with where it came from, and whatever
- * approval cards are waiting go out with it. It is not added to the conversation: as with
- * a routine's sent output, a later turn is not shown it.
+ * approval cards are waiting go out with it. The sender records it in the conversation, as
+ * it does a routine's sent output, so a later turn knows what the owner was told
+ * (recordDelivered in src/delivery-routing.ts, journal 255).
  */
 export function commandNotifier(
   db: Database,
@@ -84,7 +97,7 @@ export function commandNotifier(
     });
     // What is sent is the text without the blank space around it (a piped file ends with a
     // line break), so that is what is measured.
-    const message = typeof text === "string" ? text.trim() : "";
+    const message = commandText(text);
     if (!message) return refuse("There is no text to send");
     if (message.length > NOTIFY_MAX)
       return refuse(
@@ -151,7 +164,7 @@ export function commandWaker(db: Database) {
     const refuse = (code: string, message: string): BridgeOutcome => ({
       error: { code, message },
     });
-    const message = typeof text === "string" ? text.trim() : "";
+    const message = commandText(text);
     if (!message)
       return refuse("INVALID_INPUT", "There is no text for the turn to read");
     if (message.length > WAKE_MAX)

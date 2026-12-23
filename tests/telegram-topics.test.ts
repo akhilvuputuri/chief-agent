@@ -233,11 +233,12 @@ test("views deliver every part of an answer into the given topic", async () => {
       },
     );
     await views.deliver("123", "123", "In General");
-    assert.equal(sent.length, 3);
-    assert.equal(sent[0].message_thread_id, 77);
-    assert.equal(sent[1].message_thread_id, 77);
-    assert.ok(sent[1].reply_markup, "a long answer opens an interactive view");
-    assert.equal(sent[2].message_thread_id, undefined);
+    assert.equal(sent.length, 4);
+    for (const part of sent.slice(0, 3)) {
+      assert.equal(part.message_thread_id, 77);
+      assert.equal(part.reply_markup, undefined);
+    }
+    assert.equal(sent[3].message_thread_id, undefined);
   } finally {
     await pg.close();
   }

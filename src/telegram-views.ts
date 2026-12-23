@@ -15,6 +15,7 @@ import { answerSchema, type Delivery } from "./answer.js";
 import { formatTelegram } from "./telegram-format.js";
 import { inThread } from "./telegram-topics.js";
 import {
+  answerText,
   initialPosition,
   renderView,
   type Action,
@@ -288,44 +289,53 @@ export class TelegramViews {
         label: tidy(source.label),
       })),
     });
-    const parts = formatTelegram(answer.reply);
-    const interactive =
-      parts.length > 1 ||
-      formatTelegram(answer.reply, 1800).length > 1 ||
-      !!(
-        answer.records?.length ||
-        answer.sections?.length ||
-        answer.sources?.length ||
-        answer.numbers?.length
-      );
+    // The reply is what the owner asked for, so all of it is sent, in as many messages as
+    // Telegram's limit needs. Only what comes on top of it (records, sections, sources) is
+    // behind buttons, under the reply's last message (journal 255).
+    const parts = formatTelegram(answerText(answer));
+    const interactive = !!(
+      answer.records?.length ||
+      answer.sections?.length ||
+      answer.sources?.length
+    );
     const run = delivery.runId ?? randomUUID();
     const onSent =
       kind === "answer"
         ? () => new HistoryStore(this.db).markDelivered(user, run)
         : undefined;
+    // The guard decides whether the reply is sent at all. Once its first part is out the rest
+    // follows: a message the owner sends in between must not cut the reply in half.
+    let textGuard = guard;
+    for (const part of interactive ? parts.slice(0, -1) : parts) {
+      if (textGuard && !(await textGuard())) return;
+      const sent = await this.sendMessage(
+        chat,
+        part.text,
+        {
+          ...extra,
+          entities: part.entities,
+          link_preview_options: { is_disabled: true },
+        },
+        textGuard,
+      );
+      if (!sent) return;
+      textGuard = undefined;
+      await onSent?.();
+      await event(this.db, user, run, "telegram.message_sent", {
+        messageId: sent.message_id,
+        threadId: sentThread(sent, extra.message_thread_id) ?? null,
+        kind,
+      });
+    }
     if (interactive)
-      await this.open(user, to, { kind: "answer", answer }, run, guard, onSent);
-    else
-      for (const part of parts) {
-        if (guard && !(await guard())) return;
-        const sent = await this.sendMessage(
-          chat,
-          part.text,
-          {
-            ...extra,
-            entities: part.entities,
-            link_preview_options: { is_disabled: true },
-          },
-          guard,
-        );
-        if (!sent) return;
-        await onSent?.();
-        await event(this.db, user, run, "telegram.message_sent", {
-          messageId: sent.message_id,
-          threadId: sentThread(sent, extra.message_thread_id) ?? null,
-          kind,
-        });
-      }
+      await this.open(
+        user,
+        to,
+        { kind: "answer", answer, wholeReplySent: true },
+        run,
+        textGuard,
+        onSent,
+      );
     let canvasMessages = 0;
     if (this.miniOrigin && answer.canvases?.length) {
       const buttons = [];
@@ -387,7 +397,7 @@ export class TelegramViews {
       kind,
       characters: answer.reply.length,
       legacyChunks: parts.length,
-      messages: (interactive ? 1 : parts.length) + canvasMessages,
+      messages: parts.length + canvasMessages,
       canvasMessages,
       noticeMessages,
       interactive,

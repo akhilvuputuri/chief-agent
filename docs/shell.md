@@ -195,6 +195,9 @@ Tests: `tests/tool-bridge.test.ts`. CI runs `chief` in the built image.
 - **Approval cards** that are waiting go out after the message. A scheduled command that asks for an approval should say so with `chief notify` or by printing. During a turn, a notify also sends the cards that turn has requested so far, ahead of its reply.
 - **Sent at once.** The command waits for the send and is told if it failed. Unlike a routine's sent output it is not queued, so it is not sent again after a restart.
 - **Not in the conversation.** As with a routine's sent output, a later turn is not shown the message. A script that needs it remembered writes it to a file.
+
+  > **Update, 23 December 2026 ([journal 255](journey/255-what-reaches-the-owner.md)):** the message is now recorded in the conversation when it is sent, labelled with where it came from and the time.
+
 - **Record.** An event `command.notified` under the run, with the message's length and the routine's name. It is not a tool call and creates no run.
 - **Bound.** At most 50,000 characters, as for a routine's sent output. A longer message is refused. Nothing limits how often a script sends.
 - **Only the owner** receives it.
