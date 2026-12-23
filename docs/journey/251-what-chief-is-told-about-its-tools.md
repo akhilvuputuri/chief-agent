@@ -1,6 +1,6 @@
 # 251 — What is Chief told about its tools, and which should it hold itself?
 
-Work date: 23 December 2026. Written: 23 December 2026.
+Work dates: 23 and 24 December 2026. Written: 23 December 2026. Revised: 24 December 2026.
 Status: tested; not released. No production measurement yet.
 
 ## User-visible problem and preceding iteration
@@ -45,6 +45,7 @@ Not taken:
 - `src/context.ts`: the instructions say the calendar and reminders are Chief's own, that an existing event cannot be edited or deleted, and that memory is saved in the turn. A tool result, email, page or document still never causes a save.
 - `src/tools.ts`: the reason recorded with a saved memory no longer says the owner asked for it.
 - `src/protocol.ts`, `src/browser-tool.ts`: `eval` with `js`, passed to the engine's existing command. The browser container is unchanged. The `core/browsing-and-files` skill says so, with a new content hash.
+- `src/daily.ts`, `src/protocol.ts`: `schedule_list` returns the reminders still to run, paused or failed. `includeFinished` adds the sent and cancelled ones after them, latest first, to answer whether one went out. It used to return all of them oldest first. The model is shown the first 10,000 characters of a result over 12,000, so the live ones, at the end, were what would disappear. The review measured about 11,200 characters on 18 December, with 25 finished reminders and no live one.
 - `src/routines.ts` is unchanged: a background run still cannot create a routine or change another one.
 
 ## Verification and outcome
@@ -53,9 +54,10 @@ Tested, with scripted models and synthetic data:
 
 - `tests/tool-descriptions.test.ts` fails when any tool offered to the coordinator or an agent has no description.
 - `tests/telegram-self-test.test.ts` has Chief draft an event itself through its real Telegram code: one card arrives, nothing is created before the tap, one event after it, and no helper runs.
+- `tests/daily.test.ts` lists 60 finished reminders beside four that are not: the four come first and stay in the part the model is shown. It fails on the old query.
 - The browser, agent, bridge and instruction tests cover the rest.
 
-Measured offline with every integration on and a home: the coordinator is offered 91 tools instead of 84, and their definitions are 85,771 characters instead of 76,558. The seven moved tools are 5,371 of those; the other 3,842 are nearly all descriptions. They sit in the cached prefix.
+Measured offline with every integration on and a home, at `692ddbc6` and before the later rebase: the coordinator is offered 91 tools instead of 84, and their definitions are 85,771 characters instead of 76,558. The seven moved tools are 5,371 of those; the rest is nearly all descriptions. They sit in the cached prefix. On main at `5bd1a7ed` the total is 86,129.
 
 Not measured: whether Chief describes itself correctly, how often it now saves or schedules, whether it saves too much, and any time saved. No live model run was made.
 
@@ -71,5 +73,4 @@ Measure in the weekly review after release:
 
 Open:
 
-- `schedule_list` returns finished reminders too, oldest first. Past about 12,000 characters the end of a result is cut from view, and the live reminders are at the end. The review measured about 11,200 characters. Its description now says the live ones come last; returning live ones first would remove the cause.
 - The `calendar` agent has no work left. It was not deleted.

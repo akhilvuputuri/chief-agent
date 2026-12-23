@@ -23,6 +23,8 @@ Postgres holds schedules and delivery state. A worker ticks every 15 seconds, at
 
 If delivery errors or a process dies during delivery, the schedule becomes failed (stale processing after 10 minutes). It is not automatically replayed because Telegram may already have accepted it. Check Telegram, then explicitly reschedule. A cancellation before the final delivery check suppresses sending; a message already in flight cannot be recalled. This is not exactly-once delivery or a safety-critical alarm system. Delivery state and errors are visible through schedule_list and the Sheet.
 
+> **Update, 24 December 2026 ([journal 251](journey/251-what-chief-is-told-about-its-tools.md)):** `schedule_list` lists the reminders still to run, paused or failed. Sent and cancelled ones are returned only with `includeFinished`, after the others.
+
 Briefings in this release use no model call: up to 10 open tasks, optional upcoming 24-hour primary calendar events and optional 5 unread inbox subjects from the past day. Email/calendar must be explicitly selected by the user. A failing Google source is reported in the brief while available sections are delivered. The content field is a label, not an arbitrary scheduled prompt. Research briefs, custom semantic prioritization, frontier review and periodic skill cleanup remain pending.
 
 ## Google setup and viewing surface

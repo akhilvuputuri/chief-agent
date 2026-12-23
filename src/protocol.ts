@@ -366,7 +366,12 @@ export const action = z.discriminatedUnion("operation", [
       onOutput: z.enum(["send", "wake"]).optional(),
     })
     .strict(),
-  z.object({ operation: z.literal("schedule_list") }).strict(),
+  z
+    .object({
+      operation: z.literal("schedule_list"),
+      includeFinished: z.boolean().optional(),
+    })
+    .strict(),
   z
     .object({
       operation: z.literal("watchlist_add"),

@@ -1048,7 +1048,7 @@ test("the history floor never pushes a request into wire compaction or starts at
   );
   assert.doesNotMatch(JSON.stringify(crowded.messages), /Older answer/);
   // With room, the floor admits older history, which begins with the owner's question.
-  const roomy = at(35600);
+  const roomy = at(30000);
   assert.equal(roomy.wireCompacted, false);
   assert.match(
     JSON.stringify(roomy.messages),

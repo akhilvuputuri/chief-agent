@@ -85,11 +85,16 @@ export class DailyTools {
       if (!row) throw new Error("Item not found");
       return row;
     }
+    // Sent and cancelled reminders are history, kept to answer whether one went out. Listed by
+    // default and oldest first, they pushed the live ones past what the model is shown of a
+    // long result (journal 251). A failed one is listed: it needs a decision.
     if (a.operation === "schedule_list")
       return (
         await db.query(
-          `SELECT id,kind,content,schedule,next_run,status,include_email,include_calendar,last_delivered,last_error FROM daily_schedules WHERE user_id=$1 ORDER BY next_run LIMIT 200`,
-          [user],
+          `SELECT id,kind,content,schedule,next_run,status,include_email,include_calendar,last_delivered,last_error FROM daily_schedules
+           WHERE user_id=$1 AND ($2 OR status NOT IN ('completed','cancelled'))
+           ORDER BY status IN ('completed','cancelled'),CASE WHEN status IN ('completed','cancelled') THEN next_run END DESC,next_run LIMIT 200`,
+          [user, a.includeFinished === true],
         )
       ).rows;
     if (a.operation === "schedule_create") {
