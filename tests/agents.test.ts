@@ -70,7 +70,6 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
     new Set(r.tools.map((t) => t.name));
   for (const op of [
     "parcel_list",
-    "calendar_draft",
     "watchlist_add",
     "news_status",
     "item_save",
@@ -89,6 +88,16 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
     "routine_update",
     "routine_list",
     "routine_history",
+  ])
+    assert(names(chief).has(op), op);
+  // The calendar and reminders are its own too (owner decision, 23 December 2026, journal 251).
+  for (const op of [
+    "calendar_draft",
+    "calendar_list",
+    "calendar_revoke",
+    "schedule_create",
+    "schedule_list",
+    "schedule_update",
   ])
     assert(names(chief).has(op), op);
   for (const op of [
@@ -132,10 +141,12 @@ test("the coordinator is offered agent_run and a catalogue instead of domain too
   );
   // Agents still get every enabled definition.
   assert(chief.allTools!.some((t) => t.name === "parcel_list"));
-  // Delegation still saves the domain schemas; the Gmail tools are the coordinator's own.
+  // Delegation still saves the domain schemas; the Gmail, calendar and reminder tools are
+  // the coordinator's own.
   assert(
-    JSON.stringify(chief.tools.filter((t) => !t.name.startsWith("gmail_")))
-      .length <
+    JSON.stringify(
+      chief.tools.filter((t) => !/^(gmail|calendar|schedule)_/.test(t.name)),
+    ).length <
       JSON.stringify(direct.tools).length / 1.8,
   );
   const catalogue = JSON.parse(chief.context).agentCatalogue;

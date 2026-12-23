@@ -54,6 +54,9 @@ The agent's instructions also stop it at login walls, CAPTCHAs and payment steps
 - **Blocked sites stay blocked.** There is no anti-detection. In the test, Reddit answered with a login page and a JavaScript challenge, and Reuters returned an empty page. This host's address may also be treated differently from a home connection.
 - **HTTP and other ports fail**, because the proxy allows only port 443.
 - **Long pages.** `snapshot` is cut at 8,000 characters, so elements past that have no usable ref. `eval` can reach them but gives up the `sourceId`.
+
+  > **Update, 23 December 2026 ([journal 251](journey/251-what-chief-is-told-about-its-tools.md)):** the coordinator's `browser` tool has `eval` too (its script goes in `js`). It returns no `sourceId` in any case, so a script there costs no evidence.
+
 - **No screenshots.** Tool results carry text only, so the agent cannot see images.
 
 ## Rollout

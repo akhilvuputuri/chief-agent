@@ -772,15 +772,17 @@ test("what can be called is every enabled tool, an agent's included, and the mod
   const f = await bridged({ delegation: true, gmail: true, calendar: true });
   try {
     const names = f.assistant.bridgeTools().map((t) => t.name);
-    // Chief reaches the calendar through an agent; a command calls it directly.
+    // Chief reaches saved to-dos through an agent; a command calls them directly.
     const offered = runtimeContext(
-      { web: true, gmail: true, calendar: true, shell: true },
+      // The daily agent, which holds the to-dos, is offered once its Sheet is connected.
+      { web: true, calendar: true, dailySheet: true, shell: true },
       null,
       undefined,
       undefined,
       true,
     ).tools.map((t) => t.name);
-    assert.ok(!offered.includes("calendar_list"));
+    assert.ok(!offered.includes("item_list"));
+    assert.ok(names.includes("item_list"));
     assert.ok(names.includes("calendar_list"));
     assert.ok(names.includes("gmail_search"));
     assert.ok(names.includes("memory_list"));

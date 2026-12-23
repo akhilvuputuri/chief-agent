@@ -24,6 +24,7 @@ A session holds one page at a time: opening something replaces what was open. It
 
 - `read` returns the page's title, its text 8,000 characters at a time (continue with `offset` at `nextOffset`; `totalChars` is the whole length) and, with the first window, its links.
 - On web pages, `snapshot` lists interactive elements with refs; `click` and `fill` take a ref, and `press`, `scroll`, `back` and `wait` act on the page.
+- `eval` runs the JavaScript in `js` in the page and returns its result, up to 8,000 characters. Use it for what `read` and `snapshot` do not show, such as the requests the page made or data embedded in it.
 
 ## Making files
 

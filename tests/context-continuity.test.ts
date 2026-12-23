@@ -59,7 +59,9 @@ function toolGroup(name: string, result: unknown, id = name): Message[] {
 // fixture pads to a round size above them with room for the tool descriptions to keep
 // growing; the tests need a fixed context of this order, not that exact figure.
 // Raised from 64,000 when calendar_revoke joined the tool list.
-const FIXED_SIZE = 66000;
+// Raised from 66,000 when every tool got a real description, and built from the coordinator's
+// own tools (journal 251).
+const FIXED_SIZE = 69000;
 
 /** Real coordinator schemas plus owner memory/state, padded to the incident's order of size. */
 function request(
@@ -77,6 +79,10 @@ function request(
       dailySheet: true,
     },
     null,
+    undefined,
+    undefined,
+    // As the coordinator is offered them in production: without the agents' own tools.
+    true,
   );
   const req: AgentRequest = {
     runId: "fixture",
@@ -89,7 +95,7 @@ function request(
     runtime,
   };
   const measured = context(req, [user(message)]).fixedSize;
-  assert.ok(measured < fixedSize);
+  assert.ok(measured < fixedSize, `${measured} of ${fixedSize}`);
   // Pad inside the JSON: the state is parsed and re-serialized (journal 113), which would
   // drop trailing whitespace. ',"pad":""' adds 9 characters before the padding itself.
   runtime.context = JSON.stringify({
@@ -562,7 +568,7 @@ test("continuation above the former guard retains its preceding exchange and com
   );
   const messages = [...history, user(message), ...latest];
   const original = JSON.stringify(messages);
-  const result = context(request(message, history, 67570), messages);
+  const result = context(request(message, history, FIXED_SIZE), messages);
   assert.ok(result.serializedSize > 120000);
   assert.ok(result.serializedSize < contextHardLimit);
   assert.equal(result.wireCompacted, true);
@@ -836,7 +842,7 @@ function mailboxTask(calls: number) {
     });
   });
   const messages = [...history, user(message), ...groups.flat()];
-  return { req: request(message, history, 67736), messages, groups };
+  return { req: request(message, history, FIXED_SIZE), messages, groups };
 }
 
 test("a long single-turn task stays bounded as calls grow (issue #77)", () => {
@@ -1034,7 +1040,7 @@ test("the history floor never pushes a request into wire compaction or starts at
   };
   // About 118.6k without older history (recalibrate as catalogues grow): an uncapped 6k floor would cross the 120k
   // compaction threshold and shrink the result this turn just read.
-  const crowded = at(58500);
+  const crowded = at(54100);
   assert.equal(crowded.wireCompacted, false);
   assert.equal(
     crowded.messages.find((m) => m.role === "tool")?.content,
@@ -1042,7 +1048,7 @@ test("the history floor never pushes a request into wire compaction or starts at
   );
   assert.doesNotMatch(JSON.stringify(crowded.messages), /Older answer/);
   // With room, the floor admits older history, which begins with the owner's question.
-  const roomy = at(40000);
+  const roomy = at(30000);
   assert.equal(roomy.wireCompacted, false);
   assert.match(
     JSON.stringify(roomy.messages),
@@ -1318,7 +1324,7 @@ test("kept reasoning does not push older history out", () => {
     );
   older.push(user("Thanks"), answer("You are welcome."));
   const runtime = runtimeContext({ web: true }, null);
-  runtime.context += " ".repeat(25000);
+  runtime.context += " ".repeat(20600);
   const turn: Message[] = [user("Do it")];
   for (let i = 0; i < 6; i++)
     turn.push(

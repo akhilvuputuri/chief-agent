@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { migratedPGlite } from "./helpers/pglite.js";
-import { DailyTools, DailyWorker } from "../src/daily.js";
+import { DailyTools, DailyWorker, ScheduleParser } from "../src/daily.js";
+import { projectObservation } from "../src/observations.js";
 import { CalendarTools } from "../src/calendar.js";
 import { ensureUser, type Database } from "../src/db.js";
 import { action } from "../src/protocol.js";
@@ -86,7 +87,10 @@ test("daily items and schedules are owner-scoped; due delivery survives worker r
     await factory().tick();
     await factory().tick();
     assert.equal(sent.length, 2);
-    const rows: any = await tools.call("a", { operation: "schedule_list" });
+    const rows: any = await tools.call("a", {
+      operation: "schedule_list",
+      includeFinished: true,
+    });
     assert.equal(rows.find((x: any) => x.id === one.id).status, "completed");
     assert.equal(
       rows.find((x: any) => x.id === recurring.id).status,
@@ -226,4 +230,58 @@ test("the schedule_create text and daily agent describe when to use a live brief
     daily,
     /use it when the owner wants to be reminded to review or work through their to-do list/,
   );
+});
+
+test("many finished reminders never hide a live one from the model", async () => {
+  const pg = await migratedPGlite();
+  const db = pg as unknown as Database;
+  try {
+    await ensureUser(db, "a");
+    const tools = new DailyTools(
+      db,
+      new ScheduleParser(),
+      { list: async () => [] },
+      { sync: async () => ({}) },
+    );
+    const add = (content: string, status: string, days: number) =>
+      db.query(
+        "INSERT INTO daily_schedules(id,user_id,kind,content,schedule,parsed,next_run,status) VALUES($1,'a','reminder',$2,'in 1d','{}',now()+$3*interval '1 day',$4)",
+        [randomUUID(), content, days, status],
+      );
+    for (let i = 1; i <= 60; i++)
+      await add(
+        `Finished ${i} ${"x".repeat(150)}`,
+        i % 2 ? "completed" : "cancelled",
+        -i,
+      );
+    await add("Live later", "scheduled", 2);
+    await add("Live sooner", "scheduled", 1);
+    await add("Paused", "paused", 3);
+    await add("Failed", "failed", -90);
+    const list = async (input: object) =>
+      (await tools.call("a", {
+        operation: "schedule_list",
+        ...input,
+      } as any)) as { content: string }[];
+    const live = ["Failed", "Live sooner", "Live later", "Paused"];
+    const rows = await list({});
+    assert.deepEqual(
+      rows.map((r) => r.content),
+      live,
+    );
+    // Asked for, the finished ones follow, latest first. The whole result is longer than the
+    // model is shown, and every live reminder is still in the part it sees.
+    const all = await list({ includeFinished: true });
+    assert.equal(all.length, 64);
+    assert.deepEqual(
+      all.slice(0, 5).map((r) => r.content.slice(0, 11)),
+      [...live, "Finished 1 "],
+    );
+    const shown = projectObservation("schedule_list", { result: all });
+    assert.equal(shown.result.truncated, true);
+    for (const content of live)
+      assert.ok(shown.result.excerpt.includes(content));
+  } finally {
+    await pg.close();
+  }
 });

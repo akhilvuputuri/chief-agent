@@ -4,6 +4,8 @@ Chief is a coordinator. It keeps the conversation, memory, recall, work tracking
 
 > **Update, 13 November 2026 ([journal 185](journey/185-verdicts-repair-memory.md)):** the coordinator also has `memory_forget`, and corrects or forgets a memory in the same turn when the owner says it is wrong, without asking ([learning](learning.md#correcting-memory-in-conversation)). Offering to save something new still asks first.
 
+> **Update, 23 December 2026 ([journal 251](journey/251-what-chief-is-told-about-its-tools.md)):** by the owner's decision, Chief now saves a durable fact, preference or standing instruction in the turn the owner states it, without asking first, and says so in a few words. Only the owner's own words cause a save. Also by the owner's decision, the calendar, reminders and briefings are no longer agent work: Chief calls `calendar_*`, `schedule_*` and `daily_sync` itself. This reverses that part of the 1 October split.
+
 Heavy work that needs its own compute is planned as [boxed sub-agents](boxes.md); the light agents described here are unchanged.
 
 This page is the design record for that split: why it exists, how an agent is defined and run, what it may do, and how to add one. The change history is in [journal 49](journey/49-coordinator-agents.md).
@@ -94,6 +96,8 @@ The host registry (`plugins/registry.json`) pins each package's content hash and
 - `delegated`: operations Chief is not offered because an agent does that work. An operation is withheld only while an agent that uses it is in the catalogue, so a disconnected integration never strands its tools.
 
 > **Update, 22 November 2026 ([journal 204](journey/204-email-search-redesign.md)):** the `email` alias is gone, and `delegated` no longer lists the Gmail operations, which are the coordinator's own.
+
+> **Update, 23 December 2026 ([journal 251](journey/251-what-chief-is-told-about-its-tools.md)):** `delegated` no longer lists `calendar_draft`, `calendar_list`, `calendar_revoke`, `schedule_create`, `schedule_list`, `schedule_update` or `daily_sync`. The `calendar` and `daily` agents are unchanged and still in the catalogue. `daily` still holds the saved to-dos and notes (`item_*`); nothing now needs `calendar`.
 
 ## Contracts
 

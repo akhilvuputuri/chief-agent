@@ -4,7 +4,7 @@
   "enabled": [
     {
       "path": "core",
-      "sha256": "27cb42964d8930bb48935dab293472eba6ff6aa11a76d2110983768f124f10df",
+      "sha256": "2c3f7232381cf30f9704edd9523250c420b67f3923d679a87aa9a10d97443399",
       "agents": [
         "parcels",
         "subscriptions",
@@ -144,10 +144,6 @@
   },
   "delegated": [
     "public_browser",
-    "calendar_draft",
-    "calendar_list",
-    "calendar_revoke",
-    "daily_sync",
     "gather_block",
     "gather_browser",
     "gather_capture",
@@ -188,9 +184,6 @@
     "portfolio_order_drafts",
     "portfolio_read",
     "portfolio_status",
-    "schedule_create",
-    "schedule_list",
-    "schedule_update",
     "sg_air",
     "sg_alerts",
     "sg_cameras",
