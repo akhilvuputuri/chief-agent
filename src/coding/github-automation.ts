@@ -205,8 +205,13 @@ export class GitHubAutomation implements PrAutomationRepository {
     for (const c of [
       ...comments,
       ...activeInlineComments(inline, resolved),
+      // An approval asks for no change, so its body is not feedback; comments left inline with
+      // it arrive above, through the inline comments (journal 242).
       ...reviews.filter(
-        (r: any) => r.state !== "PENDING" && r.commit_id === t.head,
+        (r: any) =>
+          r.state !== "PENDING" &&
+          r.state !== "APPROVED" &&
+          r.commit_id === t.head,
       ),
     ]) {
       if (
@@ -234,9 +239,24 @@ export class GitHubAutomation implements PrAutomationRepository {
         throw new Error(
           "MR feedback exceeds supported bounds; explicit review needed",
         );
+      /**
+       * A comment's identity uses only what GitHub leaves alone once the comment is written:
+       * its id, its last edit, its author, its path, its body and, for a review comment, the
+       * line it was written against (`original_line`). GitHub rewrites `line` on later pushes:
+       * it moves it when the lines above shift and sets it to null when the comment becomes
+       * outdated. So the current line is no part of the identity: with it, the coder's own
+       * fix turned a handled comment into a new one (journal 242). An identity issued while
+       * the comment was still on the line it was written against is unchanged by this.
+       */
+      const identity = JSON.stringify({
+        author: c.user?.login,
+        path: c.path,
+        line: c.original_line,
+        comment: c.body,
+      });
       result.feedback.push({
         // The identity is of the comment as written, so adding the id below re-delivers nothing.
-        id: digest(`${c.id}:${c.updated_at ?? c.submitted_at}:${text}`),
+        id: digest(`${c.id}:${c.updated_at ?? c.submitted_at}:${identity}`),
         // An inline comment belongs to a review thread; its id lets the coder answer that
         // thread in its report (journal 238).
         text:
