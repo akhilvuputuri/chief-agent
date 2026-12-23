@@ -1,3 +1,35 @@
+# The fixes from the December review of use — ten live, 24 December 2026
+
+A review of two weeks of use (9–23 December 2026) produced a ranked list of faults, and the owner approved fixing them on 23 December. PRs 604, 605, 606, 607, 608, 611, 612, 615, 617 and 619 are merged and live; production was at `66013b22` after the last of them, released on 23 December at 17:41 UTC. Commits, reviewed heads and release runs are in [releases](releases.md).
+
+PR 619 ([journal 260](journey/260-small-faults-the-reviews-left.md)) closed small faults that the reviews of the others left. `open_loops` now also lists a paused task whose watch is no longer active, and a second paused task of an active watch, and `/status` in Telegram shows a blocked watch with the task that blocks it.
+
+- **Measured in production so far:** the first check of the blocked watch after PR 605 recorded `blocked_by:<task id>`, not `success` (n = 1).
+- **Not yet measured:** everything that needs an owner turn (none had happened between PR 608's release and about 17:30 UTC on 23 December), a night of the learner, and a trading day of the stock watch.
+
+Next, each from its journal:
+
+- the first owner turns: effort, cache reads and reads run together ([252](journey/252-one-effort-reads-together-steps-finish.md#follow-up-and-next-iteration)), the start of the history ([253](journey/253-history-that-holds-still.md#how-to-measure-it-after-release)), whole replies and the sign-in button ([255](journey/255-what-reaches-the-owner.md#follow-up-and-next-iteration));
+- the next trading day: whether the stored previous close stays constant ([256](journey/256-watches-that-could-not-fire.md#follow-up-and-next-iteration));
+- the weekly review: calendar and reminder delegations, memory saves and undos, follow-ups scheduled ([251](journey/251-what-chief-is-told-about-its-tools.md#follow-up-and-next-iteration)), web results shown whole ([254](journey/254-web-results-cut-twice.md#follow-up-and-next-iteration)), what the learner refused and promoted ([257](journey/257-the-learner-reads-what-was-said.md#verification-and-outcome)), helper reports refused ([258](journey/258-everything-open-and-reports-for-form.md#follow-up-and-next-iteration)), and that the removed events stopped ([259](journey/259-remove-shadow-and-picker.md#follow-up-and-next-iteration));
+- the next paused investigation: whether `/status` shows it with its watch ([260](journey/260-small-faults-the-reviews-left.md#follow-up-and-next-iteration)).
+
+The owner also approved a morning and an evening turn of Chief's own. It is a routine that Chief creates when the owner asks; none of these PRs sets it up.
+
+Known and not built:
+
+- Extended-hours quotes are sent with the daily interval, which the provider does not document for them. Resolve it before extended hours are turned on.
+- A one-time watch slot that falls due while its watch is blocked is not saved.
+- `blockedWatches` ignores revisions. Confirming a revision while an investigation is queued or running pauses that task, which then blocks the revised watch. `/continue` is offered and refused; cancelling works.
+- `/status` says "continue or cancel" for a task paused on an uncertain write, which `/continue` refuses.
+- The learner can, in a rare case, count one owner message on two days, when it is the next message after a turn and belongs to a task reviewed later.
+- A `finish_turn` result says `recorded: true` even when a new message then withheld the reply.
+- A background run does not read the conversation, so a woken run cannot see what a script sent.
+- A key that a script writes into `~/.secrets` itself is not registered for redaction until the next turn, restart or `chief tool` call.
+- The `calendar` helper has no work left but is still in the catalogue.
+- `config/tool-picker.json` is read by nothing, but the Dockerfile still copies it.
+- One prompt-length test in `tests/context-continuity.test.ts` depends on the exact length of the fixed prompt, so branches that pass alone can fail together. Reported by the builders of PRs 607 and 615, not checked again for this record: one measured that 50 to 100 extra characters of fixed prompt fail the test, and 150 or more pass.
+
 # The 5.6 coding models and the Pi 1.11.0 worker image — tested, not yet released, 24 December 2026
 
 Branch `chore/pin-pi-1-11-image-and-5-6-coding-models` ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)). New Pi coding jobs use Claude Sonnet 5.6 as coder and Opus 5.6 as reviewer, on the worker image `sha256:b6d3fa25…` built from `5bd1a7ed` (Pi 1.11.0 and the 1-hour prompt cache). The three earlier images stay in `previousImages`, because the host shows open jobs on each. The first step, Pi 1.11.0 on the gateway's side, is live in `5bd1a7ed` (PR 601).

@@ -3,6 +3,8 @@
 Work date(s): 2026-12-24. Written/revised: 2026-12-24.
 Status: tested, not released.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `32bf95f2` (PR 617). Nothing about it is measured in production yet.
+
 ## User-visible problem and preceding iteration
 
 Nothing here was visible to the owner. A review of two weeks of real use (9–23 December 2026) found code that runs or is consulted on every turn without affecting it. It came from three earlier steps: choosing tools per message ([journal 37](37-jev-tool-picker.md)), recording what a small model would have decided ([journal 51](51-shadow-decisions.md), [journal 88](88-shadow-accuracy.md)), and offering every tool on every call so the cached prompt stays valid ([journal 107](107-stable-tools-and-effort.md)). The last one made the first unnecessary, but its code stayed.
@@ -44,6 +46,15 @@ Tested:
 - A call to a tool that is not offered is refused without being dispatched. An environment that still names either setting starts normally.
 
 Not measured: anything in production. No visible change in speed or cost is expected.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 617](https://github.com/akhilvuputuri/chief-agent/pull/617) was merged as `32bf95f2`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on `66f9ae21` and, after a rebase, on the merged head `28c72b3b`. No blocking finding.
+- **Release.** Run 51394406234 deployed `32bf95f2`; it finished at 17:28 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `32bf95f2`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** That the removed events have stopped, and that cache reads are normal after one rewrite. To check later: the first two points in [follow-up](#follow-up-and-next-iteration).
+- **Known, not built:** `config/tool-picker.json` is read by nothing but is still copied by the Dockerfile.
 
 ## Follow-up and next iteration
 

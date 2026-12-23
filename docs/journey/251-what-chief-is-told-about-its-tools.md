@@ -3,6 +3,8 @@
 Work dates: 23 and 24 December 2026. Written: 23 December 2026. Revised: 24 December 2026.
 Status: tested; not released. No production measurement yet.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `d0c544b2` (PR 615). No owner conversation turn had happened on it by about 17:30 UTC on 23 December.
+
 ## User-visible problem and preceding iteration
 
 A review of two weeks of real use (9 to 23 December 2026, 82 owner messages in 72 turns) found that Chief misdescribed itself, went through a helper for one-call calendar work, and neither saved what the owner told it nor scheduled what it offered. Each traces to text or lists the host gives the model.
@@ -40,6 +42,7 @@ Not taken:
 ## Implementation and review
 
 - `src/runtime.ts`: a description, written from the code behind it, for every tool that had none; the coding, routine, `web_read`, `observation_read`, browser and shell texts corrected. The generic fallback is gone. The shell and `routine_create` texts also say that what a routine, its command or `chief notify` sends is recorded in the conversation. That is true once the separate change on `fix/telegram-delivery` is released, so the two must ship together.
+  > **Update, 24 December 2026 ([journal 255](255-what-reaches-the-owner.md#release-closure--24-december-2026)):** that change, PR 607, merged as `904defee` and was live before PR 615 was merged, so the texts were true when they reached production.
 - `src/calendar-draft.ts`: `end` describes itself in the schema, so the calendar agent reads it too.
 - `plugins/registry.json`: `calendar_draft`, `calendar_list`, `calendar_revoke`, `schedule_create`, `schedule_list`, `schedule_update` and `daily_sync` are off the `delegated` list. The approval path is untouched.
 - `src/context.ts`: the instructions say the calendar and reminders are Chief's own, that an existing event cannot be edited or deleted, and that memory is saved in the turn. A tool result, email, page or document still never causes a save.
@@ -60,6 +63,15 @@ Tested, with scripted models and synthetic data:
 Measured offline with every integration on and a home, at `692ddbc6` and before the later rebase: the coordinator is offered 91 tools instead of 84, and their definitions are 85,771 characters instead of 76,558. The seven moved tools are 5,371 of those; the rest is nearly all descriptions. They sit in the cached prefix. On main at `5bd1a7ed` the total is 86,129.
 
 Not measured: whether Chief describes itself correctly, how often it now saves or schedules, whether it saves too much, and any time saved. No live model run was made.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 615](https://github.com/akhilvuputuri/chief-agent/pull/615) was merged as `d0c544b2`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave REQUEST CHANGES on `06f4d487`, because the new `work_cancel` description said the turn must be bound to the task and the handler needs only an active turn. After the fix and a rebase it gave APPROVE on the merged head `3d59f3a2`.
+- **Release.** Run 51388610177 deployed `d0c544b2`; it finished at 17:01 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `d0c544b2`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the direct calendar and reminder tools, saving to memory in the turn and Chief scheduling its own follow-ups have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration). Expect one rewrite of the prompt cache, because the tool definitions changed.
+- **Known, not built:** the `calendar` helper has no work left but is still in the catalogue, so Chief could still delegate to it.
 
 ## Follow-up and next iteration
 

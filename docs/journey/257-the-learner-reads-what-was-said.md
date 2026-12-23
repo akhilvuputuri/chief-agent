@@ -3,6 +3,8 @@
 Work date: 23 December 2026. Written: 23 December 2026.
 Status: tested on synthetic data; not released. Nothing here has been measured on a production night.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `2ccc0622` (PR 606). No production night under `learner-v9` has been read yet.
+
 ## User-visible problem and preceding iteration
 
 The [nightly learner](130-nightly-learner.md), [judge](157-nightly-memory-judge.md) and [repair](185-verdicts-repair-memory.md) write what Chief knows about its owner. A review of two weeks of use (9 to 23 December) found three places where that loop lost or misread something true. This entry fixes those three. It does not change what the loop is for: one-off notes, the repair and the judge's questions are as they were.
@@ -24,6 +26,7 @@ Two statements in the review did not hold when read against the trace:
 ## Diagnosis and alternatives
 
 - **The reply.** Three queries each took the newest assistant message. Four other places in the code already skip the pointer. They are now one method, `replyOf`: the newest assistant message that was delivered or recorded, is not beside a tool call and is not the pointer. This is the definition `conversation-state.ts` uses for a run's answer. One consequence: a run that failed mid-way, leaving only text beside a tool call, now has no reply (8 turns on record), so the judge skips it, as it does other turns without one.
+  > **Correction, 24 December 2026:** the figure of 8 was wrong when written. The independent reviewer of PR 606 counted 3 turns that lose their reply because only text beside a tool call remained; the other 5 had no text before this change either.
 - **The quote.** The check exists to stop invented quotes. It now looks for the quote among everything of the owner's the learner was shown in that batch, and binds the fact to the message that holds it: that message's ID, turn and day. The cited item's next message is tried first, then the nearest item. A quote found nowhere is refused as before. Reviewing skipped turns as items was not done: it would change which work the learner reads.
 - **The other tools.** `learn_procedure` and `learn_retire` cite items but carry no quote, so the fault cannot occur there. A bracketed detail's quote must still come from the same exchange as the fact's.
 - **The finish.** `learn_finish` is now answered after the proposals beside it. When some were refused it is told how many were not saved, and `ok` is false while the existing single retry is still to come. No retry was added.
@@ -55,6 +58,19 @@ At the present rate, about 20 new facts in two weeks, this needs several weeks t
 ### Release closure
 
 Not released. Pending: independent review, merge and the first nights under `learner-v9`.
+
+> **Update, 24 December 2026:** reviewed, merged and released; see the next section.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 606](https://github.com/akhilvuputuri/chief-agent/pull/606) was merged as `2ccc0622`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on the merged head `11de30dd`, with no blocking finding. It found the wrong count corrected above. This closes the "pending" above.
+- **Release.** Run 51376063885 deployed `2ccc0622`; it finished at 16:02 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `2ccc0622`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** Whether the real model sets `changed` correctly, and whether any note becomes standing. To check later: the four points under "To measure in production" [above](#verification-and-outcome).
+- **Known, not built** (from the review):
+  - A next message that belongs to a task is bound under its own input and day. If that task is reviewed later, the same message could count as a second day toward a note becoming standing. In the export this shape occurred for 1 of 75 items, and that task was never reviewed.
+  - No test covers a reversal that leaves out `changed`.
 
 ## Follow-up and next iteration
 

@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not released. Design: [observation storage and context](../runtime-hardening.md#observation-storage-and-context).
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `abfbdb57` (PR 604). Its effect in production is not yet measured.
+
 ## User-visible problem and preceding iteration
 
 [Journal 212](212-helpers-work-within-the-parents-allocation.md) stored long web pages whole and gave `web_read` a `nextOffset`, so the rest could be read with `source_read`. A review of two weeks of use found that the model was still shown only the first 8,000 characters of most pages. On the longest one, the pointer sent it past 16,000 characters it had never seen. Search results lost their ends the same way.
@@ -55,6 +57,14 @@ Alternatives not taken:
 
 **Not measured:** any effect on answers, on repeat reads, or in production.
 
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 604](https://github.com/akhilvuputuri/chief-agent/pull/604) was merged as `abfbdb57`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on the merged head `4fd8d7ea`, with no blocking finding.
+- **Release.** Run 51373046067 deployed `abfbdb57`; it finished at 15:48 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `abfbdb57`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** Any page or search read in production since the release. To check later: the three comparisons in [follow-up](#follow-up-and-next-iteration).
+
 ## Follow-up and next iteration
 
 After release, compare stored results with the tool messages the model received:
@@ -64,3 +74,5 @@ After release, compare stored results with the tool messages the model received:
 - Count `source_read` calls at offset 0 on a page read earlier in the same conversation.
 
 `source_read` still has the generic tool description in `src/runtime.ts`. The result itself names it and the offset.
+
+> **Update, 24 December 2026 ([journal 251](251-what-chief-is-told-about-its-tools.md)):** `source_read` has its own description since `d0c544b2` (PR 615), which names the page size and `nextOffset`.

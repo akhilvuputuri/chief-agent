@@ -3,6 +3,8 @@
 Work date(s): 2026-12-23. Written/revised: 2026-12-23.
 Status: tested, not released. Nothing here has been measured in production yet.
 
+> **Update, 24 December 2026 ([release closure](#release-closure--24-december-2026)):** released on 23 December (UTC) in `38661803` (PR 608). No owner conversation turn had happened on it by about 17:30 UTC on 23 December.
+
 ## User-visible problem and preceding iteration
 
 A review of two weeks of real use (9–23 December 2026) found three costs in the conversation loop, each put there by our own code:
@@ -29,6 +31,7 @@ Measured from the production database for 9–23 December 2026:
 - **Serial calls** came from a loop that awaited each call. Only steps made entirely of reads run together. Running just the reads of a mixed step together would save a little more, but a read placed after a write may depend on it.
 - **Dropped calls** came from checking for newer input before each call. The model chose the whole step before it could have seen the message, so half a step is a state it never asked for. Rewording the result ("call it again if still wanted") would only have treated the symptom. Letting only reads finish would still have dropped the calendar draft.
 - **Helpers.** The first version of this change let a helper run to its report, because the dropped calendar draft was made through one. Review pointed out that such a helper keeps choosing new steps, writes included, for up to minutes after the owner has written "stop". Those steps were not chosen before the message, so that went further than the fault. A helper yields at its next step again. The calendar case is solved separately, by a change that gives the coordinator the calendar tools directly; until that ships, a draft that needs more than one helper step can still be left undone.
+  > **Update, 24 December 2026 ([journal 251](251-what-chief-is-told-about-its-tools.md#release-closure--24-december-2026)):** that change is live in `d0c544b2` (PR 615).
 
 ## Implementation and review
 
@@ -44,6 +47,15 @@ Measured from the production database for 9–23 December 2026:
 Tested with mocked models: one effort through a failed call and an absorbed follow-up; a reply that does not wait for an unanswered pushback question, whose answer is still recorded; reads that overlap and finish in reverse; a mixed step in order; an allocation of two units with three reads; a cancel during a step; a helper that finishes one step and yields, whether the message arrives before or during its run, and one whose step under way is its report.
 
 Not measured: cache reads, latency, cost and answer quality after release. Whether a fixed `medium` is worse for messages that used to get `high` (4 of 72 first choices) is unknown.
+
+### Release closure — 24 December 2026
+
+- **Merge.** [PR 608](https://github.com/akhilvuputuri/chief-agent/pull/608) was merged as `6282da98`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on `22ecfbee` and, after a rebase and one more commit, on the merged head `aeb3785d`. No blocking finding.
+- **Release.** Its own release, run 51381930084, stopped at the check that the commit is still the head of `main`, because `main` had moved. It went live with PR 609 in `38661803`, run 51383060388, which finished at 16:35 UTC on 23 December.
+- **Host.** Reported by the operator session, which read the host after the release: the release identifier was `38661803`, the gateway was healthy, and there were no error-level log lines in the first minutes.
+- **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the fixed effort, cache reads and reads that run together have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration).
+- **Known, not built** (from the review): a message that lands just after `finish_turn` ran leaves `recorded: true` in the result of a reply that is then withheld. It was so before this change.
 
 ## Follow-up and next iteration
 
