@@ -4,7 +4,9 @@ import { dataUrl } from "./attachments.js";
 import {
   compactToolGroup,
   completeMessageGroups,
+  newestExchangesStart,
   turnDigest,
+  WHOLE_EXCHANGES,
   withoutReasoning,
 } from "./context-continuity.js";
 export const instructions = `You are Chief, the user's personal assistant, powered by our own runtime. Help with everyday tasks, research and synthesis, not only job search.
@@ -72,13 +74,12 @@ export function boundHistory(
   return { messages, omitted: history.length - messages.length };
 }
 /**
- * Characters of older conversation a call may carry, after large tool results in it have
- * become excerpts (src/history.ts). It replaces a 48,000-character budget for the whole
- * request, which the fixed prompt alone had outgrown: older history then fell to a
- * 6,000-character floor on every call, while compaction starts at 1,080,000 (journal 211;
- * weekly reviews of 17 and 21 October and 22 November 2026).
+ * Characters of older conversation a call may carry, after its tool calls have become one
+ * line each or, in the newest exchanges, large results have become excerpts (src/history.ts).
+ * The owner's number (23 December 2026, journal 248). It was 200,000 (journal 211) while old
+ * tool calls and results were carried too, and they took about nine tenths of it.
  */
-export const historyAllowanceChars = 200_000;
+export const historyAllowanceChars = 80_000;
 /**
  * Characters past which earlier results become excerpts (about 300k tokens at ~3.6 characters
  * per token; owner decision, journal 113). The 120k it replaced was crossed by ordinary
@@ -136,8 +137,9 @@ type ContextSelection = {
   wireCompacted: boolean;
   messages: ModelMessage[];
   /**
-   * Indices in `messages` of the last older-history message and the last message of the
-   * previous exchange, where present: the cross-turn cache breakpoints (journal 234).
+   * Indices in `messages` of the last message whose exchange lists its tool calls (the last
+   * older-history message when none does) and the last message of the previous exchange,
+   * where present: the cache breakpoints (journals 234, 248).
    */
   cacheBreaks: number[];
 };
@@ -331,9 +333,7 @@ export function context(
       workingSize,
     });
   }
-  const compacted = [...exchange, ...working, ...reserved].filter(
-    (m) => m.role === "tool" && m.content?.includes('"contextProjection"'),
-  ).length;
+  const compacted = countExcerpts([...exchange, ...working, ...reserved]);
   const protectedSize = reservedSize + exchangeSize + workingSize;
   // Older history never pushes a request into wire compaction, which would shrink this
   // turn's own results to make room for lower-priority older history.
@@ -390,12 +390,15 @@ export function context(
     ...working,
     ...reserved,
   ];
-  // Cache breakpoints (journal 234): the end of older history and the end of the previous
-  // exchange. Older history plus the previous exchange on this turn is the older history of
-  // the next one, in the same projection, so the next turn reads this turn's second entry
-  // at its first mark. Indices are into the assembled request, after the opening message.
+  // Cache breakpoints (journals 234, 248). On the next turn one more exchange changes from its
+  // calls and results to a line per call, so what repeats byte for byte is the part before the
+  // last three exchanges: its end is marked, and the next turn's mark, one exchange later,
+  // looks back to this entry. With no such part yet, nothing changes form and the end of older
+  // history is marked. The end of the previous exchange carries the cache within the turn.
+  // Indices are into the assembled request, after the opening message.
+  const listedEnd = newestExchangesStart(bounded.messages, WHOLE_EXCHANGES - 1);
   const cacheBreaks = [
-    ...(bounded.messages.length ? [bounded.messages.length] : []),
+    ...(bounded.messages.length ? [listedEnd || bounded.messages.length] : []),
     ...(exchange.length ? [bounded.messages.length + exchange.length] : []),
   ];
   const omitted =
@@ -405,6 +408,10 @@ export function context(
     exchange.length -
     working.length +
     (request.historyOmitted ?? 0);
+  const listedCalls = bounded.messages
+    .filter((m) => m.role === "system")
+    .reduce((sum, m) => sum + m.content!.split("\n").length - 1, 0);
+  const excerpted = compacted + countExcerpts(bounded.messages);
   const state = splitRuntimeContext(request.runtime?.context ?? "");
   const assembled: ModelMessage[] = [
     // Instructions, memories and the configuration that never changes call to call open the
@@ -430,7 +437,7 @@ export function context(
         "\nSingapore time: " +
         new Date().toLocaleString("en-SG", { timeZone: "Asia/Singapore" }) +
         (digest ? "\n" + digest : "") +
-        `\n${omitted} older messages or tool results omitted. ${compacted} older tool results use source-linked excerpts. Retrieve exact evidence via observation_read or source_read; never infer missing results.`,
+        `\n${omitted} older messages or tool results omitted. ${listedCalls} tool calls from before the last three exchanges are listed one per line, without their results. ${excerpted} older tool results use source-linked excerpts. A result is read again with observation_read and its observationId, or source_read and its sourceId; never infer missing results.`,
     },
   ];
   // Final textual wire accounting includes JSON escaping and tool wrappers. The reserve covers
@@ -505,6 +512,12 @@ export function context(
     messages: assembled,
     cacheBreaks,
   };
+}
+
+function countExcerpts(messages: Message[]) {
+  return messages.filter(
+    (m) => m.role === "tool" && m.content?.includes('"contextProjection"'),
+  ).length;
 }
 
 function reqSize(message: string) {

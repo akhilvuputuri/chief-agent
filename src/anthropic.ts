@@ -459,10 +459,9 @@ function translate(
   // Port of cacheHints (journal 100/104/234), at most four explicit marks, Anthropic's limit:
   // - the opening system block (instructions, memories, stable configuration), which still
   //   reads back when the conversation misses (an effort change, a moved history window);
-  // - the end of older history and the end of the previous exchange (`breaks`, from
-  //   context.ts): this turn's second is the next turn's first, so a new owner message reads
-  //   older history and the previous exchange from cache. Both are marked because the
-  //   ~20-block lookback from one mark misses after a tool-heavy exchange;
+  // - the end of the exchanges that list their tool calls and the end of the previous exchange
+  //   (`breaks`, from context.ts): the next turn's first mark is one exchange further on and
+  //   finds this turn's entry by the ~20-block lookback (journal 248);
   // - the last block before the per-call state message (the last block when there is none),
   //   which carries the cache from one step of a turn to the next.
   // Without breaks (a caller that builds no conversation) the owner's current message keeps

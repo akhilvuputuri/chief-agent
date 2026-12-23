@@ -11,9 +11,10 @@ import { HistoryStore } from "../src/history.js";
 import { conversationState } from "../src/conversation-state.js";
 import { ensureUser, type Database } from "../src/db.js";
 
-// Journal 234: older history and the previous exchange must be an exact cache hit on the next
-// owner message. These tests build two consecutive turns through the real context and
-// translate paths and compare the serialized prefix at the marks.
+// Journals 234 and 248: the part of the conversation before the last three exchanges must be
+// an exact cache hit on the next owner message, when one more exchange joins it. These tests
+// build two consecutive turns through the real context and translate paths and compare the
+// serialized prefix at the marks.
 
 type Block = Record<string, any>;
 
@@ -134,13 +135,12 @@ test("the exchange index sits just before the owner's message, after the convers
     assert.equal(input.cacheBreaks[1], owner - 2);
     assert.equal(input.messages[input.cacheBreaks[0]! + 1]!.role, "user");
   }
-  // The previous exchange of turn N is, in the same projection, the tail of turn N+1's
-  // older history.
-  const end = first.cacheBreaks[1]! + 1;
-  assert.deepEqual(
-    second.messages.slice(0, second.cacheBreaks[0]! + 1),
-    first.messages.slice(0, end),
-  );
+  // Turn N+1 repeats turn N up to the first mark; the next exchange is then listed instead.
+  const end = first.cacheBreaks[0]! + 1;
+  assert.deepEqual(second.messages.slice(0, end), first.messages.slice(0, end));
+  assert.equal(first.messages[end + 1]!.role, "assistant");
+  assert.equal(second.messages[end + 1]!.role, "system");
+  assert.match(String(second.messages[end + 1]!.content), /^Tool calls made/);
   // The fixture exercises the excerpt projection.
   assert.ok(first.compacted > 0);
 });
@@ -188,15 +188,15 @@ const unmarked = (value: unknown) =>
 const prefix = (items: { block: Block }[], end: number) =>
   unmarked(items.slice(0, end + 1));
 
-test("direct route: turn N's previous-exchange mark is turn N+1's older-history mark, the same prefix", async () => {
+test("direct route: turn N+1 repeats turn N's prefix to its first mark, within the lookback of its own", async () => {
   const bodies = [await direct(first), await direct(second)];
   const marks = bodies.map((body) => {
     const items = sequence(body);
     const at = items.flatMap((item, i) =>
       item.block.cache_control ? [i] : [],
     );
-    // At most four breakpoints, all explicit: the opening system block, the end of older
-    // history, the end of the previous exchange and the last block before the state.
+    // At most four breakpoints, all explicit: the opening system block, the end of the
+    // listed exchanges, the end of the previous exchange and the last block before the state.
     assert.equal(body.cache_control, undefined);
     assert.equal(at.length, 4);
     assert.equal(items[at[0]!]!.at, "system");
@@ -204,11 +204,11 @@ test("direct route: turn N's previous-exchange mark is turn N+1's older-history 
     return { items, at };
   });
   const [n, next] = marks;
-  // Turn N: end of the previous exchange. Turn N+1: end of older history.
-  assert.equal(prefix(n!.items, n!.at[2]!), prefix(next!.items, next!.at[1]!));
-  // More than 20 blocks lie between the two marks of turn N+1, so the lookback from the
-  // next mark alone would not reach the entry turn N wrote.
-  assert.ok(next!.at[2]! - next!.at[1]! > 20);
+  assert.equal(prefix(n!.items, n!.at[1]!), prefix(next!.items, n!.at[1]!));
+  // Turn N+1's first mark is one listed exchange further on, so the provider's lookback of 20
+  // blocks reaches the entry turn N wrote; from its second mark it would not.
+  assert.ok(next!.at[1]! > n!.at[1]! && next!.at[1]! - n!.at[1]! < 20);
+  assert.ok(next!.at[2]! - n!.at[1]! > 20);
   // The opening system block is unchanged too, so it still reads back on a history miss.
   assert.deepEqual(bodies[0].system, bodies[1].system);
 });
@@ -264,7 +264,7 @@ test("OpenRouter route: the same cross-turn prefix, within four breakpoints", as
             : m.content,
       })),
     );
-  assert.equal(cut(bodies[0], marks[0]![2]!), cut(bodies[1], marks[1]![1]!));
+  assert.equal(cut(bodies[0], marks[0]![1]!), cut(bodies[1], marks[0]![1]!));
   // The marks are where context() put the breaks (both end on a markable message).
   assert.deepEqual(marks[0]!.slice(1, 3), first.cacheBreaks);
   assert.deepEqual(marks[1]!.slice(1, 3), second.cacheBreaks);

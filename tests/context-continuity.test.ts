@@ -11,6 +11,7 @@ import {
   compactToolGroup,
   completeMessageGroups,
   exchangeIndex,
+  listToolCalls,
   turnDigest,
   type IndexRow,
 } from "../src/context-continuity.js";
@@ -442,6 +443,37 @@ test("compacted groups never alter call identities, and incomplete or duplicate-
   duplicate[0]!.tool_calls!.push(duplicate[0]!.tool_calls![0]!);
   duplicate.push(duplicate[1]!);
   assert.deepEqual(completeMessageGroups(duplicate), []);
+});
+
+test("a call whose large result is already an excerpt keeps its read ID when it is listed", () => {
+  // A background run stores the history it was given, so a later run of the same task lists
+  // calls whose large results are excerpt envelopes, not the original JSON (journal 248).
+  const group = toolGroup("web_read", {
+    observationId: "obs-12345",
+    content: "x".repeat(5000),
+  });
+  const excerpted = compactToolGroup(group);
+  assert.match(String(excerpted[1]!.content), /^\{"contextProjection"/);
+  const owner: Message = { role: "user", content: "What did the page say?" };
+  const listed = listToolCalls([[owner], excerpted]);
+  const list = listed.find((m) => m.role === "system")!;
+  assert.match(String(list.content), /web_read\(.*→ observationId=obs-12345/);
+  assert.match(String(turnDigest([excerpted])), /observationId=obs-12345/);
+  // Excerpting an excerpt would show the envelope's own start in place of the result's.
+  assert.deepEqual(compactToolGroup(excerpted), excerpted);
+  // Rows with long IDs: the case where a second envelope came out smaller than the first.
+  const rows = toolGroup("parcel_list", {
+    observationId: "obs-rows",
+    result: Array.from({ length: 60 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      status: "in_transit",
+      carrier: "dhl",
+      eta: "2026-12-24",
+      qty: i,
+    })),
+  });
+  const once = compactToolGroup(rows);
+  assert.deepEqual(compactToolGroup(once), once);
 });
 
 test("wire-size overflow compacts recoverable latest results while retaining reasoning, account provenance and original journal", () => {

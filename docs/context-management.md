@@ -12,6 +12,8 @@ Status (21 October 2026): compaction starts at about 1.08M characters and the ha
 
 > **Update, 2 December 2026 ([journal 211](journey/211-older-conversation-reaches-the-model.md)):** the 48,000-character soft budget, the 6,000-character `historyFloor` and the `context.over_budget` event are removed. Older history has its own allowance, `historyAllowanceChars` (200,000 characters, no cap on turns). `HistoryStore.recent` turns large tool results in older exchanges into excerpts with their read references, and starts the window on a multiple of 40 message ordinals so the cached prefix covers it across several turns. Older history is dropped for the rest of a turn only when the history actually admitted no longer fits the compaction headroom.
 
+> **Update, 23 December 2026 ([journal 248](journey/248-old-tool-calls-as-one-line.md)):** `historyAllowanceChars` is 80,000. Only the last three completed exchanges keep their tool calls and excerpted results. An older exchange keeps the owner's and Chief's text exactly, and one system message after the owner's message lists its tool calls, one line each: the tool, the start of its arguments, its read IDs and whether it failed. The closing state message says how many calls are listed and how to read a result again.
+
 **In-turn reasoning (journal 108).** For `anthropic/` models, earlier steps of the current turn keep `reasoning_details`, so each call extends the previous one exactly and stays cacheable. Other models still lose reasoning on all but the latest step.
 
 ## Why the current projection fails
@@ -114,6 +116,8 @@ These are compaction stages 2 and 3 of the plan in the compaction research. They
 - It is built by code with no model call. The saved-answer-details pointer is not treated as the reply.
 
 > **Update, 7 December 2026 ([journal 234](journey/234-older-conversation-from-the-cache.md)):** the index no longer follows the opening system message. It sits just before the owner's current message, after older history and the previous exchange, because its text changes every turn and had kept everything after it out of the cross-turn cache. Its content is unchanged. The end of older history and the end of the previous exchange carry cache marks, so the next owner message reads both from cache (unless effort changed, more than 5 minutes passed, or the history window moved).
+
+> **Update, 23 December 2026 ([journal 248](journey/248-old-tool-calls-as-one-line.md)):** the first of the two marks now ends the exchanges that list their tool calls, not older history as a whole, because one more exchange changes to that form on each new owner message. The next owner message reads the conversation from cache up to there; the last three exchanges are written again.
 
 **Measured effect** ([journal 41](journey/41-exchange-index.md); one answer run each on the synthetic eval):
 

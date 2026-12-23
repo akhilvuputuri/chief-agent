@@ -12,10 +12,17 @@ import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import { JobTools } from "../src/tools.js";
 import {
+  boundHistory,
+  context,
   ContextLimitError,
   contextHardLimit,
   historyAllowanceChars,
 } from "../src/context.js";
+import {
+  compactToolGroup,
+  completeMessageGroups,
+} from "../src/context-continuity.js";
+import { AnthropicDirect } from "../src/anthropic.js";
 const migration = () =>
   readFile(new URL("../db/012_message_storage.sql", import.meta.url), "utf8");
 async function fixture(legacy = false) {
@@ -194,13 +201,15 @@ test("bounded reads omit complete tool groups without deleting originals; lexica
     await f.store.append("owner", null, 0, messages);
     const recent = await f.store.recent("owner");
     assert.ok(recent.omitted > 0);
-    // Bounded by characters, with no cap on turns (journal 211): about 49 of the 100
-    // exchanges fit the 200,000-character allowance.
+    // The latest exchange (about 4,300 characters) comes on top of the allowance.
+    // Bounded by characters, with no cap on turns (journal 211): about 19 of the 100
+    // exchanges fit the 80,000-character allowance whole (journal 248). In what is left,
+    // boundHistory skips a long reply and still keeps the short owner messages before it.
     assert.ok(
-      JSON.stringify(recent.messages).length <= historyAllowanceChars + 2000,
+      JSON.stringify(recent.messages).length <= historyAllowanceChars + 5000,
     );
     const turns = recent.messages.filter((m) => m.role === "user").length;
-    assert.ok(turns > 20 && turns < 60, String(turns));
+    assert.ok(turns > 15 && turns < 100, String(turns));
     // The window starts at an owner message on a block boundary, so it holds still
     // across several turns.
     assert.equal(recent.messages[0]!.role, "user");
@@ -775,6 +784,289 @@ test("older history keeps every exchange's text and turns a large old tool resul
       )
     ).rows.map((row) => row.payload);
     assert.deepEqual(stored, messages);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+type Call = { name: string; args: string; result: unknown };
+let callIds = 0;
+/** One assistant message with its tool calls, then their results. */
+function calls(content: string | null, ...list: Call[]): Message[] {
+  const made = list.map((c) => ({ ...c, id: `call-${callIds++}` }));
+  return [
+    {
+      role: "assistant",
+      content,
+      tool_calls: made.map((c) => ({
+        id: c.id,
+        type: "function" as const,
+        function: { name: c.name, arguments: c.args },
+      })),
+    },
+    ...made.map((c) => ({
+      role: "tool" as const,
+      tool_call_id: c.id,
+      content: JSON.stringify(c.result),
+    })),
+  ];
+}
+/** The projection every older exchange had before journal 248. */
+const asBefore = (messages: Message[]) =>
+  completeMessageGroups(messages).flatMap((g) => compactToolGroup(g));
+
+const shopExchange = (n: number): Message[] => [
+  user(`Which order was parcel ${n}?  Exact   spacing.`),
+  ...calls(
+    `Checking the mailbox for parcel ${n}.`,
+    {
+      name: "gmail_search",
+      args: JSON.stringify({
+        query: `parcel ${n}`,
+        pad: "secret-arg ".repeat(40),
+      }),
+      result: {
+        observationId: `obs-${n}`,
+        text: `result-body-${n} `.repeat(500),
+      },
+    },
+    { name: "parcel_list", args: "{}", result: { rows: [`row-${n}`] } },
+  ),
+  ...calls(null, {
+    name: "gmail_read",
+    args: `{"messageId":"m${n}"}`,
+    result: { error: { code: "not_found", message: `No message m${n}` } },
+  }),
+  answer(`Parcel ${n} was order ${n}00.\n\nIt left on Monday.`),
+];
+
+test("exchanges before the last three list each tool call on one line; the last three are as before", async () => {
+  const f = await fixture();
+  try {
+    const stored = [1, 2, 3, 4, 5].map(shopExchange);
+    await f.store.append("owner", null, 0, stored.flat());
+    const recent = await f.store.recent("owner");
+    const roles = ["user", "system", "assistant", "assistant"];
+    assert.deepEqual(
+      recent.messages.slice(0, 8).map((m) => m.role),
+      [...roles, ...roles],
+    );
+    for (const [i, n] of [1, 2].entries()) {
+      const [owner, list, progress, final] = recent.messages.slice(i * 4);
+      const original = stored[i]!;
+      // The owner's and Chief's text exactly, and nothing of the calls beside it.
+      assert.deepEqual(owner, original[0]);
+      assert.deepEqual(progress, {
+        role: "assistant",
+        content: original[1]!.content,
+      });
+      assert.deepEqual(final, original.at(-1));
+      const [header, ...lines] = list!.content!.split("\n");
+      assert.match(header!, /^Tool calls made for the message above/);
+      assert.equal(lines.length, 3);
+      assert.match(
+        lines[0]!,
+        new RegExp(
+          `^\\[step 1\\] gmail_search\\(.*parcel ${n}.*…"\\) → observationId=obs-${n}$`,
+        ),
+      );
+      assert.ok(lines[0]!.length < 220);
+      // No read ID in the result: the call is listed all the same.
+      assert.equal(lines[1], '[step 1] parcel_list("{}")');
+      assert.match(
+        lines[2]!,
+        new RegExp(
+          `^\\[step 2\\] gmail_read\\(.*\\) · failed "No message m${n}"$`,
+        ),
+      );
+      assert.doesNotMatch(list!.content!, /result-body|row-/);
+    }
+    // The latest exchange is exact; the two before it have the projection they had before.
+    assert.deepEqual(recent.messages.slice(8), [
+      ...asBefore([...stored[2]!, ...stored[3]!]),
+      ...stored[4]!,
+    ]);
+    // Listed calls are not omitted messages.
+    assert.equal(recent.omitted, 0);
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT c.payload FROM conversation_messages e JOIN message_contents c USING(user_id,hash) WHERE e.user_id='owner' ORDER BY ordinal",
+        )
+      ).rows.map((row) => row.payload),
+      stored.flat(),
+    );
+
+    // Next turn: the same text except for the exchange that crossed the boundary.
+    const sixth = shopExchange(6);
+    await f.store.append("owner", null, stored.flat().length, sixth);
+    const next = await f.store.recent("owner");
+    assert.equal(
+      JSON.stringify(next.messages.slice(0, 8)),
+      JSON.stringify(recent.messages.slice(0, 8)),
+    );
+    assert.deepEqual(
+      next.messages.slice(8, 12).map((m) => m.role),
+      roles,
+    );
+    assert.deepEqual(next.messages.slice(12), [
+      ...asBefore([...stored[3]!, ...stored[4]!]),
+      ...sixth,
+    ]);
+    // The fourth exchange, unchanged by the boundary, is the same text on both turns.
+    const fourth = (m: Message[]) =>
+      m.findIndex((x) => x.role === "user" && /parcel 4/.test(x.content!));
+    assert.equal(
+      JSON.stringify(next.messages.slice(12, 19)),
+      JSON.stringify(
+        recent.messages.slice(fourth(recent.messages)).slice(0, 7),
+      ),
+    );
+
+    // The request: the note states what was done, and the provider body is valid.
+    const input = context(
+      {
+        runId: "fixture",
+        capability: "fixture",
+        message: "And parcel 7?",
+        history: [],
+        memories: [],
+        historyOmitted: recent.omitted,
+      },
+      [...recent.messages, user("And parcel 7?")],
+    );
+    const note = String(input.messages.at(-1)!.content);
+    assert.match(note, /\n0 older messages or tool results omitted\. /);
+    assert.match(
+      note,
+      /6 tool calls from before the last three exchanges are listed one per line, without their results\./,
+    );
+    assert.match(note, /3 older tool results use source-linked excerpts\./);
+    assert.match(note, /observation_read and its observationId/);
+    // The first mark ends the listed exchanges, the second the previous exchange.
+    assert.deepEqual(input.cacheBreaks, [8, recent.messages.length]);
+
+    let body: any;
+    await new AnthropicDirect("test-key", {
+      model: "anthropic/claude-opus-5.5",
+      nativeModel: "claude-opus-5-5",
+      prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+      transport: (async (_url: unknown, init?: RequestInit) => {
+        body = JSON.parse(String(init?.body));
+        return new Response("", { status: 500 });
+      }) as typeof fetch,
+    })
+      .generate({
+        messages: input.messages,
+        cacheBreaks: input.cacheBreaks,
+        tools: [],
+        reasoning: "medium",
+        signal: new AbortController().signal,
+      })
+      .catch(() => undefined);
+    const wire = body.messages as { role: string; content: any[] }[];
+    // Each list is a system message between the owner's turn and Chief's, where the API
+    // accepts one.
+    assert.deepEqual(
+      wire.slice(0, 6).map((m) => m.role),
+      ["user", "system", "assistant", "user", "system", "assistant"],
+    );
+    wire.forEach((m, i) => {
+      assert.ok(m.content.length);
+      const used = m.content.filter((b) => b.type === "tool_use");
+      const results = (wire[i + 1]?.content ?? []).filter(
+        (b) => b.type === "tool_result",
+      );
+      assert.deepEqual(
+        results.map((b) => b.tool_use_id),
+        used.map((b) => b.id),
+      );
+      for (const b of m.content)
+        if (b.type === "text") assert.ok(b.text.trim());
+    });
+  } finally {
+    await f.pg.close();
+  }
+});
+
+/**
+ * Nine exchanges shaped like the older history measured in production on 23 December 2026: 9
+ * owner messages, 51 Chief messages of which 42 call tools, and 64 results (22 that become
+ * excerpts, 9 kept whole a little over 1,800 characters, 33 small ones).
+ */
+function measuredShape(): Message[] {
+  const fill = (n: number, seed: string) =>
+    seed.repeat(Math.ceil(n / seed.length)).slice(0, n);
+  const messages: Message[] = [];
+  let made = 0;
+  let results = 0;
+  const result = () => {
+    const i = results++;
+    const observationId = randomUUID();
+    if (i % 3 === 0)
+      return {
+        observationId,
+        result: Array.from({ length: 23 }, (_, n) => ({
+          id: `item-${i}-${n}`,
+          text: fill(450, "Listing text for the item. "),
+        })),
+      };
+    return {
+      observationId,
+      text: fill(i % 7 === 1 ? 1980 : 765, "Short saved record. "),
+    };
+  };
+  for (let e = 0; e < 9; e++) {
+    messages.push(user(fill(953, `Owner question ${e}. `)));
+    for (let c = 0; c < (e < 6 ? 5 : 4); c++) {
+      const parallel = made++ < 22 ? 2 : 1;
+      messages.push(
+        ...calls(
+          fill(237, `Progress ${e}.${c}. `),
+          ...Array.from({ length: parallel }, () => ({
+            name: "web_search",
+            args: JSON.stringify({
+              query: fill(688 / parallel - 12, "search words "),
+            }),
+            result: result(),
+          })),
+        ),
+      );
+    }
+    messages.push(answer(fill(237, `Answer ${e}. `)));
+  }
+  return messages;
+}
+
+test("tool traffic no longer fills older history, and a long conversation reaches back further", async (t) => {
+  assert.equal(historyAllowanceChars, 80_000);
+  const f = await fixture();
+  try {
+    const nine = measuredShape();
+    assert.equal(nine.length, 124);
+    const latest = [user("Latest question"), answer("Latest answer")];
+    await f.store.append("owner", null, 0, [...nine, ...latest]);
+    const size = (m: Message[]) => JSON.stringify(m).length;
+    const before = size(asBefore(nine));
+    const after = (await f.store.recent("owner")).messages.slice(0, -2);
+    assert.equal(after.filter((m) => m.role === "user").length, 9);
+    t.diagnostic(
+      `nine older exchanges: ${before} characters before, ${size(after)} after`,
+    );
+    assert.ok(before > 170_000 && before < 200_000, String(before));
+    assert.ok(size(after) < before / 2.5, String(size(after)));
+
+    const long = Array.from({ length: 5 }, measuredShape).flat();
+    await f.store.append("other", null, 0, [...long, ...latest]);
+    const reach = (m: Message[]) => m.filter((x) => x.role === "user").length;
+    const was = reach(
+      boundHistory(asBefore(long), Number.MAX_SAFE_INTEGER, 200_000).messages,
+    );
+    const now = reach((await f.store.recent("other")).messages) - 1;
+    t.diagnostic(
+      `owner messages in older history: ${was} before, ${now} after`,
+    );
+    assert.ok(now > was, `${was} -> ${now}`);
   } finally {
     await f.pg.close();
   }

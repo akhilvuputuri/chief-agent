@@ -128,8 +128,9 @@ function marked(message: ModelMessage): ModelMessage | undefined {
  * journal 234 the four are explicit, the same as the direct route (anthropic.ts translate):
  * - the opening system message (instructions, memories, stable configuration), which still
  *   reads back when the conversation after it misses (an effort change, a moved window);
- * - the end of older history and the end of the previous exchange (`breaks`): the second is
- *   the first one of the next turn, so a new owner message reads the conversation from cache;
+ * - the end of the exchanges that list their tool calls and the end of the previous exchange
+ *   (`breaks`): the next turn's first mark is one exchange further on and finds this turn's
+ *   entry by the provider's lookback (journal 248);
  * - the last markable message before the per-call state message, which carries the cache
  *   from one step of a turn to the next.
  * The top-level marker is gone: its breakpoint lands on the state message, a write every call.
