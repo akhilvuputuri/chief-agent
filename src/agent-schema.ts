@@ -19,6 +19,14 @@ export const agentRun = z
   .strict();
 export type AgentRun = z.infer<typeof agentRun>;
 
+const UUID_TEXT =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** An ID a helper cites. Written with words around it ("observation <id> (search result)"), it is that ID. */
+const citedId = z.preprocess((value) => {
+  const ids = typeof value === "string" ? value.match(UUID_TEXT) : null;
+  return ids?.length === 1 ? ids[0]!.toLowerCase() : value;
+}, z.string().uuid());
+
 /** findings/v1: the general report contract any plugin agent can use. */
 export const agentReport = z
   .object({
@@ -30,13 +38,15 @@ export const agentReport = z
         z
           .object({
             text: z.string().min(1).max(600),
-            sourceId: z.string().uuid().optional(),
+            sourceId: citedId.optional(),
             quote: z.string().min(1).max(300).optional(),
-            observationId: z.string().uuid().optional(),
+            observationId: citedId.optional(),
           })
           .strict(),
       )
-      .max(12),
+      .max(12)
+      // A summary with nothing to list under it is a whole report.
+      .default([]),
     /** IDs of records this agent created, changed or relied on, exactly as its tools returned them. */
     refs: z.array(z.string().min(1).max(2000)).max(12),
     /** A question only the owner can answer; the coordinator asks it. */

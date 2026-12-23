@@ -1,10 +1,15 @@
 import type { Database } from "./db.js";
+import { blockedWatches } from "./responsibilities.js";
 
-/** A coding job (alias j) that waits on its owner: one definition for context and tool loading. */
-export const CODING_WAITS_ON_OWNER = `j.updated_at > now() - interval '14 days'
-  AND (j.state IN ('plan_ready','awaiting_input','paused')
-    OR (j.state='pr_ready' AND j.stage IN ('awaiting_merge_approval','manual_review','merge_declined'))
-    OR (j.state='failed' AND j.updated_at > now() - interval '3 days'))`;
+/** A coding job (alias j) that waits on its owner, however long it has waited. */
+const CODING_OPEN = `(j.state IN ('plan_ready','awaiting_input','paused','failed')
+    OR (j.state='pr_ready' AND j.stage IN ('awaiting_merge_approval','manual_review','merge_declined')))`;
+/**
+ * The recent ones: what a conversation turn is shown and what keeps coding tools loaded, where an
+ * old job would be raised, or its tools carried, on every turn. The open_loops tool has no age limit.
+ */
+export const CODING_WAITS_ON_OWNER = `${CODING_OPEN} AND j.updated_at > now() - interval '14 days'
+  AND (j.state<>'failed' OR j.updated_at > now() - interval '3 days')`;
 
 /**
  * A coding job's stored state and mode as Chief sees them. A new job is stored as mode 'plan',
@@ -44,7 +49,10 @@ const MAX_DAYS = 30;
 /** A monitoring card's spec end (expiresAt) as a timestamp, or NULL when it has none. */
 const specEnd = (alias: string) =>
   `(CASE WHEN ${alias}.payload->'spec'->>'expiresAt' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (${alias}.payload->'spec'->>'expiresAt')::timestamptz END)`;
-/** How long an unanswered question of Chief's stays listed. */
+/**
+ * How long a question of Chief's stays listed: any question in a conversation, and in the
+ * open_loops tool one the owner has written after, which is usually answered or overtaken.
+ */
 const QUESTION_DAYS = 3;
 
 /**
@@ -64,27 +72,14 @@ export function questionExcerpt(text: string, max = 200) {
   return "…" + tail.slice(tail.indexOf(" ") + 1);
 }
 
-/**
- * Items that wait on the owner, for the foreground turn context: coding jobs that need the
- * owner (a Start or merge card, a question, a pause, a failure, a PR stopped for
- * attention), delivered monitoring cards that expired unanswered (kept until their end date has
- * passed, journal 117), and Chief's own recent questions the owner has not answered.
- * Without these, Chief answered "status?" without the plans it had finished and started
- * duplicate jobs. Bounded and read-only; the model still reads coding_status for detail.
- * Worker-written text is returned in its own field, never inside the host's guidance.
- */
-export async function openLoops(
-  db: Database,
-  user: string,
-  options: { coding: boolean },
-) {
-  const coding = options.coding
-    ? (
-        await db.query(
-          // Start cards are events carrying `requirements` ("requirements:" events, written when
-          // the job is created, on each message before Start and on a re-send). Only a card for
-          // the job's current revision can still start the job.
-          `SELECT j.id,left(j.objective,120) objective,j.state,j.stage,left(j.summary,160) summary,
+/** Coding jobs that need the owner: the recent few for a conversation, or `all`, oldest first. */
+async function codingItems(db: Database, user: string, all: boolean) {
+  return (
+    await db.query(
+      // Start cards are events carrying `requirements` ("requirements:" events, written when
+      // the job is created, on each message before Start and on a re-send). Only a card for
+      // the job's current revision can still start the job.
+      `SELECT j.id,left(j.objective,120) objective,j.state,j.stage,left(j.summary,160) summary,
              left(j.question,200) question,j.updated_at,
              -- Card state over every undecided, live card for the current revision (and head, for
              -- merge cards): 'open' if any delivered card can still be confirmed, else 'pending' if one
@@ -105,43 +100,46 @@ export async function openLoops(
                   AND e.payload->'merge'->>'head' IS NOT DISTINCT FROM j.head_sha
                   AND NOT (e.payload ? 'decision') AND e.delivery IN ('pending','sending','sent')) AS merge_card
            FROM coding_jobs j
-           WHERE j.user_id=$1 AND ${CODING_WAITS_ON_OWNER}
-           ORDER BY j.updated_at DESC LIMIT 5`,
-          [user],
-        )
-      ).rows.map((j) => ({
-        id: j.id,
-        objective: j.objective,
-        state: shownCodingJob(j).state,
-        stage: j.stage,
-        updatedAt: j.updated_at,
-        awaiting:
-          j.state === "plan_ready"
-            ? j.card === "open"
-              ? "owner to tap Start on the Start card; nothing runs before Start, and a message before Start is added to the request (coding_reply)"
-              : j.card === "expired"
-                ? "waiting for Start; its Start card expired, and coding_resume sends a fresh one"
-                : "waiting for Start; its Start card is not delivered yet"
-            : j.state === "awaiting_input"
-              ? "owner to answer the job's question"
-              : j.state === "paused" && j.stage === "no_change"
-                ? "paused: the coder found nothing to change (workerText has its summary); a message continues the job"
-                : j.state === "paused"
-                  ? "paused; coding_resume continues it"
-                  : j.state === "failed"
-                    ? "failed; coding_resume retries it"
-                    : j.stage === "awaiting_merge_approval"
-                      ? j.merge_card === "open"
-                        ? "owner to choose Merge or Keep open on the merge card"
-                        : j.merge_card === "expired"
-                          ? "merge card expired; coding_status has the current detail"
-                          : "merge card not delivered yet; coding_status has the current detail"
-                      : "PR stopped for owner attention",
-        workerText:
-          j.state === "awaiting_input" && j.question ? j.question : j.summary,
-      }))
-    : [];
-  const expiredCards = (
+           WHERE j.user_id=$1 AND ${all ? CODING_OPEN : CODING_WAITS_ON_OWNER}
+           ORDER BY ${all ? "j.updated_at,j.id" : "j.updated_at DESC LIMIT 5"}`,
+      [user],
+    )
+  ).rows.map((j) => ({
+    id: j.id,
+    objective: j.objective,
+    state: shownCodingJob(j).state,
+    stage: j.stage,
+    updatedAt: j.updated_at,
+    awaiting:
+      j.state === "plan_ready"
+        ? j.card === "open"
+          ? "owner to tap Start on the Start card; nothing runs before Start, and a message before Start is added to the request (coding_reply)"
+          : j.card === "expired"
+            ? "waiting for Start; its Start card expired, and coding_resume sends a fresh one"
+            : "waiting for Start; its Start card is not delivered yet"
+        : j.state === "awaiting_input"
+          ? "owner to answer the job's question"
+          : j.state === "paused" && j.stage === "no_change"
+            ? "paused: the coder found nothing to change (workerText has its summary); a message continues the job"
+            : j.state === "paused"
+              ? "paused; coding_resume continues it"
+              : j.state === "failed"
+                ? "failed; coding_resume retries it"
+                : j.stage === "awaiting_merge_approval"
+                  ? j.merge_card === "open"
+                    ? "owner to choose Merge or Keep open on the merge card"
+                    : j.merge_card === "expired"
+                      ? "merge card expired; coding_status has the current detail"
+                      : "merge card not delivered yet; coding_status has the current detail"
+                  : "PR stopped for owner attention",
+    workerText:
+      j.state === "awaiting_input" && j.question ? j.question : j.summary,
+  }));
+}
+
+/** Monitoring cards never confirmed: the recent few for a conversation, or `all`, oldest first. */
+async function expiredCardItems(db: Database, user: string, all: boolean) {
+  return (
     await db.query(
       // Delivered monitoring cards that lapsed unconfirmed. Each stays listed until its spec's expiresAt
       // (the end of monitoring, used as a proxy for the event date) has passed by a grace period, or for
@@ -149,21 +147,21 @@ export async function openLoops(
       // revised the same concern (same responsibility id), or when a later card with the same title was
       // confirmed or delivered and ends no earlier (or is undated): a re-proposal of a never-confirmed
       // concern gets a new id. A denied or undelivered same-titled card, or one for an earlier date,
-      // does not hide it.
+      // does not hide it. With `all`, only its own end date, a revision or a later card closes one.
       `SELECT a.id,a.operation,left(a.payload->'spec'->>'title',120) title,a.expires_at,${specEnd("a")} AS ends_at,
          ${specEnd("a")} IS NOT NULL AND ${specEnd("a")} - interval '1 day' <= now() AS due
        FROM approvals a
        WHERE a.user_id=$1 AND a.status='pending' AND a.operation='responsibility_confirm'
          AND a.payload->>'telegramDeliveryState'='sent'
-         AND a.expires_at <= now() AND a.expires_at > now() - interval '${MAX_DAYS} days'
-         AND now() < COALESCE(${specEnd("a")} + interval '${EVENT_GRACE}', a.expires_at + interval '${UNDATED_DAYS} days')
+         AND a.expires_at <= now() ${all ? "" : `AND a.expires_at > now() - interval '${MAX_DAYS} days'`}
+         AND now() < COALESCE(${specEnd("a")} + interval '${EVENT_GRACE}', ${all ? "'infinity'" : `a.expires_at + interval '${UNDATED_DAYS} days'`})
          AND NOT EXISTS(SELECT 1 FROM approvals b WHERE b.user_id=a.user_id AND b.operation=a.operation
            AND b.created_at > a.created_at
            AND (b.payload->>'id'=a.payload->>'id'
              OR (lower(btrim(b.payload->'spec'->>'title'))=lower(btrim(a.payload->'spec'->>'title'))
                AND (b.status='approved' OR (b.status='pending' AND b.payload->>'telegramDeliveryState'='sent'))
                AND (${specEnd("a")} IS NULL OR ${specEnd("b")} IS NULL OR ${specEnd("b")} >= ${specEnd("a")}))))
-       ORDER BY due DESC, ends_at NULLS LAST, a.expires_at DESC LIMIT 3`,
+       ORDER BY ${all ? "a.expires_at,a.id" : "due DESC, ends_at NULLS LAST, a.expires_at DESC LIMIT 3"}`,
       [user],
     )
   ).rows.map((a) => ({
@@ -174,26 +172,37 @@ export async function openLoops(
     ...(a.ends_at ? { endsAt: a.ends_at } : {}),
     due: Boolean(a.due),
   }));
-  const questions = (
+}
+
+/** A later message of the owner's, in the thread question x was asked in, that a turn handled. */
+const LATER_INPUT = `FROM conversation_inputs i WHERE i.user_id=x.user_id
+  AND i.received_at > x.created_at AND i.state='completed'
+  AND COALESCE((i.metadata->>'threadId')::bigint,0)=COALESCE((x.pending_reply->>'askedIn')::bigint,0)`;
+
+/** Questions Chief ended a turn on: the unanswered few for a conversation, or `all`, oldest first. */
+async function questionItems(db: Database, user: string, all: boolean) {
+  return (
     await db.query(
       // Chief's own replies that ended its turn waiting on the owner (finish_turn awaiting_user; the
-      // conversation state keeps the reply). One is answered once a later owner message in the same
-      // thread has been handled by a completed turn; the message being handled now never counts.
+      // conversation state keeps the reply). A conversation drops one once a later owner message in
+      // the same thread has been handled by a completed turn; the message being handled now never
+      // counts. The host cannot tell whether that message answered the question, so with `all` a
+      // recent question stays and carries it, for the model to judge; one nothing followed stays
+      // whatever its age.
       `SELECT x.created_at,x.pending_reply->>'question' AS question,
          COALESCE((x.pending_reply->>'askedIn')::bigint,0) AS thread,
          (SELECT m.id FROM conversation_messages m JOIN message_contents c USING(user_id,hash)
            WHERE m.user_id=x.user_id AND m.run_id=x.run_id AND m.delivery_state IN ('sent','recorded')
              AND c.payload->>'role'='assistant' AND NOT (c.payload ? 'tool_calls')
-           ORDER BY m.ordinal DESC LIMIT 1) AS reply_id
+           ORDER BY m.ordinal DESC LIMIT 1) AS reply_id,
+         (SELECT left(i.message,200) ${LATER_INPUT} ORDER BY i.received_at,i.ordinal LIMIT 1) AS owner_said_next
        FROM conversation_contexts x
        WHERE x.user_id=$1 AND x.pending_reply->>'reason'='awaiting_user'
-         AND x.created_at > now() - interval '${QUESTION_DAYS} days'
+         AND ${all ? `(NOT EXISTS(SELECT 1 ${LATER_INPUT}) OR ` : "("}x.created_at > now() - interval '${QUESTION_DAYS} days')
          AND NOT EXISTS(SELECT 1 FROM conversation_messages m WHERE m.user_id=x.user_id AND m.run_id=x.run_id
            AND m.delivery_state='pending')
-         AND NOT EXISTS(SELECT 1 FROM conversation_inputs i WHERE i.user_id=x.user_id
-           AND i.received_at > x.created_at AND i.state='completed'
-           AND COALESCE((i.metadata->>'threadId')::bigint,0)=COALESCE((x.pending_reply->>'askedIn')::bigint,0))
-       ORDER BY x.created_at DESC LIMIT 3`,
+         ${all ? "" : `AND NOT EXISTS(SELECT 1 ${LATER_INPUT})`}
+       ORDER BY ${all ? "x.created_at,x.id" : "x.created_at DESC LIMIT 3"}`,
       [user],
     )
   ).rows
@@ -203,8 +212,144 @@ export async function openLoops(
       thread: Number(q.thread),
       excerpt: questionExcerpt(q.question),
       ...(q.reply_id ? { replyId: q.reply_id } : {}),
+      ...(all && q.owner_said_next
+        ? { ownerSaidNext: q.owner_said_next as string }
+        : {}),
       awaiting: "owner to answer your question",
     }));
+}
+
+/** What a paused task waits for. Chief never resumes one by itself. */
+const pausedAwaiting = (reason: string | null, id: string) =>
+  reason === "uncertain_write"
+    ? "a write has an uncertain outcome and needs operator inspection before anything continues it"
+    : reason === "awaiting_approval"
+      ? "owner to decide the approval it asked for; work_cancel ends it"
+      : `${reason === "awaiting_user" ? "owner to give what it asked for" : "owner to say whether to continue"}; /continue ${id} continues it, work_cancel ends it`;
+
+/** Every task that stopped before it finished, oldest first. A watch's own is shown with the watch. */
+async function pausedTaskItems(db: Database, user: string) {
+  return (
+    await db.query(
+      `SELECT t.id,left(t.objective,240) AS objective,t.pause_reason,t.updated_at,
+         count(s.key)::integer AS total,
+         count(s.key) FILTER (WHERE s.status='done')::integer AS done,
+         count(s.key) FILTER (WHERE s.status='blocked')::integer AS blocked
+       FROM work_tasks t LEFT JOIN work_steps s ON s.task_id=t.id
+       WHERE t.user_id=$1 AND t.status='paused'
+         AND NOT EXISTS(SELECT 1 FROM responsibility_investigations r WHERE r.task_id=t.id)
+       GROUP BY t.id ORDER BY t.updated_at,t.id`,
+      [user],
+    )
+  ).rows.map((t) => ({
+    id: t.id as string,
+    objective: t.objective as string,
+    since: t.updated_at,
+    pauseReason: t.pause_reason,
+    steps: { total: t.total, done: t.done, blocked: t.blocked },
+    awaiting: pausedAwaiting(t.pause_reason, t.id),
+  }));
+}
+
+/** Watches that check nothing until a paused task of theirs is dealt with: one item for both. */
+async function blockedWatchItems(db: Database, user: string) {
+  return (await blockedWatches(db, user))
+    .map(({ id, title, blockedBy }) => ({
+      id,
+      title,
+      since: blockedBy.startedAt,
+      pausedTaskId: blockedBy.taskId,
+      pauseReason: blockedBy.pauseReason,
+      awaiting: `the watch checks nothing while its task is paused: ${pausedAwaiting(blockedBy.pauseReason, blockedBy.taskId)}; or cancel the watch (responsibility_update)`,
+    }))
+    .sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+}
+
+/** The owner's saved to-dos still open, oldest first. */
+async function todoItems(db: Database, user: string) {
+  return (
+    await db.query(
+      `SELECT id,title,due_at,created_at FROM daily_items
+       WHERE user_id=$1 AND kind='task' AND status='open' ORDER BY created_at,id`,
+      [user],
+    )
+  ).rows.map((t) => ({
+    id: t.id as string,
+    title: t.title as string,
+    since: t.created_at,
+    ...(t.due_at ? { dueAt: t.due_at } : {}),
+    awaiting: "owner to do it, or to say it is done or no longer needed",
+  }));
+}
+
+/**
+ * Everything open, for the open_loops tool: what waits on the owner or on Chief and has not been
+ * finished, cancelled or answered. Age never hides an item; each list is oldest first and whole.
+ * The host cannot tell whether a later message answered a question, so those questions are a list
+ * of their own, outside `count`, for the model to judge while they are recent (QUESTION_DAYS).
+ */
+export async function openItems(
+  db: Database,
+  user: string,
+  options: { coding: boolean; watches: boolean },
+) {
+  const coding = options.coding
+    ? (await codingItems(db, user, true)).map(({ updatedAt, ...j }) => ({
+        ...j,
+        since: updatedAt,
+      }))
+    : [];
+  const pausedTasks = await pausedTaskItems(db, user);
+  const expiredCards = (await expiredCardItems(db, user, true)).map(
+    ({ expiredAt, ...c }) => ({
+      ...c,
+      since: expiredAt,
+      awaiting:
+        "never confirmed, so nothing watches it; confirming a new proposal for it closes it",
+    }),
+  );
+  const asked = (await questionItems(db, user, true)).map(
+    ({ askedAt, ...q }) => ({ ...q, since: askedAt }),
+  );
+  const questions = asked.filter((q) => !q.ownerSaidNext);
+  const followedQuestions = asked.filter((q) => q.ownerSaidNext);
+  const todos = await todoItems(db, user);
+  const watches = options.watches ? await blockedWatchItems(db, user) : [];
+  return {
+    count:
+      coding.length +
+      pausedTasks.length +
+      watches.length +
+      expiredCards.length +
+      questions.length +
+      todos.length,
+    coding,
+    pausedTasks,
+    blockedWatches: watches,
+    expiredCards,
+    questions,
+    todos,
+    followedQuestions,
+  };
+}
+
+/**
+ * Items that wait on the owner, for the foreground turn context: coding jobs that need the
+ * owner (a Start or merge card, a question, a pause, a failure, a PR stopped for
+ * attention), delivered monitoring cards that expired unanswered (kept until their end date has
+ * passed, journal 117), and Chief's own recent questions the owner has not answered.
+ * Without these, Chief answered "status?" without the plans it had finished and started
+ * duplicate jobs. Bounded and read-only; the model still reads coding_status for detail.
+ * Worker-written text is returned in its own field, never inside the host's guidance.
+ */
+export async function openLoops(
+  db: Database,
+  user: string,
+  options: { coding: boolean },
+) {
+  const coding = options.coding ? await codingItems(db, user, false) : [];
+  const expiredCards = await expiredCardItems(db, user, false);
+  const questions = await questionItems(db, user, false);
   if (!coding.length && !expiredCards.length && !questions.length)
     return undefined;
   return {
