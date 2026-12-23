@@ -1,3 +1,13 @@
+# Claude Opus 5.6 and Gemini Helium — released, 23 December 2026
+
+Live in `c55ff340` (PR 598, [journal 245](journey/245-latest-models-and-gemini-fallback.md)). The main, judge and standard roles are Claude Opus 5.6, Gemini Helium is Haiku's stand-in, and Gemini is the live fallback behind Claude.
+
+Next:
+
+- read the first Opus 5.6 calls in the logs;
+- Pi coding on 5.6 (PR 601, then the worker image pin);
+- the full switch to Gemini when the owner asks.
+
 # Chief reads its own traces and costs — live in `c06bd3d7`, 23 December 2026
 
 `agentwatch_read` lets Chief answer what turns cost, with tokens, latency and errors, from agentwatch ([journal 242](journey/242-chief-reads-its-own-traces.md), PR 597, merged as `b81b63b9`). Not yet called in production. The Daily cost alert limit is $20 since the same day.

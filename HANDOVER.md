@@ -2,7 +2,9 @@
 
 - **What ([journal 245](docs/journey/245-latest-models-and-gemini-fallback.md)):** Gemini is the live fallback behind Claude since PR 590's rollout (`355f3c27`); `model.routes` shows `geminiKey: true`. A real fallback was tested. This change moves the main, judge and standard roles to Claude Opus 5.6, maps Sonnet 5.6, and makes Gemini Helium Haiku's stand-in.
 - **Switching:** the full switch to Gemini is `"MODEL_PROVIDER": "gemini"` in `config/runtime.json` through an ordinary release, when the owner asks. When the Claude quota runs out first, a spend cap (429 `enforced_spend_limit_reached`) is classified `billing`, so calls go to Gemini for ten-minute windows with one notice an hour per model.
-- **Owed:** Pi coding on 5.6 and Helium (Pi 1.11.0) and the worker image pin, in a Pi change. The owner's key is in the host `.env`, with the previous file kept as `.env.bak-20261223-gemini`.
+- **Owed:** Pi coding on 5.6 and Helium (Pi 1.11.0) and the worker image pin, in a Pi change.
+
+> **Update, 23 December 2026 (released):** live in `c55ff340` (PR 598). The deployed policy has Opus 5.6 for the main, judge and standard roles and Helium as Haiku's stand-in. The first Opus 5.6 call had not happened at release time. The owner's key is in the host `.env`, with the previous file kept as `.env.bak-20261223-gemini`.
 
 # Pi coding on Gemini — tested, not yet released, 13 December 2026
 

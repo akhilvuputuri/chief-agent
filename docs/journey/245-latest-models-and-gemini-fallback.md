@@ -1,7 +1,7 @@
 # 245 — Can Chief move to Claude Opus 5.6 and Gemini Helium, with Gemini live as the fallback?
 
 Work date: 23 December 2026. Written: 23 December 2026.
-Status: Gemini is live as the fallback behind Claude since 23 December 2026 (PR 590's rollout, `355f3c27`). A real fallback was tested from a development machine. The move to Opus 5.6 and Helium is in this change (not yet merged). Opus 5.6 and Sonnet 5.6 have not yet served a Chief call through the adapter.
+Status: released 23 December 2026 in `c55ff340` (PR 598): the main, judge and standard roles are Claude Opus 5.6, and Helium is Haiku's Gemini stand-in. Gemini has been live as the fallback since PR 590's rollout (`355f3c27`). Opus 5.6 has not yet served a Chief call through the adapter. Earlier: Gemini is live as the fallback behind Claude since 23 December 2026 (PR 590's rollout, `355f3c27`). A real fallback was tested from a development machine. The move to Opus 5.6 and Helium is in this change (not yet merged). Opus 5.6 and Sonnet 5.6 have not yet served a Chief call through the adapter.
 
 ## User-visible problem and preceding iteration
 
@@ -93,6 +93,13 @@ Both now enforce the history check on replayed thinking by default. The guide do
   - a whole Chief turn on Opus 5.6 through the direct adapter: tools, replayed thinking and cache reads. AGENTS.md keeps production keys out of development checkouts, so the first such turn is the first production call after release; the probe above showed the request settings are accepted. If the API refuses something before any output, the chain serves the call on Gemini and the owner is told.
   - the status code of an exhausted plan-credit balance;
   - a turn that starts on Claude and continues on Gemini with real Claude thinking blocks.
+
+### Release closure — 2026-12-23
+
+[PR 598](https://github.com/akhilvuputuri/chief-agent/pull/598) merged as `c55ff340` after the independent review approved head `86ac87e5` and every check on that head passed. That head was a merge of main plus the renumbering of this entry from 243 to 245. The review had approved the code at `91fe6692`. The `checks` run (51366140216) and the `release` run (51367706472) succeeded, and `kite run release:status` reported the exact commit deployed with startup health passing. An ordinary release: no database or Compose change.
+
+- **On the host:** `RELEASE` is `c55ff340`. The gateway is healthy with no warn or error lines after the start. Its bundled policy has `main`, `judge` and the `standard` tier on `anthropic/claude-opus-5.6`, the `fast` tier on Haiku 5.5, and the stand-ins as above. `model.routes` shows `geminiKey: true` and every Claude role on `anthropic-direct`.
+- **Not yet seen:** a model call since the restart. The first owner message or scheduled run will be the first Opus 5.6 call through the adapter.
 
 ## Follow-up and next iteration
 
