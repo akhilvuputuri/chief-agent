@@ -200,6 +200,24 @@ test("/secret stores, lists, describes and removes, and never replies with a val
       "X_KEY remove",
     ])
       assert.doesNotMatch(secretCommand(store, text).reply, /synthetic/);
+    // A key sent without its name is parsed as the name: the message is still deleted.
+    out = secretCommand(store, VALUE);
+    assert.equal(out.hasValue, true);
+    assert.match(out.reply, /deleted that message.*\/secret NAME value/);
+    assert.equal(secretCommand(store, "GOOGLE_MAPS_API_KEY").hasValue, false);
+    assert.equal(
+      secretCommand(store, "GOOGLE_MAPS_API_KEY remove").hasValue,
+      false,
+    );
+    // A value too short for the exact-match redaction is stored, and the reply says so.
+    assert.match(
+      secretCommand(store, "SHORT_KEY abc123").reply,
+      /^Saved SHORT_KEY\..*too short for Chief to hide/,
+    );
+    assert.doesNotMatch(
+      secretCommand(store, `LONG_KEY ${VALUE}`).reply,
+      /too short/,
+    );
     // Without a persistent home the feature is off and says so.
     out = secretCommand(undefined, `GOOGLE_MAPS_API_KEY ${VALUE}`);
     assert.equal(out.hasValue, true);

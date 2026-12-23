@@ -39,9 +39,9 @@ Alternatives considered:
 - **`/secret`**, handled in `src/telegram.ts` before any other handling of the message, only from the allowed owner in a private chat (`allowedChat`, as every owner command):
   - `/secret NAME value` stores it (the rest of the message, trimmed; refused when longer than 8 KiB), deletes the owner's message, and replies with the name and the path. If the delete fails, the reply says so and asks the owner to delete it.
   - `/secret` lists the names with the time each was set. `/secret NAME` says whether it is set and how to set or remove it. `/secret NAME remove` deletes it.
-  - A message carrying a value is deleted whatever happens to it (a bad name, too long, no home).
+  - Every `/secret` message is deleted unless it is a valid name alone or a valid name followed by `remove`. That covers a bad name, a value over 8 KiB, a server with no home, and a key sent without its name (which is parsed as the name). The reply then says how to send it properly.
 
-**Redaction.** Every stored value is registered with the exact-match redaction of `src/secret-values.ts` when set, at start-up (`src/main.ts`) and as each turn starts (which also covers a key Chief wrote into `~/.secrets` itself). Shell output, file reads, tool failure text and commit subjects already pass through that redaction. A value shorter than 12 characters is not registered: that is the existing rule of `secret-values.ts`, kept as it is.
+**Redaction.** Every stored value is registered with the exact-match redaction of `src/secret-values.ts` when set, at start-up (`src/main.ts`) and as each turn starts (which also covers a key Chief wrote into `~/.secrets` itself). Shell output, file reads, tool failure text and commit subjects already pass through that redaction. A value shorter than 12 characters is not registered: that is the existing rule of `secret-values.ts`, kept as it is. For such a value the "Saved" reply says it is too short for Chief to hide automatically if a script prints it.
 
 **History.** `.secrets/` is in the first `~/.gitignore`, and a home whose `.gitignore` already exists gains the line once, after its other lines, which are kept. The snapshot also leaves out any path under `.secrets/`, so a key is not committed even if the line is later taken out.
 
@@ -50,6 +50,8 @@ Alternatives considered:
 **Coding jobs.** `AGENTS.md` gains a rule: a new integration's key is read with `secret(NAME)` or from `~/.secrets/NAME`, never a new Compose or `.env` variable. The `coding_start` description says the same in one sentence, so the coordinator stops writing "put the key in Compose" into job requests. The worker image is unchanged.
 
 **MCP connections** are not changed. Their credential is an object of owner and token parsed once from `MCP_CREDENTIALS_JSON` when `McpTools` is built, and `configured` is read from it; using the file lookup would change that shape and when it is read, which is not a small change.
+
+Independent review of `bd6c4c32` (23 December): REQUEST CHANGES. A key sent without its name (`/secret` followed by the key alone) was parsed as the name, so the message was not deleted and the key stayed in the chat. Fixed by deleting every message except a valid name alone or a valid name followed by `remove`, with a test that fails on `bd6c4c32`. The reviewer also noted that values under 12 characters are not redacted; the reply now says so.
 
 ### Where an incoming Telegram message goes, and the value in each
 
@@ -69,6 +71,7 @@ Alternatives considered:
 
 - **It protects against accidents:** a key committed to the home's history, printed in a shell result, written to a log or trace, carried in the conversation, or left in the chat.
 - **It does not protect a value from Chief's own commands.** Any command the shell runs can read `~/.secrets`, as it can already read the gateway's environment from `/proc`. This is the position the owner accepted on 30 November ([the shell](../shell.md)): Chief owns its machine, and the measures around secrets are against accidents, not a wall.
+- **Not covered:** `/secret` in a photo caption or in a forwarded message is not treated as the command and reaches the conversation like any other text.
 - **Not in the nightly backup.** The backup is of the database; the store lives in the home volume. A rebuilt host, or a lost `chief-home` volume, needs each key set again with `/secret`.
 
 ## Verification and outcome

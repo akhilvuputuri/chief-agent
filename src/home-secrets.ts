@@ -138,7 +138,11 @@ export function secretCommand(
   const space = rest.search(/\s/);
   const name = space < 0 ? rest : rest.slice(0, space);
   const value = space < 0 ? "" : rest.slice(space).trim();
-  const hasValue = value !== "" && value !== "remove";
+  // Anything but a valid name alone, or a name and "remove", may hold a key: a value sent
+  // without its name is parsed as the name.
+  const hasValue =
+    rest !== "" &&
+    !(SECRET_NAME.test(name) && (value === "" || value === "remove"));
   if (!store)
     return {
       reply:
@@ -158,7 +162,7 @@ export function secretCommand(
   }
   if (!SECRET_NAME.test(name))
     return {
-      reply: `A name is capital letters, digits and _, starting with a letter, 2 to 64 characters, such as GOOGLE_MAPS_API_KEY. Nothing was stored. ${usage}`,
+      reply: `${hasValue ? "I deleted that message in case it held a key. " : ""}A name is capital letters, digits and _, starting with a letter, 2 to 64 characters, such as GOOGLE_MAPS_API_KEY. Nothing was stored. ${usage}`,
       hasValue,
     };
   if (value === "remove")
@@ -184,8 +188,13 @@ export function secretCommand(
     };
   const replaced = store.get(name) !== undefined;
   store.set(name, value);
+  // The exact-match redaction leaves out values this short (src/secret-values.ts).
+  const short =
+    value.length < 12
+      ? " This value is too short for Chief to hide automatically if a script prints it."
+      : "";
   return {
-    reply: `Saved ${name}${replaced ? ", replacing the earlier value" : ""}. Chief's tools and scripts can read it at ~/.secrets/${name}.`,
+    reply: `Saved ${name}${replaced ? ", replacing the earlier value" : ""}. Chief's tools and scripts can read it at ~/.secrets/${name}.${short}`,
     hasValue,
   };
 }
