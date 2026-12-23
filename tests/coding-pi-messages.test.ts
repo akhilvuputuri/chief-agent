@@ -752,8 +752,11 @@ async function throughHost(
     workspaceId?: string;
     /** A small window makes Pi compact. */
     contextWindow?: number;
+    /** The Claude model the job's route names and the worker runs; Opus 5.5 unless given. */
+    model?: string;
   } = {},
 ) {
+  const model = options.model ?? "claude-opus-5-5";
   const upstream: { headers: Record<string, unknown>; body: any }[] = [];
   const anthropicApi = createServer(async (req, res) => {
     let text = "";
@@ -775,7 +778,7 @@ async function throughHost(
   const f = await fixture(t, {
     anthropic: {
       route: () => ({
-        nativeModel: "claude-opus-5-5",
+        nativeModel: model,
         prices: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
       }),
       send: (body, wire, signal) => gateway.send(body, wire, signal),
@@ -843,7 +846,7 @@ async function throughHost(
       "synthetic-state-key-32-characters",
     ),
     model: anthropicModel({
-      model: "claude-opus-5-5",
+      model,
       baseUrl: `${host}/coding/worker/${job.id}/pi/coder`,
       apiKey: token,
       maxTokens: 32000,
@@ -956,6 +959,63 @@ test("through the host, Pi resends the first response's content blocks byte for 
     turns.map((turn) => turn.content),
   );
 });
+
+for (const model of ["claude-opus-5-6", "claude-sonnet-5-6"])
+  test(`a real Pi session on ${model} passes the host's checks: the same fields, beta features and thinking settings as 5.5 (journal 246)`, async (t) => {
+    const turns: FakeTurn[] = [
+      {
+        id: "msg_first",
+        model,
+        content: [
+          { type: "thinking", thinking: "", signature: "Zmlyc3Qtc2lnbmF0dXJl" },
+          toolUse("toolu_first", "read", { path: "sum.js" }),
+        ],
+      },
+      { id: "msg_second", model, content: [doneReport] },
+    ];
+    const { upstream, result, recorded, f, job } = await throughHost(
+      t,
+      (n, _body, res) => sse(res, turns[n - 1]!),
+      {},
+      { model },
+    );
+    assert.equal(result.status, "completed", result.summary);
+    assert.deepEqual(
+      (
+        await f.db.query(
+          "SELECT payload FROM coding_events WHERE job_id=$1 AND payload->>'kind'='worker_request_rejected'",
+          [job.id],
+        )
+      ).rows,
+      [],
+    );
+    assert.deepEqual(
+      recorded.map((r: any) => r.state),
+      ["complete", "complete"],
+    );
+    for (const { headers, body } of upstream) {
+      assert.equal(body.model, model);
+      // Adaptive thinking that drops a block whose prefix changed: the setting the 5.6 models
+      // still accept where a changed earlier turn is otherwise a 400. Never `between_tools`,
+      // which Sonnet 5.6 rejects.
+      assert.deepEqual(body.thinking, {
+        type: "adaptive",
+        display: "summarized",
+        block_binding: { prefix_mismatch_behavior: "drop_block" },
+      });
+      assert.deepEqual(body.output_config, { effort: "medium" });
+      assert.match(
+        String(headers["anthropic-beta"]),
+        /thinking-binding-controls-2026-08-01/,
+      );
+    }
+    // The first response's empty thinking block comes back with its signature.
+    assert.deepEqual(
+      upstream[1]!.body.messages.find((m: any) => m.role === "assistant")
+        .content[0],
+      { type: "thinking", thinking: "", signature: "Zmlyc3Qtc2lnbmF0dXJl" },
+    );
+  });
 
 test("a 429 mid-session is retried by Pi's stock retry and the session carries on", async (t) => {
   const { upstream, result, recorded, f } = await throughHost(

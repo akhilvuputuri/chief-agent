@@ -94,7 +94,7 @@ function assertFields(
 }
 
 /**
- * What Pi's Google client sends (pi-ai 1.10.0, `dist/api/google-generative-ai.js` `buildParams`
+ * What Pi's Google client sends (pi-ai 1.11.0, `dist/api/google-generative-ai.js` `buildParams`
  * and `dist/api/google-shared.js` `convertMessages` and `convertTools`, as @google/genai 3.6.1
  * writes them): `contents`, `systemInstruction`, `tools` holding function declarations,
  * `toolConfig` with a function-calling mode, and `generationConfig` with the output limit and

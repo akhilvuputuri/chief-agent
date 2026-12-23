@@ -47,7 +47,7 @@ function messagesStream(tools) {
       id: `msg_synthetic_${calls}`,
       type: "message",
       role: "assistant",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       content: [],
       stop_reason: null,
       stop_sequence: null,
@@ -107,7 +107,7 @@ const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const request = JSON.parse(body);
-  assert.equal(request.model, "claude-opus-5-5");
+  assert.equal(request.model, "claude-opus-5-6");
   const current = calls++;
   /** The text of the result Pi sent back for a call of the previous turn. */
   const result = (index) => {
@@ -205,7 +205,7 @@ try {
     "--local-execution",
     // A model from Pi's catalogue; the fake above speaks Anthropic's protocol.
     "--model",
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "--base-url",
     `http://127.0.0.1:${port}`,
   ];

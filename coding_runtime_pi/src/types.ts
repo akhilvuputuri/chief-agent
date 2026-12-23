@@ -79,7 +79,7 @@ export type StartRequest = {
 };
 export type ModelConfig = {
   /**
-   * A model id from Pi's catalogue: an Anthropic one such as claude-opus-5-5 or a Google one
+   * A model id from Pi's catalogue: an Anthropic one such as claude-opus-5-6 or a Google one
    * such as gemini-4-neon.
    */
   model: string;

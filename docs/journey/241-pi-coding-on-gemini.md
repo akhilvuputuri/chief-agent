@@ -118,6 +118,14 @@ Known limitations:
 - Google's error replies reach the box as Google sent them, because Pi reads the error text to decide what to do. Google's error details can name the project number; they do not carry the key.
 - The computed cost does not model the cache-write charge Google announced for 12 January 2027 (journal 239).
 
+### Release closure — 2026-12-23
+
+[PR 596](https://github.com/akhilvuputuri/chief-agent/pull/596) merged as `cb0d8dd0` on 23 December 2026 at 14:30 UTC, at the head the independent reviewer (Claude Opus 5.5) approved, `9df3ce2d`, with CI green on that head (run 49131218043). Main's `checks` run 51356685045 and `release` run 51357772335 succeeded, and `kite run release:status` reports the exact commit deployed with startup health passing at release time. An ordinary release: no database or Compose change.
+
+- **What the release changed in production:** the gateway has the Gemini route for Pi jobs and the shared call path. Until the key rollout it had no Gemini key, so every Pi model kept its Anthropic route. The key rollout (PR 590, `355f3c27`, `release` run 51360864697) followed the same day; `MODEL_PROVIDER` is still `anthropic`, so the Claude slugs still go to Anthropic.
+- **Not done by this release:** the worker image. New jobs still start on `sha256:5c55ed31…` with Pi 1.5.2, whose worker knows only the Anthropic client. The image pin is delivered with the Pi 1.11.0 image of [journal 246](246-pi-1-11-and-the-5-6-coding-models.md).
+- **Not read:** the host, in the session that wrote this closure. No coding job has used the new call path's Gemini half, and none of the live checks above has been run.
+
 ## Deployment status
 
 Not released. In order:
@@ -138,4 +146,7 @@ Recorded in [coding-agent lessons](coding-agent-lessons.md) under "A second prov
 - `scripts/coding-job-profile.sql`: read Google's response shape as well as Anthropic's (tool calls, usage columns, inbox ids).
 - ws 8.22.0 in the gateway's lockfile is flagged by GHSA-37g9-w4hg-h9qr; whether the gateway's WebSocket use is reachable by it has not been checked. Not part of this change.
 - Upgrade Pi again when a release pins minimatch 11.0.10 or later.
+
+  > **Update, 23 December 2026 ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md)):** Pi 1.11.0 pins minimatch 11.0.13 and the runtime moves to it; tested, not yet released.
+
 - The worker's `find` and `grep` are copies of part of stock Pi and will drift again (journal 203's follow-up stands). Two differences in `find` found in review and left: stock matches dotfiles with `*` and matches an all-lowercase pattern without regard to case; the worker's does neither, so `*rc` misses `.npmrc`.
