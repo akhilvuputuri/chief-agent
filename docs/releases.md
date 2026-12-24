@@ -2,7 +2,7 @@
 
 - **Status.** Built and tested, not yet reviewed, merged or released. An ordinary release: no database or Compose change.
 - **Code.** `src/coding/automation.ts`: the automation record has an optional `failing` field (`since`, and the latest error scrubbed); the read-failure stop measures `failing.since` instead of `waitingSince`; a tick that finishes without an error removes it; every handled error writes `coding.automation_failed` with `ref`, `phase`, `parked` and the existing error fields. `src/coding/controller.ts`: an owner continue or fix request removes `failing` with the wait reset. `src/ops-log.ts`: `parked` is an allowlisted boolean.
-- **Why.** See [journal 263](journey/263-park-on-failing-reads.md). Inferred from the code, not proven: the stop on 24 December was the first error after an hour at the Merge card; the error itself was not logged.
+- **Why.** See [journal 264](journey/264-park-on-failing-reads.md). Inferred from the code, not proven: the stop on 24 December was the first error after an hour at the Merge card; the error itself was not logged.
 - **To go back.** Revert the commit; there is no migration. A record written with `failing` would not parse under the old code's strict schema, so revert only with no PR job in a failed run, or remove the field from such records first.
 
 ## The fixes from the December review of use (23 December 2026)

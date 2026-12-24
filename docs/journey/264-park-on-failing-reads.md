@@ -1,4 +1,4 @@
-# 263 — Why did a PR waiting for the owner's tap stop on its first failed read?
+# 264 — Why did a PR waiting for the owner's tap stop on its first failed read?
 
 Work date(s): 2026-12-24. Written/revised: 2026-12-24.
 Status: tested; not yet reviewed, merged or released. No migration and no Compose change, so an ordinary release can deploy it.

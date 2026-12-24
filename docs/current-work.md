@@ -1,6 +1,6 @@
 # A PR waiting for the owner no longer stops on one failed read — built, not yet released, 24 December 2026
 
-[Journal 263](journey/263-park-on-failing-reads.md). On 24 December a coding job that had waited overnight at the owner's Merge card (PR 620) was moved to `manual_review` with "GitHub evidence is incomplete…", with nothing changed on GitHub. Read in the code: the read-failure stop counted from when the wait began, not from when reads began to fail, so the first error after an hour of waiting parked the job. Which error it was is unknown, because it was not logged.
+[Journal 264](journey/264-park-on-failing-reads.md). On 24 December a coding job that had waited overnight at the owner's Merge card (PR 620) was moved to `manual_review` with "GitHub evidence is incomplete…", with nothing changed on GitHub. Read in the code: the read-failure stop counted from when the wait began, not from when reads began to fail, so the first error after an hour of waiting parked the job. Which error it was is unknown, because it was not logged.
 
 The stop now counts from the first of a run of failed ticks (`failing.since` in the automation record), a tick that finishes starts the hour again, an owner continue clears it, and each failure writes a `coding.automation_failed` ops line. Untrusted or out-of-bounds readings still stop the job at once. Tested with PGlite; not reviewed, merged or released. The job from PR 620 still needs the owner to continue it by hand.
 

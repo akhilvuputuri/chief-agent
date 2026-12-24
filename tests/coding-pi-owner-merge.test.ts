@@ -1185,7 +1185,7 @@ async function opsLines(run: () => Promise<void>) {
   return lines;
 }
 
-test("one failed read after a night at the Merge card does not park the job (journal 263)", async (t) => {
+test("one failed read after a night at the Merge card does not park the job (journal 264)", async (t) => {
   const f = await fixture(t);
   f.setInspection({ checks: "passed" });
   await f.auto.tick();
@@ -1234,7 +1234,7 @@ test("one failed read after a night at the Merge card does not park the job (jou
   );
 });
 
-test("reads that keep failing for an hour park the job, as before (journal 263)", async (t) => {
+test("reads that keep failing for an hour park the job, as before (journal 264)", async (t) => {
   const f = await fixture(t);
   f.setInspection({ checks: "passed" });
   await f.auto.tick();
@@ -1259,7 +1259,7 @@ test("reads that keep failing for an hour park the job, as before (journal 263)"
   assert.equal(f.counts().merges, 0);
 });
 
-test("a good read between failures starts the hour again (journal 263)", async (t) => {
+test("a good read between failures starts the hour again (journal 264)", async (t) => {
   const f = await fixture(t);
   f.setInspection({ checks: "passed" });
   await f.auto.tick();
@@ -1288,7 +1288,7 @@ test("a good read between failures starts the hour again (journal 263)", async (
   assert.equal((await f.job()).stage, "manual_review");
 });
 
-test("an untrusted or out-of-bounds reading still parks at once, and continuing clears the failures (journal 263)", async (t) => {
+test("an untrusted or out-of-bounds reading still parks at once, and continuing clears the failures (journal 264)", async (t) => {
   const f = await fixture(t);
   f.setInspection({ checks: "passed" });
   await f.auto.tick();
