@@ -127,6 +127,8 @@ Known limitations:
 
   > **Update, 24 December 2026 ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md)):** the image built from `5bd1a7ed`, `sha256:b6d3fa25…`, carries this change's worker with Pi 1.11.0, and is pinned by the second step of that entry; tested, not yet released.
 
+  > **Update, 24 December 2026 ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md#update-24-december-2026-the-second-step-is-live)):** the pin is live in `9f29830c`. A new job's worker can now run Pi's Google client, so the image no longer stands between a Pi job and the Gemini route; `MODEL_PROVIDER` is still `anthropic`, and the live checks of that route are still not run.
+
 - **Not read:** the host, in the session that wrote this closure. No coding job has used the new call path's Gemini half, and none of the live checks above has been run.
 
 ## Deployment status

@@ -30,6 +30,12 @@ Known and not built:
 - `config/tool-picker.json` is read by nothing, but the Dockerfile still copies it.
 - One prompt-length test in `tests/context-continuity.test.ts` depends on the exact length of the fixed prompt, so branches that pass alone can fail together. Reported by the builders of PRs 607 and 615, not checked again for this record: one measured that 50 to 100 extra characters of fixed prompt fail the test, and 150 or more pass.
 
+# The 5.6 coding models and the Pi 1.11.0 worker image — released, 24 December 2026
+
+Live in `9f29830c` (PR 613, [journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md#update-24-december-2026-the-second-step-is-live)): new coding jobs start on the worker image `sha256:b6d3fa25…` with Claude Sonnet 5.6 as coder and Opus 5.6 as reviewer. The image also carries the 1-hour prompt cache setting of journal 243 and the worker of journal 241.
+
+Not yet used by a real job. Next: read the first job on the new image for refused requests, 400 replies, `schema_enforcement_failed` stops, and cache reads and writes; two things change at once for it, the models and the cache's lifetime. Still owed elsewhere: the live checks of the Gemini route for Pi jobs (journal 241), and `coding_job_update` accepting a model the job's image cannot run.
+
 # The 5.6 coding models and the Pi 1.11.0 worker image — tested, not yet released, 24 December 2026
 
 Branch `chore/pin-pi-1-11-image-and-5-6-coding-models` ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)). New Pi coding jobs use Claude Sonnet 5.6 as coder and Opus 5.6 as reviewer, on the worker image `sha256:b6d3fa25…` built from `5bd1a7ed` (Pi 1.11.0 and the 1-hour prompt cache). The three earlier images stay in `previousImages`, because the host shows open jobs on each. The first step, Pi 1.11.0 on the gateway's side, is live in `5bd1a7ed` (PR 601).
