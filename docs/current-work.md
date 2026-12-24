@@ -1,3 +1,7 @@
+# A PR waiting for the owner no longer stops on one failed read — released, 24 December 2026
+
+[Journal 264](journey/264-park-on-failing-reads.md). [PR 623](https://github.com/akhilvuputuri/chief-agent/pull/623) merged as `39da00fd` after an independent review of its exact head and green checks, and the automatic release finished at 16:38 UTC on 24 December. Checked on the host: the release file names `39da00fd`, the gateway is healthy, and the running code has the new failure log line. Not yet seen in use: no PR job has had a failed read since the release. The job behind PR 620 was parked before the fix and stays parked until the owner asks Chief to continue it; the fix does not move it.
+
 # Typing for the whole turn, and two faults from the first day of use — both live, 24 December 2026
 
 - **PR 622** ([journal 262](journey/262-typing-stays-on-and-cards-show-their-outcome.md)), live in `373dda24` at 16:25 UTC: typing stays on for a whole turn, and a calendar card shows its outcome. Not seen on a real phone.
