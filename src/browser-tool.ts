@@ -5,8 +5,8 @@ import type { GmailTools } from "./gmail.js";
 import { HOME_FILE_NOTE, type FileSpace } from "./file-space.js";
 import type { browserAction } from "./protocol.js";
 import { publicBrowserCommand } from "./public-browser/commands.js";
-import { visible } from "./public-browser/client.js";
-import { BrowserCommandError, ToolValidationError } from "./tool-errors.js";
+import { sendToBrowser, visible } from "./public-browser/client.js";
+import { ToolValidationError } from "./tool-errors.js";
 
 export type BrowserAction = z.infer<typeof browserAction>;
 const UNTRUSTED =
@@ -152,8 +152,22 @@ export class BrowserTool {
     signal?: AbortSignal,
   ) {
     this.sessions.add(run);
-    const send = (command: Record<string, unknown>) =>
-      this.send(user, run, command, signal);
+    let warning: unknown;
+    const send = async (command: Record<string, unknown>) => {
+      const result = await this.send(user, run, command, signal);
+      warning = result.warning;
+      return result;
+    };
+    const result = await this.dispatch(user, run, a, files, send);
+    return { ...result, ...(warning ? { warning } : {}) };
+  }
+  private async dispatch(
+    user: string,
+    run: string,
+    a: BrowserAction,
+    files: FileSpace,
+    send: (command: Record<string, unknown>) => Promise<Record<string, any>>,
+  ): Promise<Record<string, unknown>> {
     const put = (
       result: Record<string, unknown>,
       name: string,
@@ -360,25 +374,14 @@ export class BrowserTool {
     command: Record<string, unknown>,
     signal?: AbortSignal,
   ) {
-    let reply: Record<string, unknown>;
-    try {
-      reply = await this.rpc.call(
-        user,
-        session,
-        command as { kind: string },
-        signal,
-      );
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      throw new Error(
-        "The browser did not answer; inspect the page before repeating",
-      );
-    }
-    if (reply.ok !== true)
-      throw new BrowserCommandError(
-        String(reply.error ?? "Browser command failed"),
-      );
-    return (reply.result ?? {}) as Record<string, any>;
+    return (await sendToBrowser(
+      this.rpc,
+      user,
+      session,
+      command as { kind: string },
+      "The browser",
+      signal,
+    )) as Record<string, any>;
   }
 }
 function withExtension(name: string, extension: string) {

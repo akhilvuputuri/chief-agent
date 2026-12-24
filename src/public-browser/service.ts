@@ -12,6 +12,8 @@ import {
   PublicBrowserBusy,
   PublicBrowserCleanupFailure,
   PublicBrowserEngine,
+  PublicBrowserNoPage,
+  PublicBrowserStopped,
 } from "./engine.js";
 
 // Same signed request as src/browser/service.ts, whose invoice service is deliberately unchanged.
@@ -25,8 +27,10 @@ const engine = new PublicBrowserEngine(proxy);
 const seen = new Map<string, number>();
 const exitOnCleanupFailure = (error: unknown) => {
   // Fail closed when a session cannot be proven gone; the restart policy gives a clean process.
-  if (error instanceof PublicBrowserCleanupFailure)
+  if (error instanceof PublicBrowserCleanupFailure) {
+    console.error("Browser cleanup failed; exiting for a clean restart");
     setImmediate(() => process.exit(1));
+  }
 };
 const app = createServer(async (req, res) => {
   const controller = new AbortController();
@@ -101,6 +105,14 @@ const app = createServer(async (req, res) => {
       JSON.stringify({
         ok: false,
         busy: error instanceof PublicBrowserBusy,
+        // The gateway words these for the model (src/public-browser/client.ts).
+        ...(error instanceof PublicBrowserStopped
+          ? { stopped: { memory: error.memory, ran: error.ran } }
+          : error instanceof PublicBrowserCleanupFailure
+            ? { stopped: { memory: false, ran: true } }
+            : error instanceof PublicBrowserNoPage
+              ? { noPage: true }
+              : {}),
         error:
           error instanceof z.ZodError
             ? "Invalid browser command"

@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -34,6 +35,32 @@ export class PublicBrowserBusy extends Error {
 /** Thrown when a session cannot be proven gone: the service exits and restarts clean. */
 export class PublicBrowserCleanupFailure extends Error {}
 
+/**
+ * This session's page or its whole Chromium was stopped from outside. `memory` is whether the
+ * container recorded a memory kill since the session began; `ran` whether the command had begun.
+ */
+export class PublicBrowserStopped extends Error {
+  constructor(
+    readonly memory: boolean,
+    readonly ran: boolean,
+  ) {
+    super("The browser was stopped");
+  }
+}
+/** A command that needs a page, in a session that has none: never opened, ended or restarted. */
+export class PublicBrowserNoPage extends Error {
+  constructor() {
+    super("No page is open in this browser session; open one first");
+  }
+}
+/** Commands that bring their own page, so they need nothing from an earlier one. */
+const startsPage = (command: EngineCommand) =>
+  command.kind === "open" ||
+  command.kind === "document" ||
+  (command.kind === "download" && !!command.url);
+
+/** Calls `lost` when a page's process or Chromium itself dies; returns how to stop watching. */
+export type Watcher = (endpoint: string, lost: () => void) => () => void;
 export type Runner = (
   args: string[],
   options: { env: Record<string, string>; cwd: string; signal?: AbortSignal },
@@ -60,6 +87,8 @@ export function chromiumArgs(proxy: string, profile: string) {
     "--disable-quic",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--disk-cache-size=33554432",
+    // Chromium otherwise keeps pages already left in memory, for `back` (journal 265).
+    "--disable-back-forward-cache",
     "--no-first-run",
     "about:blank",
   ];
@@ -89,6 +118,11 @@ type Session = {
   scripted: boolean;
   /** Documents opened so far, each written to its own file. */
   documents: number;
+  /** Aborted when the page's process or Chromium dies, which ends the running command. */
+  lost: AbortController;
+  unwatch: () => void;
+  /** The container's memory kills when the session began, or last reported. */
+  kills: number;
 };
 
 const runAgentBrowser: Runner = (args, { env, cwd, signal }) =>
@@ -122,6 +156,50 @@ const launchChromium: Launcher = (args, env) => {
   return child;
 };
 
+/**
+ * Chromium's own report of a dead page process, over its debug port. agent-browser does not
+ * notice one: it waits for the dead page until its 30-second read timeout (journal 265).
+ */
+export const watchChromium: Watcher = (endpoint, lost) => {
+  const socket = new WebSocket(endpoint);
+  const pages = new Set<string>();
+  let watching = false;
+  socket.addEventListener("open", () => {
+    watching = true;
+    socket.send(
+      JSON.stringify({
+        id: 1,
+        method: "Target.setDiscoverTargets",
+        params: { discover: true },
+      }),
+    );
+  });
+  socket.addEventListener("message", (message) => {
+    const { method, params } = JSON.parse(String(message.data));
+    if (method === "Target.targetCreated" && params.targetInfo.type === "page")
+      pages.add(params.targetInfo.targetId);
+    if (method === "Target.targetCrashed" && pages.has(params.targetId)) lost();
+  });
+  // A socket that never opened says nothing about Chromium.
+  socket.addEventListener("close", () => {
+    if (watching) lost();
+  });
+  socket.addEventListener("error", () => {});
+  return () => {
+    watching = false;
+    socket.close();
+  };
+};
+/** Processes in this container killed for memory so far (cgroup v2). */
+function memoryKills() {
+  try {
+    const events = readFileSync("/sys/fs/cgroup/memory.events", "utf8");
+    return Number(/^oom_kill (\d+)$/m.exec(events)?.[1] ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 function groupAlive(pid: number) {
   try {
     process.kill(-pid, 0);
@@ -143,6 +221,8 @@ export class PublicBrowserEngine {
     private now: () => number = Date.now,
     private root = "/tmp",
     private alive: (pid: number) => boolean = groupAlive,
+    private watch: Watcher = watchChromium,
+    private kills: () => number = memoryKills,
   ) {}
   call(user: string, id: string, command: EngineCommand, signal?: AbortSignal) {
     return this.queue.run("browser", () =>
@@ -169,7 +249,8 @@ export class PublicBrowserEngine {
     signal?: AbortSignal,
   ) {
     const current = this.session;
-    if (current && this.expired(current)) await this.close(current);
+    const lost = current?.lost.signal.aborted ? current : undefined;
+    if (current && (lost || this.expired(current))) await this.close(current);
     // A call that waited in the queue behind its own cancellation must not start a browser.
     if (command.kind !== "close") signal?.throwIfAborted();
     if (command.kind === "close") {
@@ -179,15 +260,61 @@ export class PublicBrowserEngine {
     }
     if (this.session && (this.session.id !== id || this.session.user !== user))
       throw new PublicBrowserBusy();
+    const mine = lost?.id === id && lost.user === user ? lost : undefined;
+    if (!this.session && !startsPage(command))
+      throw mine
+        ? new PublicBrowserStopped(this.kills() > mine.kills, false)
+        : new PublicBrowserNoPage();
     const session = this.session ?? (await this.open(user, id));
     session.lastActive = this.now();
+    const work = this.perform(
+      session,
+      command,
+      AbortSignal.any([session.lost.signal, ...(signal ? [signal] : [])]),
+    );
+    const died = new Promise<"died">((resolve) => {
+      const stop = () => resolve("died");
+      if (session.lost.signal.aborted) stop();
+      else session.lost.signal.addEventListener("abort", stop, { once: true });
+    });
+    const result = await Promise.race([
+      work,
+      // The command may still be waiting on the dead page; closing below settles it.
+      died,
+    ]).catch((error) => {
+      if (session.lost.signal.aborted) return "died" as const;
+      throw error;
+    });
+    if (result === "died") {
+      work.catch(() => {});
+      const memory = this.kills() > session.kills;
+      await this.close(session);
+      throw new PublicBrowserStopped(memory, true);
+    }
+    const kills = this.kills();
+    const starved = kills > session.kills;
+    session.kills = kills;
+    return {
+      ...result,
+      ...(mine ? { restarted: true } : {}),
+      ...(starved ? { starved: true } : {}),
+    };
+  }
+  private async perform(
+    session: Session,
+    command: Exclude<EngineCommand, { kind: "close" }>,
+    signal: AbortSignal,
+  ): Promise<Record<string, unknown>> {
     if (command.kind === "read") return this.read(session, command, signal);
     if (command.kind === "eval") session.scripted = true;
     switch (command.kind) {
       case "document":
         return this.document(session, command);
       case "text":
-        return (await this.send(session, TEXT_ARGS, signal)).result;
+        return (await this.send(session, TEXT_ARGS, signal)).result as Record<
+          string,
+          unknown
+        >;
       case "print":
         return this.print(session, command);
       case "screenshot":
@@ -387,8 +514,9 @@ export class PublicBrowserEngine {
       );
       pid = child.pid;
       if (!pid) throw new Error("Browser did not start");
-      const port = await this.debugPort(profile, child);
+      const { port, path } = await this.debugPort(profile, child);
       const now = this.now();
+      const lost = new AbortController();
       return (this.session = {
         id,
         user,
@@ -399,6 +527,11 @@ export class PublicBrowserEngine {
         lastActive: now,
         scripted: false,
         documents: 0,
+        lost,
+        unwatch: this.watch(`ws://127.0.0.1:${port}${path}`, () =>
+          lost.abort(),
+        ),
+        kills: this.kills(),
       });
     } catch (error) {
       await this.destroy(home, pid);
@@ -410,10 +543,13 @@ export class PublicBrowserEngine {
     child: Pick<ChildProcess, "exitCode">,
   ) {
     for (let i = 0; i < 60; i++) {
-      const first = await readFile(join(profile, "DevToolsActivePort"), "utf8")
-        .then((text) => text.split("\n")[0]!)
-        .catch(() => "");
-      if (/^\d{2,5}$/.test(first)) return first;
+      const [port = "", path = ""] = await readFile(
+        join(profile, "DevToolsActivePort"),
+        "utf8",
+      )
+        .then((text) => text.split("\n"))
+        .catch(() => []);
+      if (/^\d{2,5}$/.test(port) && path) return { port, path };
       if (child.exitCode !== null && child.exitCode !== undefined) break;
       await delay(250);
     }
@@ -421,11 +557,14 @@ export class PublicBrowserEngine {
   }
   private async close(s: Session) {
     this.session = undefined;
+    s.unwatch();
     // The daemon exits on close; a failure here is settled by destroying the process group.
-    await this.run(["--session", s.id, "--cdp", s.port, "--json", "close"], {
-      env: sessionEnvironment(s.home),
-      cwd: s.home,
-    }).catch(() => "");
+    // One whose page has died would hang instead, so it is only destroyed.
+    if (!s.lost.signal.aborted)
+      await this.run(["--session", s.id, "--cdp", s.port, "--json", "close"], {
+        env: sessionEnvironment(s.home),
+        cwd: s.home,
+      }).catch(() => "");
     await this.destroy(s.home, s.pid, s.id);
   }
   private async destroy(home: string, pid?: number, session?: string) {

@@ -32,6 +32,11 @@ export class RepeatedFailureError extends Error {
  * reaches the agent bounded and marked untrusted instead of being replaced by TOOL_FAILED.
  */
 export class BrowserCommandError extends Error {}
+/**
+ * The browser itself was stopped or has no page, which is not a page's refusal. The message is
+ * the gateway's own wording (src/public-browser/client.ts), never page text.
+ */
+export class BrowserStoppedError extends Error {}
 /** The host has established that this invocation made no domain mutation. */
 export class ToolValidationError extends Error {}
 /** A message gathering must not take files from: it is in spam or trash now. */
@@ -119,6 +124,8 @@ export function toolError(error: unknown, { reason: withReason = true } = {}) {
         message.replace(/\.?$/, ".") +
         " Other tools still work. Do not retry this operation in this request: tell the owner that an earlier attempt of it is waiting on inspection.",
     };
+  if (error instanceof BrowserStoppedError)
+    return { code: "BROWSER_STOPPED", retryable: false, message };
   if (error instanceof BrowserCommandError)
     return {
       code: "BROWSER_REFUSED",

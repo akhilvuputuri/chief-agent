@@ -13,6 +13,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import {
   mergePdfs,
   PublicBrowserEngine,
+  PublicBrowserStopped,
 } from "./dist/public-browser/engine.js";
 import {
   documentCommand,
@@ -299,6 +300,27 @@ for (const family of [
   "Noto Color Emoji",
 ])
   check(`font installed: ${family}`, fonts.includes(family));
+
+// A page killed from outside, as the kernel does at the memory limit, ends the command at once.
+await call({ kind: "open", url: "https://example.com/" });
+setTimeout(() => {
+  for (const { pid, line } of processes())
+    if (line.includes("--type=renderer"))
+      try {
+        process.kill(Number(pid), "SIGKILL");
+      } catch {}
+}, 500);
+const killedAt = Date.now() + 500;
+const stopped = await call({ kind: "wait", ms: 10000 }).then(
+  () => "the command finished",
+  (error) => (error instanceof PublicBrowserStopped ? "" : error.message),
+);
+check(
+  "a killed page is reported at once",
+  !stopped && Date.now() - killedAt < 5000,
+  stopped.slice(0, 60),
+);
+await call({ kind: "open", url: "https://example.com/" });
 
 await call({ kind: "close" });
 await new Promise((resolve) => setTimeout(resolve, 1500));
