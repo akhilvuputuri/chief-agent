@@ -38,6 +38,8 @@ One foreground execution queue remains shared per owner. Contiguous ready follow
 
 Foreground progress looks up the actual run origin; a waiting Telegram handler may not own the queue's first input. Text, views and voice use the actual delivered thread. A non-Main final response arriving over 60 seconds after intake also sends one pointer in Main, deduplicated by run. The pointer itself is not a new conversation request.
 
+> **Update, 24 December 2026 ([journal 262](journey/262-typing-stays-on-and-cards-show-their-outcome.md)):** "typing…" is now renewed every four seconds while a conversation turn works, in the topic the message was written in. It stops when the turn ends or fails and on `/cancel`; a newer message in the same topic takes it over.
+
 Owner work results use `work_deliveries`; routine results retain `routine_deliveries`. Both use pending → sending → sent/uncertain. Destination is stored with the payload before sending; the explicit Updates retirement redirects unprompted background delivery to Main while keeping owner-started origins intact; a restart never executes work again to recover a send. A `sending` record recovered after restart becomes uncertain and is not automatically replayed. Feed destinations are likewise saved in edition/alert payloads at creation. Legacy pending payloads without a destination retain their prior default.
 
 Approval dispatch is serialized per owner and atomically claims each card before sending. Current run-family cards follow the turn; leftovers go to Main. A send with an unknown outcome stays claimed for inspection. Approval delivery is separate from authorization: clicking the existing approval button remains required for the external action.
