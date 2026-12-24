@@ -1,3 +1,20 @@
+## The stock watch at the open, and helper reports of any length (24 December 2026)
+
+- **Change.** A regular stock quote whose daily bar is from an earlier session is recorded as `stale` and not evaluated, and the watch asks again every 15 minutes until the bar is today's. The length and list limits are gone from helper reports, except those [journal 263](journey/263-first-day-evidence.md) names as kept, and the coordinator receives an `agent_run` result whole. A refused report tells the helper to send it again.
+- **Why.** On the first day of use after the December fixes, the previous close did not hold: an hour after the open it equalled the price recorded at the open for 4 of 4 stocks (measured), and one helper report was refused because a field was longer than 600 characters. That the provider still served the previous session's daily bar at the open is very likely, not proven.
+- **Review.** Independent review (Claude Opus) gave APPROVE on the merged head `80ef4bab`. Hosted CI passed.
+- **Release.** [PR 624](https://github.com/akhilvuputuri/chief-agent/pull/624) merged as `c2edc261`; an ordinary release, with no database or Compose change. Run 51625297150 deployed it and finished at 16:32 UTC. Reported by the operator session shortly after: the host's release identifier was `c2edc261`, the gateway was healthy, and there were no error-level log lines in the first minute.
+- **Not measured.** A market open and a helper report on the new code.
+- **To go back.** Revert the commit; there is no migration to undo.
+
+## Typing for the whole turn, and a calendar card that shows its outcome (24 December 2026)
+
+- **Change.** "typing…" is renewed until the turn ends. After a tap, a calendar card's question is replaced by the outcome, and **Check status** stays while the outcome is not known. The approval itself is unchanged. This is the first slice of PR 579. See [journal 262](journey/262-typing-stays-on-and-cards-show-their-outcome.md).
+- **Review.** Independent review (Claude Opus) requested changes once (an unresolved card could lose its only Check status button), then gave APPROVE on the merged head `92b9e754`. Hosted CI passed.
+- **Release.** [PR 622](https://github.com/akhilvuputuri/chief-agent/pull/622) merged as `373dda24`; an ordinary release, with no database or Compose change. Run 51624137558 deployed it and finished at 16:25 UTC. Reported by the operator session shortly after: the host's release identifier was `373dda24`, the gateway was healthy, and there were no error-level log lines in the first minute.
+- **Not verified.** Nothing in it has been seen on a real phone.
+- **To go back.** Revert the commit; there is no migration to undo.
+
 ## A PR waiting for the owner stops only after an hour of failed reads (24 December 2026)
 
 - **Status.** Built and tested, not yet reviewed, merged or released. An ordinary release: no database or Compose change.
@@ -30,6 +47,7 @@ A review of two weeks of use (9–23 December 2026) produced a ranked list of fa
 - **Measured after release.** One thing, by a read-only query: the first check of the blocked watch recorded `blocked_by:<task id>`, where earlier checks had recorded `success` (n = 1).
 - **Not measured.** By about 17:30 UTC no owner conversation turn had happened since PR 608 went live, so fixed effort, cache reads, reads that run together, whole replies, the sign-in button, direct calendar tools and saving to memory in the turn have not been seen in production. The stock watch has only observations from outside its window. Each journal says what to check.
 - **To go back.** Revert the commit concerned; there is no migration to undo.
+- **Update, 25 December 2026.** First readings from a day with three owner turns are in journals 251, 252, 253, 255, 256, 258 and 259. The stock fix of PR 605 was half achieved; PR 624 above completes it, not yet confirmed at a market open.
 
 ## Coding jobs on Claude Sonnet 5.6 and Opus 5.6, with the Pi 1.11.0 worker image (24 December 2026)
 

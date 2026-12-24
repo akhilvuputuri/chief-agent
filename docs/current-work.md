@@ -1,3 +1,29 @@
+# Typing for the whole turn, and two faults from the first day of use — both live, 24 December 2026
+
+- **PR 622** ([journal 262](journey/262-typing-stays-on-and-cards-show-their-outcome.md)), live in `373dda24` at 16:25 UTC: typing stays on for a whole turn, and a calendar card shows its outcome. Not seen on a real phone.
+- **PR 624** ([journal 263](journey/263-first-day-evidence.md)), live in `c2edc261` at 16:32 UTC: the stock watch does not evaluate the previous session's daily bar at the open, and helper reports are not refused for length. The stock mechanism is very likely, not proven.
+
+First readings of the December fixes (measured by the operator session at about 16:10 UTC on 24 December, three owner turns that day):
+
+- As intended: effort was `medium` on 16 of 16 model calls ([252](journey/252-one-effort-reads-together-steps-finish.md)); no `decision.shadow` events ([259](journey/259-remove-shadow-and-picker.md)); three answers each arrived as one message ([255](journey/255-what-reaches-the-owner.md)); all 11 checks of the blocked watch were recorded as blocked ([256](journey/256-watches-that-could-not-fire.md)).
+- Nothing to read yet: warm cache reads, because all three turns began cold ([253](journey/253-history-that-holds-still.md)).
+- Not exercised: direct calendar and reminder tools and saving to memory ([251](journey/251-what-chief-is-told-about-its-tools.md)), `open_loops` ([258](journey/258-everything-open-and-reports-for-form.md)), the sign-in button and recorded script messages.
+
+Next: the owner looks at typing and a calendar card on the phone; at the next market open, a `stale` row and then an evaluated one, with one previous close for the day; then warm turns for the cache.
+
+Waiting for the owner:
+
+- **PR 579** is being revived in slices, and slice 1 is live (PR 622). The order of the remaining slices, and whether to hold some features, are the owner's to decide.
+- **The public browser's memory** (measured on 24 December). The container was stopped by its own memory limit while loading one page and restarted; the turn then got "The browser did not answer" four times within one second. The limit is 640 MB with no swap, set on purpose so that it cannot slow the gateway or Postgres. The gathering browser has the same memory limit but may use up to 1,280 MB with swap. The fix is a Compose setting, so it needs the owner's decision.
+- **Photos** (observed on 24 December). The three turns that carried a photo each began with a helper that took 10 to 15 seconds to read it. Whether to change that is the owner's decision.
+
+Known and not built:
+
+- Alignment prose and quotes are copied into a column with a 262,144-byte check, so many long linked reports could make a preparation save fail (review of PR 624).
+- Evaluated stock rows do not record the date of the daily bar (review of PR 624).
+- A slow attachment in one topic, overtaken by a message in another, may briefly show typing in the wrong topic (PR 622).
+- Library, watch, IBKR and coding cards do not yet show their outcome the way calendar cards do (PR 622).
+
 # A PR waiting for the owner no longer stops on one failed read — built, not yet released, 24 December 2026
 
 [Journal 264](journey/264-park-on-failing-reads.md). On 24 December a coding job that had waited overnight at the owner's Merge card (PR 620) was moved to `manual_review` with "GitHub evidence is incomplete…", with nothing changed on GitHub. Read in the code: the read-failure stop counted from when the wait began, not from when reads began to fail, so the first error after an hour of waiting parked the job. Which error it was is unknown, because it was not logged.
@@ -12,6 +38,8 @@ PR 619 ([journal 260](journey/260-small-faults-the-reviews-left.md)) closed smal
 
 - **Measured in production so far:** the first check of the blocked watch after PR 605 recorded `blocked_by:<task id>`, not `success` (n = 1).
 - **Not yet measured:** everything that needs an owner turn (none had happened between PR 608's release and about 17:30 UTC on 23 December), a night of the learner, and a trading day of the stock watch.
+
+> **Update, 25 December 2026:** the first readings, from a day with three owner turns, are in the entry on typing and the first day of use above.
 
 Next, each from its journal:
 

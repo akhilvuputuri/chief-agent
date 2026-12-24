@@ -57,6 +57,8 @@ Not measured: cache reads, latency, cost and answer quality after release. Wheth
 - **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the fixed effort, cache reads and reads that run together have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration).
 - **Known, not built** (from the review): a message that lands just after `finish_turn` ran leaves `recorded: true` in the result of a reply that is then withheld. It was so before this change.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: effort was `medium` on 16 of 16 model calls, and there were no `effort.decided` events. Cache reads on a warm first call are still not measured, because all three first calls began cold: one was the first of the day and the others followed gaps of 7 and 11 minutes. The rest of the list in [follow-up](#follow-up-and-next-iteration) remains.
+
 ## Follow-up and next iteration
 
 After a week of use, compare with the figures above:

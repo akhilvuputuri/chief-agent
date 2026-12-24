@@ -56,6 +56,8 @@ Not measured: anything in production. No visible change in speed or cost is expe
 - **Not yet measured.** That the removed events have stopped, and that cache reads are normal after one rewrite. To check later: the first two points in [follow-up](#follow-up-and-next-iteration).
 - **Known, not built:** `config/tool-picker.json` is read by nothing but is still copied by the Dockerfile.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: no `decision.shadow` events since the release. The other checks in [follow-up](#follow-up-and-next-iteration) remain.
+
 ## Follow-up and next iteration
 
 - Removing one definition and a few lines of configuration changes the cached prompt once, on the first call after the release. After that, cache reads on warm calls (`model.completed`) should be as before.
