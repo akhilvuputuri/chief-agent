@@ -22,7 +22,6 @@ import {
   prepareSource,
   quoteExcerpt,
   MIN_QUOTE_PIECE,
-  WHOLE_SPAN_LIMIT,
   type PreparedSource,
 } from "./quote-match.js";
 
@@ -516,7 +515,7 @@ export async function checkResearchQuote(
     throw new Error(
       `Research validation: evidence must quote an owner-scoped source read by this specialist; the quote "${quoteExcerpt(quote)}" ` +
         (hidden
-          ? `matches source ${sourceId} only by leaving out a negating or limiting word (such as not, never, only, except, unless or without) at a "...". Quote that passage without "..." (up to ${WHOLE_SPAN_LIMIT} characters), quote a shorter passage, or drop the quote.`
+          ? `matches source ${sourceId} only by leaving out a negating or limiting word (such as not, never, only, except, unless or without) at a "...". Quote that passage without "...", quote a shorter passage, or drop the quote.`
           : `is not in source ${sourceId}. ` +
             (options.tolerant
               ? `Copy whole words from that source's text in order (spacing, quote marks and dashes may differ); mark left-out words with "..." with at least ${MIN_QUOTE_PIECE} characters in each piece, quote a shorter passage, or drop the quote.`

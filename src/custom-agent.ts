@@ -788,7 +788,19 @@ export class CustomAgent implements Agent {
               };
             }
             if (error instanceof Stop) throw error;
-            result = { error: toolError(error) };
+            const refusal = toolError(error);
+            // A refused report is the helper's whole answer, so it is told to send it again.
+            // A schema refusal said only "Correct the fields" and `retryable: false`, and a
+            // helper stopped there without a report (journal 263).
+            if (
+              REPORT_OPERATIONS.has(op) &&
+              !refusal.retryable &&
+              ["INVALID_INPUT", "VALIDATION_FAILED"].includes(refusal.code)
+            ) {
+              refusal.retryable = true;
+              refusal.message = `${refusal.message.replace(/\.?$/, ".")} Your report was not recorded: call ${op} again with the whole corrected report.`;
+            }
+            result = { error: refusal };
             if (
               error instanceof WriteBlockedError &&
               !blockedOperations.has(blockKey)

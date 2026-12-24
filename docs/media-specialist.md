@@ -20,6 +20,8 @@ Limits per child: two minutes, six model calls, twelve tool calls, further bound
 
 `media_report` returns exactly one entry per assigned target with the exact `targetId`, `kind` (`image` or `document`), `status` (`complete`, `partial`, `blocked`), a summary, up to sixteen facts with a reference (page or image region) and qualitative confidence, document quotes, omissions and uncertainty. When the child stops without a validated report, the coordinator receives the same shape with every target blocked and empty facts, so consumers see one contract. Runtime checks: the target set matches the assignment exactly, kinds match, complete targets carry at least one fact, image targets carry no quotes, and every document quote occurs verbatim in that same stored source and the child actually read it with `source_read` in this run. These checks establish recorded access and exact quotation. They do not certify that a fact is a correct reading of an image or that a quote proves a conclusion; those remain model judgments retained for review.
 
+> **Update, 25 December 2026 ([journal 263](journey/263-first-day-evidence.md)):** the number of facts and quotes and the length of every field are no longer limited, after a correct reading was refused because `omissions` had more than 600 characters.
+
 ## Attachment lifetime and storage policy
 
 - Image bytes exist in process memory for the turn only. They are never written to conversation history, runtime checkpoints, memory sources, events or research sources. `research.model_input` traces replace image parts with a size placeholder.

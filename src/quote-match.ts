@@ -22,8 +22,8 @@ export const MIN_QUOTE_PIECE = 8;
 /** At most three omissions: a quote is an excerpt, not a collage. */
 export const MAX_QUOTE_PIECES = 4;
 /**
- * An elided match whose source span (normalised characters, first piece to last) fits the
- * report's quote limit is returned as the whole contiguous span, omitted words included.
+ * An elided match whose source span (normalised characters, first piece to last) is at most
+ * this long is returned as the whole contiguous span, omitted words included.
  */
 export const WHOLE_SPAN_LIMIT = 300;
 /** Longer spans are returned elided, up to this bound; beyond it the quote is refused. */

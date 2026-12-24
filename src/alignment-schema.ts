@@ -1,5 +1,6 @@
 import { z } from "zod";
-const short = z.string().min(1).max(1200);
+/** What the helper writes in its report has no length limit (journal 263). */
+const prose = z.string().min(1);
 export const alignmentStart = z
   .object({
     operation: z.literal("job_alignment_start"),
@@ -35,101 +36,93 @@ export const citation = z
   .object({
     kind: z.enum(["web", "job_snapshot"]),
     refId: z.string().uuid(),
-    quote: z.string().min(1).max(500),
+    quote: z.string().min(1),
   })
   .strict();
-const citations = z.array(citation).max(4);
-const memoryEvidence = z
-  .array(
-    z.object({ key: z.string(), quote: z.string().min(1).max(500) }).strict(),
-  )
-  .max(3);
+const citations = z.array(citation);
+const memoryEvidence = z.array(
+  z.object({ key: z.string(), quote: z.string().min(1) }).strict(),
+);
 export const alignmentTarget = z
   .object({
     targetId: z.string().uuid(),
     status: z.enum(["complete", "partial", "blocked"]),
-    summary: short,
+    summary: prose,
     identity: z
       .object({
         match: z.enum(["matched", "saved_only", "unverified", "mismatch"]),
-        location: z.string().max(300),
-        level: z.string().max(300),
-        note: short,
+        location: z.string(),
+        level: z.string(),
+        note: prose,
         evidence: citations,
       })
       .strict(),
-    requirements: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1).max(60),
-            requirement: short,
-            kind: z.enum(["essential", "preferred", "inferred"]),
-            evidence: citations,
-            fit: z
-              .object({
-                status: z.enum([
-                  "demonstrated",
-                  "transferable",
-                  "confirmed_gap",
-                  "unknown",
-                ]),
-                explanation: short,
-                question: z.string().trim().min(1).max(1200).optional(),
-                memoryEvidence,
-              })
-              .strict(),
-          })
-          .strict(),
-      )
-      .max(16),
+    requirements: z.array(
+      z
+        .object({
+          id: z.string().min(1).max(60),
+          requirement: prose,
+          kind: z.enum(["essential", "preferred", "inferred"]),
+          evidence: citations,
+          fit: z
+            .object({
+              status: z.enum([
+                "demonstrated",
+                "transferable",
+                "confirmed_gap",
+                "unknown",
+              ]),
+              explanation: prose,
+              question: z.string().trim().min(1).optional(),
+              memoryEvidence,
+            })
+            .strict(),
+        })
+        .strict(),
+    ),
     interviews: z
       .object({
         status: z.enum(["supported", "uncertain", "not_found"]),
-        searchSummary: short,
-        findings: z
-          .array(
-            z
-              .object({
-                id: z.string().min(1).max(60),
-                claim: short,
-                scope: z.enum([
-                  "exact_role",
-                  "employer_general",
-                  "other_role_or_location",
-                  "unknown",
-                ]),
-                roleMatch: z.enum(["matched", "mismatch", "unknown"]),
-                locationMatch: z.enum(["matched", "mismatch", "unknown"]),
-                levelMatch: z.enum(["matched", "mismatch", "unknown"]),
-                sourceType: z.enum(["official", "candidate_report", "other"]),
-                date: z.string().max(100).nullable(),
-                confidence: z.enum(["high", "medium", "low"]),
-                caveat: short,
-                evidence: citations,
-              })
-              .strict(),
-          )
-          .max(8),
+        searchSummary: prose,
+        findings: z.array(
+          z
+            .object({
+              id: z.string().min(1).max(60),
+              claim: prose,
+              scope: z.enum([
+                "exact_role",
+                "employer_general",
+                "other_role_or_location",
+                "unknown",
+              ]),
+              roleMatch: z.enum(["matched", "mismatch", "unknown"]),
+              locationMatch: z.enum(["matched", "mismatch", "unknown"]),
+              levelMatch: z.enum(["matched", "mismatch", "unknown"]),
+              sourceType: z.enum(["official", "candidate_report", "other"]),
+              date: z.string().nullable(),
+              confidence: z.enum(["high", "medium", "low"]),
+              caveat: prose,
+              evidence: citations,
+            })
+            .strict(),
+        ),
       })
       .strict(),
-    preparation: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1).max(60),
-            requirementIds: z.array(z.string()).max(16),
-            interviewIds: z.array(z.string()).max(8),
-            priority: z.enum(["minimum", "optional"]),
-            action: short,
-            why: short,
-            doneWhen: short,
-            effortEstimate: z.string().max(200).nullable(),
-          })
-          .strict(),
-      )
-      .max(8),
-    unknowns: z.array(short).max(12),
+    preparation: z.array(
+      z
+        .object({
+          id: z.string().min(1).max(60),
+          requirementIds: z.array(z.string()),
+          interviewIds: z.array(z.string()),
+          priority: z.enum(["minimum", "optional"]),
+          action: prose,
+          why: prose,
+          doneWhen: prose,
+          effortEstimate: z.string().nullable(),
+        })
+        .strict(),
+    ),
+    unknowns: z.array(prose),
   })
   .strict();
 export const alignmentReport = z

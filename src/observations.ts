@@ -19,6 +19,10 @@ const AGENTWATCH_LIMITS = { field: 12_000, total: 70_000 };
 // again to 8,000 characters after that offset was computed, and later search results were
 // lost (journal 254).
 const WEB_LIMITS = { field: Infinity, total: Infinity };
+// A helper's report reaches the coordinator whole: the report is the helper's answer, and the
+// default total cut a long one to its first 10,000 characters (journal 263). An alignment
+// report is read in pages that already carry their own nextOffset (src/alignment.ts).
+const REPORT_LIMITS = { field: Infinity, total: Infinity };
 const LIMITS: Record<string, { field: number; total: number }> = {
   gmail_search: EMAIL_LIMITS,
   gmail_thread: EMAIL_LIMITS,
@@ -30,6 +34,8 @@ const LIMITS: Record<string, { field: number; total: number }> = {
   web_read: WEB_LIMITS,
   source_read: WEB_LIMITS,
   web_search: WEB_LIMITS,
+  agent_run: REPORT_LIMITS,
+  job_alignment_read: REPORT_LIMITS,
 };
 /** Longest payload field and serialised result an operation's projection keeps whole. */
 export function projectionLimits(operation: string) {

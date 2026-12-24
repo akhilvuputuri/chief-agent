@@ -49,11 +49,11 @@ const snapshotSchema = z.object({
 // preparation chain once its report contains an explicit clarification question.
 const requirementSchema = alignmentTarget.shape.requirements.element.extend({
   fit: alignmentTarget.shape.requirements.element.shape.fit.extend({
-    question: z.string().max(1200).optional(),
+    question: z.string().optional(),
   }),
 });
 const targetSchema = alignmentTarget.extend({
-  requirements: z.array(requirementSchema).max(16),
+  requirements: z.array(requirementSchema),
 });
 type Target = z.infer<typeof targetSchema>;
 type Snapshot = z.infer<typeof snapshotSchema>;
