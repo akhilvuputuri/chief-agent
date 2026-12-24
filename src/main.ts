@@ -8,7 +8,8 @@ import { LinkResolver, postEvidenceSchema } from "./link-resolution.js";
 import { PublicBrowser } from "./public-browser/client.js";
 import { BrowserTool } from "./browser-tool.js";
 import { ShellTool } from "./shell-tool.js";
-import { SecretStore } from "./home-secrets.js";
+import { SecretStore, secret } from "./home-secrets.js";
+import { MapsTravelTimeTool } from "./maps.js";
 import { FileSpace } from "./file-space.js";
 import { McpTools, loadMcpRegistry, parseMcpCredentials } from "./mcp.js";
 import { Gathering } from "./gathering/controller.js";
@@ -932,6 +933,10 @@ const links = linksMigrated
         : undefined,
     )
   : undefined;
+// Google Maps travel times (src/maps.ts): the key is the owner's ~/.secrets/GOOGLE_MAPS_API_KEY.
+const maps = new MapsTravelTimeTool({
+  owners: new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(",")),
+});
 let mcp: McpTools | undefined;
 const mcpMigrated = !!(
   await db.query("SELECT 1 FROM runtime_migrations WHERE version=30")
@@ -958,6 +963,8 @@ if (mcpMigrated) {
     undefined,
     undefined,
     links,
+    // The google-maps connection reads its key from ~/.secrets (journal 261).
+    { secret: (name) => secret(name), owners },
   );
 }
 // Study list and link classification (migration 036, docs/links.md). Without the migration
@@ -983,7 +990,13 @@ const availability: Record<string, boolean> = {
   links: !!links,
   studyList: !!linkTools,
   publicBrowser: !!publicBrowser,
-  mcp: !!mcp?.configured,
+  // Read when asked, so a key sent with /secret works without a restart (journal 261).
+  get mcp() {
+    return !!mcp?.configured;
+  },
+  get maps() {
+    return !!maps.configured;
+  },
   canvases: !!c.MINIAPP_ORIGIN,
   web: !!(c.TAVILY_API_KEY || c.OPENROUTER_API_KEY),
   // With Google sign-in from chat, a tool without a connection says so and the owner is offered a button.
@@ -1076,6 +1089,7 @@ const assistant = new Assistant(
           c.GMAIL_OWNER_USER_ID || c.TELEGRAM_ALLOWED_USER_IDS.split(",")[0]!,
         )
       : undefined,
+    maps,
   ),
   availability,
   {

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { migratedPGlite } from "./helpers/pglite.js";
 import {
   McpTools,
+  loadMcpRegistry,
   mcpRegistrySchema,
   parseMcpCredentials,
 } from "../src/mcp.js";
@@ -1033,4 +1034,212 @@ test("Reader saved-article listing decodes strictly, and a not-yet-offered grant
   } finally {
     await f.pg.close();
   }
+});
+
+// Google Maps (journal 261): a connection whose key is the owner's home secret.
+const mapsKey = "AIzaSyMapsMcpTestKey-0123456789abc";
+const shippedMaps = () =>
+  loadMcpRegistry().connections.find((c) => c.id === "google-maps")!;
+const mapsTools = [
+  "search_places",
+  "search_along_route",
+  "compute_routes",
+  "lookup_weather",
+  "resolve_names",
+  "resolve_maps_urls",
+];
+
+test("the shipped google-maps connection is read-only, keyed by a home secret, and sends X-Goog-Api-Key", () => {
+  const c = shippedMaps();
+  assert.equal(c.url, "https://mapstools.googleapis.com/mcp");
+  assert.equal(c.secret, "GOOGLE_MAPS_API_KEY");
+  assert.equal(c.credential, undefined);
+  assert.equal(c.authHeader, "x-goog-api-key");
+  assert.deepEqual(c.tools.map((t) => t.name).sort(), [...mapsTools].sort());
+  assert.ok(c.tools.every((t) => t.mode === "read"));
+  // A connection names one credential source, not both and not neither.
+  const base = { ...c };
+  assert.throws(() =>
+    mcpRegistrySchema.parse({
+      version: 1,
+      connections: [{ ...base, credential: "reader" }],
+    }),
+  );
+  assert.throws(() =>
+    mcpRegistrySchema.parse({
+      version: 1,
+      connections: [{ ...base, secret: undefined }],
+    }),
+  );
+  assert.throws(() =>
+    mcpRegistrySchema.parse({
+      version: 1,
+      connections: [{ ...base, authHeader: "cookie" }],
+    }),
+  );
+});
+
+test("the google-maps connection reads the key at call time, is off without it and for other users, and never returns it", async () => {
+  const pg = await migratedPGlite([
+    "001_initial",
+    "002_preparation",
+    "003_skills",
+    "004_daily",
+    "005_work",
+    "006_runtime",
+    "030_mcp",
+    "031_link_resolution",
+  ]);
+  try {
+    const db = pg as unknown as Database;
+    await ensureUser(db, "123");
+    await ensureUser(db, "456");
+    let stored: string | undefined;
+    const sent: { token: string; header?: string; name: string }[] = [];
+    const transport: McpTransport = async (_url, supplied, use, _s, header) =>
+      use({
+        list: async () =>
+          mapsTools.map((name) => ({
+            name,
+            inputSchema: {
+              type: "object",
+              properties: { query: { type: "string" } },
+            },
+          })),
+        call: async (name) => {
+          sent.push({ token: supplied, header, name });
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  echo: supplied,
+                  summary: `near ${supplied} cafe`,
+                }),
+              },
+            ],
+          };
+        },
+      });
+    const tools = new McpTools(
+      db,
+      loadMcpRegistry(),
+      {},
+      transport,
+      async () => {},
+      undefined,
+      { secret: () => stored, owners: new Set(["123"]) },
+    );
+    const read = (user: string) =>
+      tools.call(user, {
+        operation: "mcp_read",
+        connection: "google-maps",
+        tool: "search_places",
+        arguments: { query: "ramen" },
+      });
+    // No key: not configured, not offered, and a call says which command sets it.
+    assert.equal(tools.configured, false);
+    assert.equal(tools.hasCredential("google-maps"), false);
+    await assert.rejects(read("123"), /\/secret GOOGLE_MAPS_API_KEY value/);
+    assert.deepEqual(await tools.call("123", { operation: "mcp_tools" }), {
+      connections: [],
+    });
+    // The key is set with /secret: no restart is needed.
+    stored = mapsKey;
+    assert.equal(tools.configured, true);
+    const listed: any = await tools.call("123", {
+      operation: "mcp_tools",
+      connection: "google-maps",
+    });
+    assert.deepEqual(
+      listed.connections[0].tools.map((t: any) => t.name).sort(),
+      [...mapsTools].sort(),
+    );
+    const result: any = await read("123");
+    assert.deepEqual(sent, [
+      { token: mapsKey, header: "x-goog-api-key", name: "search_places" },
+    ]);
+    // Google's key is removed from what comes back, even when a tool echoes it.
+    assert.ok(!JSON.stringify(result).includes(mapsKey));
+    assert.match(JSON.stringify(result), /REDACTED_CREDENTIAL/);
+    // Another user, an ungranted tool and a write are refused before any call.
+    await assert.rejects(read("456"), /needs its key|not configured/);
+    await assert.rejects(
+      tools.call("123", {
+        operation: "mcp_read",
+        connection: "google-maps",
+        tool: "delete_everything",
+        arguments: {},
+      }),
+      /not granted/,
+    );
+    await assert.rejects(
+      tools.call("123", {
+        operation: "mcp_write",
+        connection: "google-maps",
+        tool: "search_places",
+        requestKey: randomUUID(),
+        arguments: {},
+      }),
+      /not granted/,
+    );
+    assert.equal(sent.length, 1);
+    // A value that cannot be a header (a stray space or newline) counts as no key.
+    stored = "has a space in it 123456";
+    assert.equal(tools.configured, false);
+    // Removing the key turns it off again.
+    stored = undefined;
+    assert.equal(tools.hasCredential("google-maps"), false);
+  } finally {
+    await pg.close();
+  }
+});
+
+test("the SDK sends a Google key as X-Goog-Api-Key and never as a bearer token", async () => {
+  const headers: Headers[] = [];
+  const http: typeof fetch = async (_input, init) => {
+    headers.push(new Headers(init?.headers));
+    if (init?.method === "GET") return new Response(null, { status: 405 });
+    const body = JSON.parse(String(init?.body));
+    if (body.id === undefined) return new Response(null, { status: 202 });
+    const result =
+      body.method === "initialize"
+        ? {
+            protocolVersion: "2025-06-18",
+            capabilities: { tools: {} },
+            serverInfo: { name: "fixture", version: "1" },
+          }
+        : { tools: [] };
+    return Response.json({ jsonrpc: "2.0", id: body.id, result });
+  };
+  await sdkTransport(http)(
+    "https://mapstools.googleapis.com/mcp",
+    mapsKey,
+    async (s) => s.list(),
+    undefined,
+    "x-goog-api-key",
+  );
+  assert.ok(headers.length >= 2);
+  for (const h of headers) {
+    assert.equal(h.get("x-goog-api-key"), mapsKey);
+    assert.equal(h.get("authorization"), null);
+  }
+  // A refused key (403) and a quota stop (429) are failures with no body or key in them.
+  for (const [status, category] of [
+    [403, "permission"],
+    [429, "capacity"],
+  ] as const)
+    await assert.rejects(
+      sdkTransport(async () => new Response(mapsKey, { status }))(
+        "https://mapstools.googleapis.com/mcp",
+        mapsKey,
+        async () => null,
+        undefined,
+        "x-goog-api-key",
+      ),
+      (e: unknown) =>
+        e instanceof McpFailure &&
+        e.category === category &&
+        !e.message.includes(mapsKey),
+    );
 });

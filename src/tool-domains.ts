@@ -87,6 +87,8 @@ export const DOMAIN_GUIDANCE: Partial<Record<ToolDomain, string>> = {
 
 const PREFIXES: [string, ToolDomain][] = [
   ["mcp_", "mcp"],
+  // Travel times live with the Google Maps connection's tools (journal 261).
+  ["maps_", "mcp"],
   ["link_save", "links"],
   ["link_move", "links"],
   ["study_", "links"],

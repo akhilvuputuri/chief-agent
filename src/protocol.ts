@@ -1,6 +1,7 @@
 import { linkResolve } from "./link-schema.js";
 import { linkSchemas } from "./links-schema.js";
 import { singaporeSchemas } from "./singapore/schema.js";
+import { mapsTravelTime } from "./maps.js";
 import { mcpTools, mcpRead, mcpWrite, mcpOperation } from "./mcp-schema.js";
 import {
   start as gatherStart,
@@ -199,6 +200,7 @@ const workSteps = z
 export const action = z.discriminatedUnion("operation", [
   linkResolve,
   ...singaporeSchemas,
+  mapsTravelTime,
   mcpTools,
   mcpRead,
   mcpWrite,

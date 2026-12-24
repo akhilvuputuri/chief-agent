@@ -34,6 +34,7 @@ import type { Portfolio } from "./portfolio.js";
 import type { GoogleConnect } from "./google-connect.js";
 import type { StockLookup } from "./stock-lookup.js";
 import { RuleTools } from "./stock-rules.js";
+import type { MapsTravelTimeTool } from "./maps.js";
 import type { SingaporeTools } from "./singapore/tools.js";
 import { isSingaporeAction } from "./singapore/schema.js";
 import { keywordSearch, type Embedder, type MailIndex } from "./mail-recall.js";
@@ -92,6 +93,8 @@ export class JobTools {
     readonly shell?: ShellTool,
     /** Chief's own traces; absent where trace export is not configured. */
     readonly agentwatch?: AgentwatchRead,
+    /** Travel times from Google's Routes API; present when the owner's key is stored. */
+    readonly maps?: MapsTravelTimeTool,
   ) {}
   get searchUsesModel() {
     return this.web.usesModelSearch === true;
@@ -171,6 +174,10 @@ export class JobTools {
     ) {
       if (!this.mcp) throw new Error("MCP is not configured");
       return this.mcp.call(user, a, signal);
+    }
+    if (a.operation === "maps_travel_time") {
+      if (!this.maps) throw new Error("Google Maps is not configured");
+      return this.maps.call(user, a, signal);
     }
     if (isSingaporeAction(a)) {
       if (!this.singapore) throw new Error("Singapore data is not configured");

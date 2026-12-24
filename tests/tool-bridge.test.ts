@@ -23,6 +23,7 @@ import { Assistant } from "../src/agent.js";
 import { CustomAgent } from "../src/custom-agent.js";
 import type { ModelAdapter } from "../src/model.js";
 import { JobTools } from "../src/tools.js";
+import { MapsTravelTimeTool } from "../src/maps.js";
 import { runtimeContext } from "../src/runtime.js";
 import { ShellTool } from "../src/shell-tool.js";
 import {
@@ -1378,5 +1379,80 @@ test("a stored result keeps its dates and other JSON forms when secret values ar
     assert.equal(redactSecretValuesIn(undefined), undefined);
   } finally {
     clearSecretValues();
+  }
+});
+
+test("a command calls maps_travel_time through the bridge, and its failures come back as stderr and exit 1", async () => {
+  const f = await bridged({ maps: true });
+  try {
+    const KEY = "AIzaSyBridgeTestKey-0123456789abcd";
+    let answer: () => Response = () =>
+      new Response(
+        JSON.stringify({
+          routes: [
+            {
+              duration: "1500s",
+              staticDuration: "1200s",
+              distanceMeters: 15000,
+              description: "via PIE",
+            },
+          ],
+        }),
+      );
+    const bodies: any[] = [];
+    (f.tools as any).maps = new MapsTravelTimeTool({
+      key: () => KEY,
+      fetcher: (async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return answer();
+      }) as unknown as typeof fetch,
+    });
+    // The tool is listed for commands, with its arguments.
+    assert.ok(
+      f.assistant.bridgeTools().some((t) => t.name === "maps_travel_time"),
+    );
+    f.steps.push(
+      f.command(
+        [
+          `chief tool maps_travel_time '{"origin":{"address":"Marina Bay Sands"},"destination":{"placeId":"ChIJdd4hrwug2EcRmSrV3Vo6llI"}}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["durationSeconds"], d["durationWithoutTrafficSeconds"], d["summary"])'`,
+          `chief tool maps_travel_time '{"origin":{"address":"x"}}'; echo "exit $?"`,
+          `chief tool maps_travel_time '{"origin":{"address":"A"},"destination":{"address":"B"},"mode":"WALK"}' >/dev/null; echo "exit $?"`,
+        ].join("\n"),
+      ),
+      f.say("Done."),
+    );
+    assert.equal(
+      await f.assistant.respond("owner", "check the drive"),
+      "Done.",
+    );
+    const shown = f.results[0].result;
+    assert.equal(shown.exitCode, 0, shown.stderr);
+    const out = shown.stdout.split("\n");
+    assert.equal(out[0], "1500 1200 via PIE");
+    assert.equal(out[1], "exit 1");
+    assert.equal(out[2], "exit 0");
+    assert.equal(bodies[0].routingPreference, "TRAFFIC_AWARE");
+    assert.ok(!JSON.stringify(shown).includes(KEY));
+    // The call is recorded as the run's own, and left a receipt.
+    const calls = (
+      await f.db.query(
+        "SELECT operation,state FROM runtime_calls WHERE operation='maps_travel_time' ORDER BY started_at,id",
+      )
+    ).rows;
+    assert.ok(calls.length >= 2);
+    assert.equal(calls[0].state, "success");
+  } finally {
+    await f.close();
+  }
+});
+
+test("without the key a command's maps_travel_time call is not listed", async () => {
+  const f = await bridged();
+  try {
+    assert.ok(
+      !f.assistant.bridgeTools().some((t) => t.name === "maps_travel_time"),
+    );
+  } finally {
+    await f.close();
   }
 });

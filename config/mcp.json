@@ -19,7 +19,11 @@
           "idempotencyArgument": "idempotency_key",
           "result": "reader_receipt"
         },
-        { "name": "get_save_status", "mode": "read", "result": "reader_status" }
+        {
+          "name": "get_save_status",
+          "mode": "read",
+          "result": "reader_status"
+        }
       ]
     },
     {
@@ -32,6 +36,45 @@
           "name": "list_saved_articles",
           "mode": "read",
           "result": "reader_saved"
+        }
+      ]
+    },
+    {
+      "id": "google-maps",
+      "url": "https://mapstools.googleapis.com/mcp",
+      "secret": "GOOGLE_MAPS_API_KEY",
+      "authHeader": "x-goog-api-key",
+      "description": "Google Maps Experience agent tools, read-only: place search and details, travel routes, places along a route, weather and air quality, and place-ID resolution. The owner's key is read from ~/.secrets/GOOGLE_MAPS_API_KEY; without it this connection is off. Some options bill under Google's dearer Pro SKU (see skill_read google-maps). Show Google Maps sources with results.",
+      "tools": [
+        {
+          "name": "search_places",
+          "mode": "read",
+          "result": "generic"
+        },
+        {
+          "name": "search_along_route",
+          "mode": "read",
+          "result": "generic"
+        },
+        {
+          "name": "compute_routes",
+          "mode": "read",
+          "result": "generic"
+        },
+        {
+          "name": "lookup_weather",
+          "mode": "read",
+          "result": "generic"
+        },
+        {
+          "name": "resolve_names",
+          "mode": "read",
+          "result": "generic"
+        },
+        {
+          "name": "resolve_maps_urls",
+          "mode": "read",
+          "result": "generic"
         }
       ]
     }
