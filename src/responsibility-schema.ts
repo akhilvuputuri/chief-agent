@@ -96,10 +96,12 @@ export const responsibilityHistory = z
   .strict();
 export const responsibilityFinding = z
   .object({
-    changed: z.string().max(2000),
-    matters: z.string().max(2000),
-    nextAction: z.string().max(1000).optional(),
-    understanding: z.string().min(1).max(3000),
+    changed: z.string(),
+    matters: z.string(),
+    nextAction: z.string().optional(),
+    understanding: z.string().min(1),
+    // Sent as one Telegram message, which holds at most 4,096 characters, with the watch's
+    // title and sources around it (src/main.ts).
     reply: z.string().min(1).max(3000),
     evidence: z.array(z.string().min(1).max(2000)).max(30),
     factKey: z.string().min(1).max(300),

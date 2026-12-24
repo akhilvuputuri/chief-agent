@@ -540,6 +540,127 @@ test("a configured media model handles only specialist calls, and incomplete pro
   }
 });
 
+test("a long report is accepted, reaches the coordinator whole and is stored whole", async () => {
+  const photo = image();
+  // Longer in every field and list than any limit the report once had, and than the default
+  // projection of a tool result.
+  const long = (label: string) =>
+    `${label} ${"and more small print ".repeat(200)}end of ${label}`;
+  const target = {
+    targetId: photo.id,
+    kind: "image",
+    status: "partial",
+    summary: long("summary"),
+    facts: Array.from({ length: 20 }, (_, i) => ({
+      text: long(`fact ${i}`),
+      reference: long("reference"),
+      confidence: "medium",
+    })),
+    quotes: [],
+    omissions: long("omissions"),
+    uncertainty: long("uncertainty"),
+  };
+  let childCalls = 0;
+  let seen: any;
+  const f = await fixture({
+    generate: async (input) => {
+      if (isChild(input)) {
+        childCalls++;
+        return call("media_report", { targets: [target] });
+      }
+      if (fresh(input))
+        return call("agent_run", {
+          type: "media",
+          objective: "Read this notice",
+          context: photo.id,
+        });
+      seen = observation(input).result;
+      return text("Read.");
+    },
+  });
+  try {
+    await f.assistant.respond(
+      "owner",
+      imageMessage("Read this notice", [photo]),
+      undefined,
+      [photo],
+    );
+    assert.equal(childCalls, 1);
+    assert.equal(seen.status, "reported");
+    const {
+      extractionSourceId,
+      sha256: _sha256,
+      ...received
+    } = seen.targets[0];
+    assert.deepEqual(received, target);
+    const stored = (
+      await f.db.query("SELECT content FROM research_sources WHERE id=$1", [
+        extractionSourceId,
+      ])
+    ).rows[0].content;
+    assert.ok(stored.includes(target.omissions));
+    assert.ok(stored.includes(target.facts[19]!.text));
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("a report refused on form tells the helper to send it again, and the corrected one is used", async () => {
+  const photo = image();
+  let childCalls = 0;
+  const f = await fixture({
+    generate: async (input) => {
+      if (isChild(input)) {
+        childCalls++;
+        const report = imageReport(photo.id);
+        if (childCalls === 1) {
+          (report.targets[0] as any).facts[0].confidence = "certain";
+          return call("media_report", report);
+        }
+        if (childCalls === 2) {
+          const { error } = observation(input);
+          assert.equal(error.code, "INVALID_INPUT");
+          assert.equal(error.retryable, true);
+          assert.match(error.message, /targets\.0\.facts\.0\.confidence/);
+          assert.match(
+            error.message,
+            /not recorded: call media_report again with the whole corrected report/,
+          );
+          // Refused by the host's own check this time, not the schema.
+          report.targets[0]!.facts = [];
+          return call("media_report", report);
+        }
+        const { error } = observation(input);
+        assert.equal(error.code, "VALIDATION_FAILED");
+        assert.equal(error.retryable, true);
+        assert.match(error.message, /at least one specific fact\. Your report/);
+        return call("media_report", report);
+      }
+      if (fresh(input))
+        return call("agent_run", {
+          type: "media",
+          objective: "What does this sign say?",
+          context: photo.id,
+        });
+      return text(observation(input).result.status);
+    },
+  });
+  try {
+    assert.equal(
+      await f.assistant.respond(
+        "owner",
+        imageMessage("What does this sign say?", [photo]),
+        undefined,
+        [photo],
+      ),
+      "reported",
+    );
+    assert.equal(childCalls, 3);
+  } finally {
+    await f.pg.close();
+  }
+});
+
 test("omitImages replaces image data in traced model input and leaves text untouched", () => {
   const traced = omitImages([
     { role: "system", content: "rules" },
