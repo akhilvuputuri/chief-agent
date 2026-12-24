@@ -160,6 +160,8 @@ const fields: Record<string, Shape> = {
   approved: "bool",
   write: "bool",
   interrupted: "bool",
+  /** coding.automation_failed: whether the failure stopped the job for the owner. */
+  parked: "bool",
   /** gateway.stop_incomplete: what was still open at the shutdown deadline. */
   intakeStopped: "bool",
   handlersLeft: "count",

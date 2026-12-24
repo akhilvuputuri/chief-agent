@@ -1,3 +1,9 @@
+# A PR waiting for the owner no longer stops on one failed read — built, not yet released, 24 December 2026
+
+[Journal 261](journey/261-park-on-failing-reads.md). On 24 December a coding job that had waited overnight at the owner's Merge card (PR 620) was moved to `manual_review` with "GitHub evidence is incomplete…", with nothing changed on GitHub. Read in the code: the read-failure stop counted from when the wait began, not from when reads began to fail, so the first error after an hour of waiting parked the job. Which error it was is unknown, because it was not logged.
+
+The stop now counts from the first of a run of failed ticks (`failing.since` in the automation record), a tick that finishes starts the hour again, an owner continue clears it, and each failure writes a `coding.automation_failed` ops line. Untrusted or out-of-bounds readings still stop the job at once. Tested with PGlite; not reviewed, merged or released. The job from PR 620 still needs the owner to continue it by hand.
+
 # The fixes from the December review of use — ten live, 24 December 2026
 
 A review of two weeks of use (9–23 December 2026) produced a ranked list of faults, and the owner approved fixing them on 23 December. PRs 604, 605, 606, 607, 608, 611, 612, 615, 617 and 619 are merged and live; production was at `66013b22` after the last of them, released on 23 December at 17:41 UTC. Commits, reviewed heads and release runs are in [releases](releases.md).

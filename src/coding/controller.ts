@@ -994,8 +994,8 @@ export class CodingController {
       await this.assertFreshOrConfirmed(job, a, CONTINUABLE);
       const released = await this.db.query(
         `WITH changed AS (UPDATE coding_jobs SET stage='awaiting_ci',summary='Owner asked to continue; re-checking the PR',updated_at=now() WHERE id=$1 AND user_id=$2 AND state='pr_ready' AND stage=$3 AND revision=$4 AND (lease IS NULL OR lease_until<now()) RETURNING id),
-        -- The waits restart now, so an old stop time does not re-park the job on its first check.
-        waits AS (UPDATE coding_events SET payload=jsonb_set(payload,'{waitingSince}',to_jsonb($6::text)) WHERE job_id IN (SELECT id FROM changed) AND event_key='automation:'||$4::int RETURNING job_id)
+        -- The waits and any run of failed reads restart now, so an old stop time does not re-park the job on its first check.
+        waits AS (UPDATE coding_events SET payload=jsonb_set(payload,'{waitingSince}',to_jsonb($6::text)) - 'failing' WHERE job_id IN (SELECT id FROM changed) AND event_key='automation:'||$4::int RETURNING job_id)
         INSERT INTO coding_events(job_id,event_key,payload,delivery) SELECT id,$5,jsonb_build_object('summary','Owner asked to continue; the PR returns to automatic checks and the Merge card.','previousStage',$3::text),'suppressed' FROM changed RETURNING job_id`,
         [
           job.id,
@@ -1387,7 +1387,7 @@ export class CodingController {
           updated_at=now()
         WHERE id=$1 AND user_id=$2 AND state='pr_ready' AND revision=$3 AND stage=$4 AND (lease IS NULL OR lease_until<now()) RETURNING id
       ), waits AS (
-        UPDATE coding_events SET payload=jsonb_set(payload,'{waitingSince}',to_jsonb($8::text))
+        UPDATE coding_events SET payload=jsonb_set(payload,'{waitingSince}',to_jsonb($8::text)) - 'failing'
         WHERE job_id IN (SELECT id FROM changed) AND event_key='automation:'||$3::int AND $4=ANY($5::text[]) RETURNING job_id
       ) INSERT INTO coding_events(job_id,event_key,payload,delivery)
         SELECT id,$6,jsonb_build_object('kind','owner_feedback','text',$7::text,'revision',$3::int),'suppressed' FROM changed RETURNING job_id`,
