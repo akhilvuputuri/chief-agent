@@ -268,7 +268,8 @@ test("a revoked card's button cannot create the event, and the card is edited to
       (c) => c.method === "editMessageText" && c.payload.message_id === 11,
     );
     assert.equal(edits.length, 2, "one failed attempt, one success, no repeat");
-    assert.match(edits[1]!.payload.text, /Withdrawn by Chief/);
+    assert.match(edits[1]!.payload.text, /^Withdrawn by Chief\./);
+    assert.doesNotMatch(edits[1]!.payload.text, /Create calendar event/);
     assert.deepEqual(edits[1]!.payload.reply_markup.inline_keyboard, []);
     row = (
       await db.query("SELECT payload FROM approvals WHERE id=$1", [

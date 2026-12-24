@@ -527,6 +527,172 @@ test("uncertain Calendar writes reconcile by GET after restart, never a second P
     await pg.close();
   }
 });
+/** One calendar card on a mocked Bot API; creation always loses its connection. */
+async function unconfirmedCard() {
+  const { pg, db } = await fixture();
+  let lookup: "missing" | "found" | "failed" = "missing";
+  const actions = new CalendarActions(
+    db,
+    {
+      create: async () => {
+        throw new Error("connection lost");
+      },
+      findCreated: async (_user: string, id: string) => {
+        if (lookup === "failed") throw new Error("lookup failed");
+        return lookup === "found" ? { id: id.replaceAll("-", "") } : null;
+      },
+    } as any,
+    "123",
+  );
+  const tools = new JobTools(
+    db,
+    { call: async () => ({}) },
+    undefined,
+    undefined,
+    undefined,
+    actions,
+  );
+  const saved = await actions.draft("123", randomUUID(), draft);
+  const bot = telegram(
+    readConfig({
+      DATABASE_URL: "postgres://x:x@localhost/x",
+      TELEGRAM_BOT_TOKEN: "123:test-token",
+      TELEGRAM_ALLOWED_USER_IDS: "123",
+    }),
+    { tools } as any,
+    db,
+  );
+  const shown = new Map<number, { text: string; buttons: any[] }>();
+  let next = 11;
+  const refused = new Set<string>();
+  bot.api.config.use(async (_prev, method, payload: any) => {
+    if (method === "getMe")
+      return {
+        ok: true,
+        result: { id: 999, is_bot: true, first_name: "T", username: "t_bot" },
+      };
+    if (refused.has(method.startsWith("editMessage") ? "edit" : method))
+      return {
+        ok: false,
+        error_code: 400,
+        description: "Bad Request: refused in the test",
+      } as any;
+    const buttons = payload.reply_markup?.inline_keyboard ?? [];
+    if (method === "sendMessage") {
+      shown.set(next, { text: payload.text, buttons });
+      return { ok: true, result: { message_id: next++ } } as any;
+    }
+    if (method.startsWith("editMessage")) {
+      const was = shown.get(payload.message_id)!;
+      shown.set(payload.message_id, {
+        text: payload.text ?? was.text,
+        buttons,
+      });
+    }
+    return { ok: true, result: true } as any;
+  });
+  await bot.init();
+  await sendCalendarApprovals(bot, db, "123");
+  const tap = (message_id: number) =>
+    bot.handleUpdate({
+      update_id: message_id,
+      callback_query: {
+        id: "q",
+        chat_instance: "x",
+        from: { id: 123, is_bot: false, first_name: "T" },
+        data: `cal:yes:${saved.approvalId}`,
+        message: {
+          message_id,
+          date: 0,
+          chat: { id: 123, type: "private" },
+        },
+      },
+    } as any);
+  return {
+    pg,
+    db,
+    id: saved.approvalId,
+    shown,
+    refused,
+    tap,
+    lookup: (next: typeof lookup) => (lookup = next),
+    labels: (message: number) =>
+      shown
+        .get(message)!
+        .buttons.flat()
+        .map((b: any) => b.text),
+  };
+}
+test("an unconfirmed creation keeps Check status on the card until a check settles it", async () => {
+  const f = await unconfirmedCard();
+  try {
+    await f.tap(11);
+    assert.match(f.shown.get(11)!.text, /^Approved\. Not confirmed yet/);
+    assert.deepEqual(f.labels(11), ["Check status"]);
+    assert.match(f.shown.get(12)!.text, /outcome is uncertain/);
+    assert.deepEqual(f.labels(12), [], "one live button, on the card");
+    f.lookup("found");
+    await f.tap(11);
+    assert.match(f.shown.get(11)!.text, /^Approved\. Event created\./);
+    assert.deepEqual(f.labels(11), []);
+    assert.match(
+      f.shown.get(13)!.text,
+      /^Calendar event created\.\n\nInterview preparation\n/,
+    );
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a status lookup that fails from the original card leaves a working Check status on it", async () => {
+  const f = await unconfirmedCard();
+  try {
+    // The process restarted mid-creation: the card still has its first buttons.
+    await f.db.query(
+      "UPDATE approvals SET status='approved',payload=jsonb_set(payload,'{execution}','\"creating\"') WHERE id=$1",
+      [f.id],
+    );
+    assert.deepEqual(f.labels(11), ["Approve event", "Decline"]);
+    f.lookup("failed");
+    await f.tap(11);
+    assert.match(f.shown.get(12)!.text, /could not be checked/);
+    assert.deepEqual(f.labels(11), ["Check status"]);
+    assert.equal(
+      f.shown.get(11)!.buttons[0][0].callback_data,
+      `cal:yes:${f.id}`,
+    );
+    f.lookup("found");
+    await f.tap(11);
+    assert.match(f.shown.get(11)!.text, /^Approved\. Event created\./);
+    assert.deepEqual(f.labels(11), []);
+  } finally {
+    await f.pg.close();
+  }
+});
+test("a message or a card edit that Telegram refuses never loses Check status or the outcome", async () => {
+  const f = await unconfirmedCard();
+  try {
+    // The card cannot be edited, so the message carries the button.
+    f.refused.add("edit");
+    await f.tap(11);
+    assert.deepEqual(f.labels(11), ["Approve event", "Decline"]);
+    assert.deepEqual(f.labels(12), ["Check status"]);
+    // The message cannot be sent, so the card keeps the button.
+    f.refused.clear();
+    f.refused.add("sendMessage");
+    await f.tap(12).catch(() => {});
+    assert.deepEqual(f.labels(11), ["Check status"]);
+    assert.equal(f.shown.size, 2);
+    // Success with a card that cannot be edited is still reported as success.
+    f.refused.clear();
+    f.refused.add("edit");
+    f.lookup("found");
+    await f.tap(11);
+    assert.equal(f.shown.size, 3);
+    assert.match(f.shown.get(13)!.text, /^Calendar event created\./);
+  } finally {
+    await f.pg.close();
+  }
+});
 test("Google creation uses primary calendar, approved fields and no guests", async () => {
   const calls: any[] = [];
   const id = randomUUID();

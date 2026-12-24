@@ -31,14 +31,21 @@ import {
   TelegramSendWithheld,
   sentThread,
 } from "./telegram-topics.js";
-import { calendarPreview, validateDraft } from "./calendar-draft.js";
+import {
+  calendarName,
+  calendarPreview,
+  decidedCalendarCard,
+  validateDraft,
+} from "./calendar-draft.js";
+import { calendarCardState } from "./calendar-actions.js";
+import { TypingIndicator } from "./telegram-presence.js";
 import { GoogleAuthError } from "./calendar.js";
 import {
   LibraryActions,
   libraryButtons,
   libraryPreview,
 } from "./library-actions.js";
-import { Bot, InputFile } from "grammy";
+import { Bot, GrammyError, InputFile } from "grammy";
 import { locationMessage } from "./telegram-location.js";
 import type { InlineKeyboardButton } from "grammy/types";
 import { randomUUID } from "node:crypto";
@@ -86,6 +93,7 @@ export function telegram(
   const preparation = new PreparationQueue(2);
   const ids = new Set(c.TELEGRAM_ALLOWED_USER_IDS.split(","));
   const linkChoiceWork = new Set<Promise<unknown>>();
+  const typing = new TypingIndicator(bot.api);
   routeUnthreadedToMain(bot.api, topics, ids);
   if (assistant.tools?.responsibilities) {
     const responsibilities = assistant.tools.responsibilities;
@@ -279,9 +287,10 @@ export function telegram(
           ctx.match[2]!,
           ctx.match[1] === "yes",
         );
+        const card = await settleCalendarCard(bot, db, user, ctx.match[2]!);
         const text =
           result.status === "created"
-            ? `Calendar event created.${result.url ? "\n" + result.url : ""}`
+            ? "Calendar event created."
             : result.status === "denied"
               ? "Draft declined. No event was created."
               : result.status === "deleted"
@@ -295,34 +304,43 @@ export function telegram(
                         ? "No event was created. Google Calendar has no event for this approval, and the attempt can no longer complete. Ask me to draft the event again."
                         : "No event was created. The request stopped before anything was sent to Google. Ask me to draft the event again."
                   : "The event's outcome is uncertain. I will not create it again. Click Check status to look for the existing event; from 20 minutes after it was drafted, a missing event is confirmed as not created.";
-        await ctx.reply(text, {
+        const named = [
+          text,
+          ...(card ? ["", calendarName(card.draft)] : []),
+          ...(result.url ? [result.url] : []),
+        ].join("\n");
+        await ctx.reply(named, {
           reply_markup: {
             inline_keyboard:
-              result.status === "uncertain"
-                ? [
-                    [
-                      {
-                        text: "Check status",
-                        callback_data: `cal:yes:${ctx.match[2]}`,
-                      },
-                    ],
-                  ]
+              // The card holds this button, unless Telegram would not edit the card.
+              result.status === "uncertain" && !card?.settled
+                ? checkStatus(ctx.match[2]!)
                 : [],
           },
         });
-        await ctx.editMessageReplyMarkup({
-          reply_markup: { inline_keyboard: [] },
-        });
+        // The tapped message is not the card when it is an earlier "Check status" reply.
+        const tapped = ctx.callbackQuery.message?.message_id;
+        if (
+          card?.settled
+            ? tapped !== card.messageId
+            : result.status !== "uncertain"
+        )
+          await ctx
+            .editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } })
+            .catch(() => {});
         if (result.status === "created" || result.status === "denied")
           await db.query(
             "UPDATE work_tasks SET status='queued',pause_reason=NULL,next_run=now() WHERE user_id=$1 AND id IN (SELECT w.task_id FROM work_turns w JOIN approvals a ON a.run_id=w.run_id AND a.user_id=w.user_id WHERE a.id=$2 AND a.user_id=$1) AND status='paused' AND pause_reason='awaiting_approval' AND used_ms<budget_ms AND used_models<budget_models AND used_tools<budget_tools",
             [user, ctx.match[2]],
           );
       } catch (e) {
+        const card = await settleCalendarCard(bot, db, user, ctx.match[2]!);
         await ctx.reply(
-          e instanceof GoogleAuthError
-            ? "Google Calendar rejected the connection, so this event's status could not be checked. Fix or reconnect Calendar, then tap Check status again. No new creation request was sent."
-            : "This calendar approval is unavailable, expired, or could not be checked. No new creation request will be retried automatically.",
+          card?.expired
+            ? `This card expired before you decided, so no event was created. Ask me to draft it again if you still want it.\n\n${calendarName(card.draft)}`
+            : e instanceof GoogleAuthError
+              ? "Google Calendar rejected the connection, so this event's status could not be checked. Fix or reconnect Calendar, then tap Check status again. No new creation request was sent."
+              : "This calendar approval is unavailable, expired, or could not be checked. No new creation request will be retried automatically.",
         );
       }
     });
@@ -784,6 +802,8 @@ export function telegram(
             ? "Another execution allocation is queued for the selected task. Completed steps are preserved."
             : "Choose a paused task with /status, then use /continue followed by its ID. Uncertain writes need inspection.";
         } else {
+          // A step already under way may still finish; the owner is not waiting for it.
+          if (!id) typing.stopAll(ctx.chat.id);
           const result = await assistant.cancel(user, id);
           text = result.cancelled
             ? "Cancelled the selected work. Completed external actions remain recorded."
@@ -1367,36 +1387,36 @@ export function telegram(
         : await prepare();
       if (prepared) {
         // Explicit thread: grammY's helper copies message_thread_id even for General
-        // messages, and a typing indicator must never fail the turn.
-        await ctx.api
-          .sendChatAction(ctx.chat.id, "typing", inThread(thread))
-          .catch(() => {});
-        const reply = await assistant.respondDetailed(
-          user,
-          prepared.message,
-          async (text, runId) => {
-            const guard = () =>
-              runId
-                ? assistant.isCurrentRun(user, runId)
-                : Promise.resolve(false);
-            if (await guard())
-              await views.deliver(
-                user,
-                {
-                  id: user,
-                  thread:
-                    runId && assistant.deliveryThread
-                      ? await assistant.deliveryThread(user, runId)
-                      : thread,
-                },
-                { reply: text, runId },
-                "progress",
-                guard,
-              );
-          },
-          prepared.images,
-          { id: inputId },
-        );
+        // messages. Not awaited: typing never delays or fails the turn.
+        const stopTyping = typing.start(ctx.chat.id, thread);
+        const reply = await assistant
+          .respondDetailed(
+            user,
+            prepared.message,
+            async (text, runId) => {
+              const guard = () =>
+                runId
+                  ? assistant.isCurrentRun(user, runId)
+                  : Promise.resolve(false);
+              if (await guard())
+                await views.deliver(
+                  user,
+                  {
+                    id: user,
+                    thread:
+                      runId && assistant.deliveryThread
+                        ? await assistant.deliveryThread(user, runId)
+                        : thread,
+                  },
+                  { reply: text, runId },
+                  "progress",
+                  guard,
+                );
+            },
+            prepared.images,
+            { id: inputId },
+          )
+          .finally(stopTyping);
         deliveryGuard = () => assistant.isCurrentDelivery(user, reply);
         if (reply.reply || reply.notices?.length) deliveryRun = reply.runId;
         if ((reply.reply || reply.notices?.length) && (await deliveryGuard())) {
@@ -2058,6 +2078,51 @@ export async function sendSlowPointer(
     });
   }
 }
+/** The button that looks for an approved event whose creation was not confirmed. */
+const checkStatus = (id: string): InlineKeyboardButton[][] => [
+  [{ text: "Check status", callback_data: `cal:yes:${id}` }],
+];
+/**
+ * Shows a calendar card's outcome on the card itself (journal 262). A final outcome removes
+ * the buttons; an unconfirmed one leaves Check status, so the owner can always settle it. A
+ * card that can still be approved is left alone. Only display: a failure here is logged and never
+ * changes the decision or the message that confirms it.
+ */
+async function settleCalendarCard(
+  bot: Bot,
+  db: Database,
+  user: string,
+  id: string,
+) {
+  const card = await calendarCardState(db, user, id).catch((error) => {
+    opsLog("calendar.card_read_failed", "warn", errorFields(error));
+    return undefined;
+  });
+  if (!card) return undefined;
+  if (!card.outcome || !card.messageId) return { ...card, settled: false };
+  try {
+    await bot.api.editMessageText(
+      user,
+      card.messageId,
+      decidedCalendarCard(card.draft, card.outcome),
+      {
+        reply_markup: {
+          inline_keyboard: card.unresolved ? checkStatus(id) : [],
+        },
+      },
+    );
+    return { ...card, settled: true };
+  } catch (error) {
+    // A second tap finds the card already as it should be.
+    if (
+      error instanceof GrammyError &&
+      /message is not modified/.test(error.description)
+    )
+      return { ...card, settled: true };
+    opsLog("calendar.card_settle_failed", "warn", errorFields(error));
+    return { ...card, settled: false };
+  }
+}
 /**
  * Edits the card of each revoked calendar draft to say it was withdrawn (an edit without
  * reply_markup also removes the buttons). Marked only after Telegram accepts the edit, so a
@@ -2071,25 +2136,12 @@ async function withdrawRevokedCalendarCards(
 ) {
   const rows = (
     await db.query(
-      "SELECT payload,id FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='denied' AND payload->>'execution'='revoked' AND expires_at>now() AND payload ? 'telegramMessageId' AND NOT (payload ? 'cardWithdrawn') ORDER BY created_at LIMIT 10",
+      "SELECT id FROM approvals WHERE user_id=$1 AND operation='calendar_create' AND status='denied' AND payload->>'execution'='revoked' AND expires_at>now() AND payload ? 'telegramMessageId' AND NOT (payload ? 'cardWithdrawn') ORDER BY created_at LIMIT 10",
       [user],
     )
   ).rows;
   for (const row of rows) {
-    try {
-      await bot.api.editMessageText(
-        user,
-        Number(row.payload.telegramMessageId),
-        `${calendarPreview(validateDraft(row.payload.draft))}\n\nWithdrawn by Chief. No event was created.`.slice(
-          0,
-          4000,
-        ),
-        { reply_markup: { inline_keyboard: [] } },
-      );
-    } catch (error) {
-      opsLog("calendar.card_withdraw_failed", "warn", errorFields(error));
-      continue;
-    }
+    if (!(await settleCalendarCard(bot, db, user, row.id))?.settled) continue;
     await db.query(
       "UPDATE approvals SET payload=payload || '{\"cardWithdrawn\":true}'::jsonb WHERE id=$1 AND user_id=$2",
       [row.id, user],

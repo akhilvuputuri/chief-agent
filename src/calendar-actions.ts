@@ -6,7 +6,11 @@ import {
   GoogleAuthError,
   GoogleHttpError,
 } from "./calendar.js";
-import { validateDraft, calendarPreview } from "./calendar-draft.js";
+import {
+  validateDraft,
+  calendarPreview,
+  type CalendarDraft,
+} from "./calendar-draft.js";
 import { ToolValidationError } from "./tool-errors.js";
 type Decision = { status: string; url?: string; reason?: string };
 // An approval is claimed only before it expires, its insert is sent only within
@@ -57,6 +61,57 @@ export async function recentCalendarApprovals(db: Database, user: string) {
       [user],
     )
   ).rows;
+}
+/**
+ * What a saved draft's Telegram card should say now (journal 262), read from the approval
+ * itself. `outcome` is absent while the card can still be approved. `unresolved` means it was
+ * approved and nobody knows yet whether the event exists, so the owner must be able to check.
+ */
+export async function calendarCardState(
+  db: Database,
+  user: string,
+  id: string,
+): Promise<
+  | {
+      draft: CalendarDraft;
+      messageId?: number;
+      expired: boolean;
+      unresolved: boolean;
+      outcome?: string;
+    }
+  | undefined
+> {
+  const row = (
+    await db.query(
+      "SELECT status,payload,status='pending' AND expires_at<=now() AS expired FROM approvals WHERE id=$1 AND user_id=$2 AND operation='calendar_create'",
+      [id, user],
+    )
+  ).rows[0];
+  if (!row) return undefined;
+  const { payload } = row;
+  const outcome = row.expired
+    ? "Expired. No event was created."
+    : row.status === "denied"
+      ? payload.execution === "revoked"
+        ? "Withdrawn by Chief. No event was created."
+        : "Declined. No event was created."
+      : row.status === "approved"
+        ? ({
+            created: "Approved. Event created.",
+            failed: "Approved, but no event was created.",
+            deleted: "Approved. The event was created and later deleted.",
+          }[payload.execution as string] ??
+          "Approved. Not confirmed yet whether the event was created.")
+        : undefined;
+  return {
+    draft: validateDraft(payload.draft),
+    ...(payload.telegramMessageId
+      ? { messageId: Number(payload.telegramMessageId) }
+      : {}),
+    expired: row.expired,
+    unresolved: row.status === "approved" && !recorded(payload),
+    ...(outcome ? { outcome } : {}),
+  };
 }
 export class CalendarActions {
   constructor(

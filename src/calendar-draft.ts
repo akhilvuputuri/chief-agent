@@ -68,7 +68,8 @@ export function dayBefore(day: string) {
   previous.setUTCDate(previous.getUTCDate() - 1);
   return previous.toISOString().slice(0, 10);
 }
-export function calendarPreview(draft: CalendarDraft) {
+/** The event's own lines on its card: title, times and details. */
+function eventLines(draft: CalendarDraft) {
   const when = draft.allDay
     ? (() => {
         const day = (s: string) =>
@@ -89,5 +90,25 @@ export function calendarPreview(draft: CalendarDraft) {
           });
         return `Start: ${date(draft.start)}\nEnd: ${date(draft.end)}`;
       })();
-  return `Create calendar event?\n\n${draft.title}\n${when}\nTimezone: Asia/Singapore\nCalendar: primary\n${draft.location ? `Location: ${draft.location}\n` : ""}${draft.description ? `Details: ${draft.description}\n` : ""}\nNo guests or invitations. Approve these exact details within 15 minutes.`;
+  return `${draft.title}\n${when}\nTimezone: Asia/Singapore\nCalendar: primary\n${draft.location ? `Location: ${draft.location}\n` : ""}${draft.description ? `Details: ${draft.description}\n` : ""}`;
+}
+export function calendarPreview(draft: CalendarDraft) {
+  return `Create calendar event?\n\n${eventLines(draft)}\nNo guests or invitations. Approve these exact details within 15 minutes.`;
+}
+/** The same card once it is decided: the outcome in place of the question (journal 262). */
+export function decidedCalendarCard(draft: CalendarDraft, outcome: string) {
+  return `${outcome}\n\n${eventLines(draft)}`.trimEnd();
+}
+/** The event in two short lines, for the message that confirms what happened to it. */
+export function calendarName(draft: CalendarDraft) {
+  const day = {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  } as const;
+  const when = draft.allDay
+    ? `${new Intl.DateTimeFormat("en-SG", { ...day, timeZone: "UTC" }).formatRange(new Date(draft.start), new Date(draft.end))}, all day`
+    : `${new Intl.DateTimeFormat("en-SG", { ...day, hour: "numeric", minute: "2-digit", timeZone: "Asia/Singapore" }).formatRange(new Date(draft.start), new Date(draft.end))} (Singapore time)`;
+  return `${draft.title}\n${when}`;
 }
