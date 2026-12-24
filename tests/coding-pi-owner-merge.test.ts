@@ -13,6 +13,7 @@ import { ToolValidationError } from "../src/tool-errors.js";
 import { codingSettings, outcome } from "../src/coding/schema.js";
 import { artifactHash, canonicalJson } from "../src/coding/github.js";
 import type { PrInspection } from "../src/coding/merge-policy.js";
+import { setOpsSink } from "../src/ops-log.js";
 
 const base = "a".repeat(40),
   head = "b".repeat(40),
@@ -1112,7 +1113,7 @@ test("an owner continue re-runs the gates with fresh waits and a hold that appli
   const f = await fixture(t);
   // GitHub could not be read for over an hour, so the PR stopped for the owner.
   await f.db.query(
-    "UPDATE coding_events SET payload=jsonb_set(payload,'{waitingSince}',to_jsonb($2::text)) WHERE job_id=$1 AND event_key='automation:1'",
+    "UPDATE coding_events SET payload=jsonb_set(payload,'{failing}',jsonb_build_object('since',$2::text,'error','Error: GitHub unavailable')) WHERE job_id=$1 AND event_key='automation:1'",
     [f.id, new Date(Date.now() - 2 * 86400000).toISOString()],
   );
   f.onNextInspect(async () => {
@@ -1153,6 +1154,158 @@ test("an owner continue re-runs the gates with fresh waits and a hold that appli
   );
   assert.equal(sent[1].delivery, "pending");
   assert.equal(f.counts().merges, 0);
+});
+
+/** The job's automation record for revision 1. */
+async function automationRecord(f: Awaited<ReturnType<typeof fixture>>) {
+  return (
+    await f.db.query(
+      "SELECT payload FROM coding_events WHERE job_id=$1 AND event_key='automation:1'",
+      [f.id],
+    )
+  ).rows[0].payload;
+}
+/** The next GitHub read fails with this message. */
+const failNextRead = (
+  f: Awaited<ReturnType<typeof fixture>>,
+  message: string,
+) =>
+  f.onNextInspect(async () => {
+    throw new Error(message);
+  });
+/** Ops lines written while `run` runs. */
+async function opsLines(run: () => Promise<void>) {
+  const lines: any[] = [];
+  const previous = setOpsSink((line) => lines.push(JSON.parse(line)));
+  try {
+    await run();
+  } finally {
+    setOpsSink(previous);
+  }
+  return lines;
+}
+
+test("one failed read after a night at the Merge card does not park the job (journal 264)", async (t) => {
+  const f = await fixture(t);
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  await f.deliverCard();
+  // The owner does not tap overnight; the card's wait began many hours ago.
+  f.advance(19 * 3600000);
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  failNextRead(
+    f,
+    "GitHub check-runs request failed (502) token ghs_abcdefghijklmnop1234",
+  );
+  const lines = await opsLines(() => f.auto.tick());
+  const job = await f.job();
+  assert.equal(job.stage, "awaiting_merge_approval");
+  assert.match(job.summary, /cannot verify GitHub state/);
+  const failing = (await automationRecord(f)).failing;
+  assert.ok(failing.since);
+  // The private record keeps the scrubbed error; the ops line has no free text.
+  assert.match(
+    failing.error,
+    /^Error: GitHub check-runs request failed \(502\)/,
+  );
+  assert.doesNotMatch(failing.error, /ghs_/);
+  const logged = lines.filter((l) => l.event === "coding.automation_failed");
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].ref, f.id);
+  assert.equal(logged[0].phase, "awaiting_merge_approval");
+  assert.equal(logged[0].parked, false);
+  assert.equal(logged[0].errorCategory, "Error");
+  assert.doesNotMatch(JSON.stringify(logged[0]), /check-runs|ghs_/);
+  // The next good read ends the run of failures.
+  await f.auto.tick();
+  assert.equal((await automationRecord(f)).failing, undefined);
+  assert.equal(f.counts().merges, 0);
+  assert.equal(
+    (
+      await f.db.query(
+        "SELECT 1 FROM coding_events WHERE job_id=$1 AND event_key LIKE 'automation-notice:%'",
+        [f.id],
+      )
+    ).rows.length,
+    0,
+  );
+});
+
+test("reads that keep failing for an hour park the job, as before (journal 264)", async (t) => {
+  const f = await fixture(t);
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  for (let i = 0; i < 4; i++) {
+    failNextRead(f, "GitHub unavailable");
+    await f.auto.tick();
+    assert.equal((await f.job()).stage, "awaiting_merge_approval");
+    f.advance(20 * 60000);
+  }
+  // 80 minutes after the first failure.
+  failNextRead(f, "GitHub unavailable");
+  const lines = await opsLines(() => f.auto.tick());
+  const job = await f.job();
+  assert.equal(job.stage, "manual_review");
+  assert.match(job.summary, /GitHub evidence is incomplete/);
+  assert.equal(
+    lines.find((l) => l.event === "coding.automation_failed").parked,
+    true,
+  );
+  assert.equal(f.counts().merges, 0);
+});
+
+test("a good read between failures starts the hour again (journal 264)", async (t) => {
+  const f = await fixture(t);
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  await f.auto.tick();
+  failNextRead(f, "GitHub unavailable");
+  await f.auto.tick();
+  const first = (await automationRecord(f)).failing.since;
+  f.advance(50 * 60000);
+  await f.auto.tick();
+  assert.equal((await automationRecord(f)).failing, undefined);
+  f.advance(50 * 60000);
+  // 100 minutes after the first failure, but the first of a new run.
+  failNextRead(f, "GitHub unavailable");
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  const second = (await automationRecord(f)).failing.since;
+  assert.notEqual(second, first);
+  f.advance(50 * 60000);
+  failNextRead(f, "GitHub unavailable");
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_merge_approval");
+  assert.equal((await automationRecord(f)).failing.since, second);
+  f.advance(20 * 60000);
+  failNextRead(f, "GitHub unavailable");
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "manual_review");
+});
+
+test("an untrusted or out-of-bounds reading still parks at once, and continuing clears the failures (journal 264)", async (t) => {
+  const f = await fixture(t);
+  f.setInspection({ checks: "passed" });
+  await f.auto.tick();
+  await f.auto.tick();
+  failNextRead(f, "Untrusted PR identity");
+  await f.auto.tick();
+  const job = await f.job();
+  assert.equal(job.stage, "manual_review");
+  assert.match(job.summary, /GitHub evidence is incomplete/);
+  assert.ok((await automationRecord(f)).failing);
+  // An owner continue starts afresh: an old failure does not re-park on the first check.
+  f.advance(2 * 3600000);
+  await continueAsOwner(f, "continue-after-untrusted");
+  assert.equal((await automationRecord(f)).failing, undefined);
+  failNextRead(f, "GitHub unavailable");
+  await f.auto.tick();
+  assert.equal((await f.job()).stage, "awaiting_ci");
 });
 
 test("continuing after Keep open offers a fresh card and the declined card stays refused", async (t) => {

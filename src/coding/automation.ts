@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Database } from "../db.js";
 import type { CodingJob } from "./controller.js";
 import { errorFields, opsLog } from "../ops-log.js";
+import { redactSecretValues } from "../secret-values.js";
+import { scrubTrace } from "../trace-scrub.js";
 import { artifactHash } from "./github.js";
 import {
   MergeRefused,
@@ -35,6 +37,15 @@ const record = z
     waitingSince: z.string(),
     /** When a Pi PR's current wait for CI, mergeability or threads began (one notice per wait). */
     waitingFor: z.string().optional(),
+    /**
+     * When the current run of failed ticks began, and the latest error, scrubbed (journal 264).
+     * Cleared when a tick finishes without an error. The read-failure stop measures this, not
+     * `waitingSince`, which is when the wait for CI or for the owner's tap began.
+     */
+    failing: z
+      .object({ since: z.string(), error: z.string() })
+      .strict()
+      .optional(),
   })
   .strict();
 type Record = z.infer<typeof record>;
@@ -452,6 +463,7 @@ export class CodingAutomation {
     this.busy = true;
     let j: CodingJob | undefined;
     let data: Record | undefined;
+    let failed = false;
     try {
       await this.sweepParked();
       j = (
@@ -803,9 +815,8 @@ export class CodingAutomation {
           return;
         }
         // A Pi PR waits, polling, however long it takes (journal 193); the summary says what for.
-        // Its wait time restarts with each successful reading, so the read-error stop below
-        // measures an hour of failed readings, not an hour of waiting. The legacy squad keeps
-        // its one-hour stop.
+        // Its wait time restarts with each successful reading. The read-error stop measures its
+        // own failure time, `failing.since` (journal 264). The legacy squad keeps its one-hour stop.
         if (
           !ownerMerge &&
           this.now().getTime() - Date.parse(d.waitingSince) > 3600000
@@ -977,37 +988,81 @@ export class CodingAutomation {
         true,
       );
     } catch (error) {
+      failed = !(error instanceof StageChanged);
       if (error instanceof StageChanged) {
         // The owner (or another writer) changed the job mid-tick; its decision stands.
-      } else if (j && data && error instanceof MergeRefused) {
-        await this.manual(
-          j,
-          data,
-          "GitHub refused merge; branch protection or head changes require explicit inspection.",
-        );
-      } else if (
-        j &&
-        j.stage !== "merging" &&
-        data &&
-        (this.now().getTime() - Date.parse(data.waitingSince) > 3600000 ||
-          /bound|identity|untrusted/i.test(
-            error instanceof Error ? error.message : "",
-          ))
-      ) {
-        await this.manual(
-          j,
-          data,
-          "GitHub evidence is incomplete, untrusted or outside supported bounds; explicit inspection is required.",
-        );
-      } else if (j && j.stage !== "merging") {
+      } else if (j) {
+        const refused = !!data && error instanceof MergeRefused;
         // Read failures never mean checks passed. Retry bounded reads; never replay writes.
-        await this.db.query(
-          "UPDATE coding_jobs SET summary='Automatic merge cannot verify GitHub state; waiting for inspection',updated_at=now() WHERE id=$1 AND lease=$2 AND state='pr_ready' AND stage=$3",
-          [j.id, j.lease, j.stage],
-        );
+        const reading = !refused && j.stage !== "merging";
+        // An hour of failed ticks parks the job, counted from the first failure since the last
+        // tick that finished. `waitingSince` is when the current wait began, so it once parked
+        // a job on its first failed read after an hour at the Merge card (journal 264).
+        if (reading && data)
+          data.failing = {
+            since: data.failing?.since ?? this.now().toISOString(),
+            error: scrubTrace(
+              redactSecretValues(
+                error instanceof Error
+                  ? `${error.name}: ${error.message}`
+                  : String(error),
+              ),
+            ),
+          };
+        const park =
+          refused ||
+          (reading &&
+            !!data?.failing &&
+            (this.now().getTime() - Date.parse(data.failing.since) > 3600000 ||
+              /bound|identity|untrusted/i.test(
+                error instanceof Error ? error.message : "",
+              )));
+        // The message stays in the private record above; the ops line carries no free text.
+        opsLog("coding.automation_failed", "warn", {
+          ref: j.id,
+          phase: j.stage,
+          parked: park,
+          ...errorFields(error),
+        });
+        if (refused)
+          await this.manual(
+            j,
+            data!,
+            "GitHub refused merge; branch protection or head changes require explicit inspection.",
+          );
+        else if (park)
+          await this.manual(
+            j,
+            data!,
+            "GitHub evidence is incomplete, untrusted or outside supported bounds; explicit inspection is required.",
+          );
+        else if (reading && data)
+          await this.db.query(
+            `WITH changed AS (UPDATE coding_jobs SET summary='Automatic merge cannot verify GitHub state; waiting for inspection',updated_at=now() WHERE id=$1 AND lease=$2 AND state='pr_ready' AND stage=$3 RETURNING id)
+             UPDATE coding_events SET payload=payload || jsonb_build_object('failing',$4::jsonb) WHERE job_id IN (SELECT id FROM changed) AND event_key=$5`,
+            [
+              j.id,
+              j.lease,
+              j.stage,
+              JSON.stringify(data.failing),
+              key(j.revision),
+            ],
+          );
+        else if (reading)
+          await this.db.query(
+            "UPDATE coding_jobs SET summary='Automatic merge cannot verify GitHub state; waiting for inspection',updated_at=now() WHERE id=$1 AND lease=$2 AND state='pr_ready' AND stage=$3",
+            [j.id, j.lease, j.stage],
+          );
       }
     } finally {
       try {
+        // A tick that finished without an error ends a run of failures: the next failure
+        // starts a new hour.
+        if (j && data?.failing && !failed)
+          await this.db.query(
+            "UPDATE coding_events SET payload=payload - 'failing' WHERE job_id=$1 AND event_key=$2",
+            [j.id, key(j.revision)],
+          );
         if (j)
           await this.db.query(
             "UPDATE coding_jobs SET lease=NULL,lease_until=NULL WHERE id=$1 AND lease=$2",
