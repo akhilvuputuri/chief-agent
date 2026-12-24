@@ -14,7 +14,11 @@ import { action } from "../src/protocol.js";
 import { plugins } from "../src/plugin-registry.js";
 import { NEVER_GRANTED } from "../src/plugins.js";
 import { BrowserTool, emailDocument } from "../src/browser-tool.js";
-import type { BrowserCommand } from "../src/gathering/browser-client.js";
+import {
+  BrowserGone,
+  type BrowserCommand,
+} from "../src/gathering/browser-client.js";
+import { toolError } from "../src/tool-errors.js";
 import {
   documentCommand,
   publicBrowserCommand,
@@ -328,6 +332,47 @@ test("navigation reuses the public browser's commands and their checks", async (
     act({ action: "open", url: "https://example.com/", html: "<p>x</p>" }),
     /one of/,
   );
+});
+
+test("the coordinator is told the browser stopped, and its next open waits for it", async () => {
+  const calls: string[] = [];
+  let state: "dying" | "down" | "up" = "dying";
+  const browser = new BrowserTool(
+    {
+      call: async (_user, _session, command) => {
+        calls.push(command.kind);
+        if (state === "up")
+          return { ok: true, result: { opened: true, title: "Page" } };
+        const sent = state === "dying";
+        state = "down";
+        throw new BrowserGone(sent);
+      },
+      ready: async () => {
+        state = "up";
+        return true;
+      },
+    },
+    async () => ({}),
+  );
+  const run = randomUUID();
+  const act = (input: object) =>
+    browser.act(
+      "123",
+      run,
+      { operation: "browser", ...input } as any,
+      new FileSpace(),
+    );
+  await assert.rejects(act({ action: "click", ref: "e1" }), (error) => {
+    const said = toolError(error);
+    assert.equal(said.code, "BROWSER_STOPPED");
+    assert.match(said.message, /may or may not have run/);
+    return true;
+  });
+  assert.deepEqual(calls, ["click"]);
+  const opened: any = await act({ action: "open", html: "<p>x</p>" });
+  assert.equal(opened.opened, true);
+  assert.match(opened.warning, /stopped and restarted/);
+  assert.deepEqual(calls, ["click", "document", "document"]);
 });
 
 test("file_merge joins PDFs in the browser container and refuses other files", async () => {

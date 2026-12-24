@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Database } from "../db.js";
-import type { BrowserClient } from "../gathering/browser-client.js";
-import { BrowserCommandError } from "../tool-errors.js";
+import {
+  BrowserGone,
+  type BrowserClient,
+  type BrowserCommand,
+} from "../gathering/browser-client.js";
+import { BrowserCommandError, BrowserStoppedError } from "../tool-errors.js";
 import { botCheckPage } from "../providers.js";
 import {
   BROWSER_AGENT,
@@ -26,6 +30,95 @@ export function visible(reply: Record<string, unknown>) {
     }
   }
   return { ...result, untrusted: UNTRUSTED };
+}
+
+const LOST =
+  "The pages it had open, and what was typed or signed in to there, are gone.";
+const NEXT =
+  "Open the page again if you still need it. A heavy page can stop the browser again; a plain fetch, with web_read or the shell where you have them, needs far less memory.";
+/** What happened to the browser, as far as the host can see it, and what works next. */
+function stoppedMessage({ memory, ran }: { memory?: boolean; ran?: boolean }) {
+  return [
+    memory
+      ? "The browser ran out of memory and was stopped, most likely by the last page it opened."
+      : "The browser was stopped, and restarts by itself. The host did not see why; running out of memory on a heavy page is the usual reason.",
+    ran
+      ? "It stopped while this command was running, so the command may or may not have run, and it was not repeated."
+      : "This command was not run.",
+    LOST,
+    NEXT,
+  ].join(" ");
+}
+/** Commands that need nothing from an earlier page, so a restarted browser can run them. */
+const STARTS = new Set(["open", "document", "merge"]);
+
+/**
+ * One command to the public browser service. A call that finds the service down waits for it to
+ * come back, then runs only if it needs no earlier page. A command that may have reached the
+ * browser is never sent again.
+ */
+export async function sendToBrowser(
+  rpc: BrowserClient,
+  user: string,
+  session: string,
+  command: BrowserCommand,
+  name: string,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  let reply: Record<string, unknown>;
+  let restarted = false;
+  try {
+    try {
+      reply = await rpc.call(user, session, command, signal);
+    } catch (error) {
+      if (!(error instanceof BrowserGone) || error.sent) throw error;
+      if (!(await rpc.ready?.(signal))) throw error;
+      if (!STARTS.has(command.kind))
+        throw new BrowserStoppedError(stoppedMessage({ ran: false }));
+      restarted = true;
+      reply = await rpc.call(user, session, command, signal);
+    }
+  } catch (error) {
+    if (signal?.aborted || error instanceof BrowserStoppedError) throw error;
+    if (error instanceof BrowserGone)
+      throw new BrowserStoppedError(
+        error.sent
+          ? stoppedMessage({ ran: true })
+          : "The browser is not running and did not come back while this call waited. This command was not run. Use another way to get the page, such as web_read or the shell where you have them, or tell the owner the browser is down.",
+      );
+    // A plain error: the loop retries timeouts of read operations, and this may be a click.
+    throw new Error(
+      `${name} did not answer; inspect the page before repeating`,
+    );
+  }
+  if (reply.stopped)
+    throw new BrowserStoppedError(
+      stoppedMessage(reply.stopped as { memory?: boolean; ran?: boolean }),
+    );
+  if (reply.noPage === true)
+    throw new BrowserStoppedError(
+      "No page is open in this browser session, so this command was not run. A session ends after 3 idle minutes or 10 minutes in all, and when the browser restarts. Open the page first.",
+    );
+  if (reply.ok !== true)
+    throw new BrowserCommandError(
+      String(reply.error ?? "Browser command failed"),
+    );
+  const {
+    restarted: replaced,
+    starved,
+    ...result
+  } = (reply.result ?? {}) as Record<string, unknown>;
+  const warning = [
+    ...(restarted || replaced
+      ? [`The browser was stopped and restarted before this command. ${LOST}`]
+      : []),
+    ...(starved
+      ? [
+          "The browser reached its memory limit and part of it was stopped, so this page may be incomplete or blank.",
+        ]
+      : []),
+  ].join(" ");
+  return warning ? { ...result, warning } : result;
 }
 
 /**
@@ -57,6 +150,7 @@ export class PublicBrowser {
       ...(offset + VISIBLE_CHARS < text.length
         ? { nextOffset: offset + VISIBLE_CHARS }
         : {}),
+      ...(reply.warning ? { warning: reply.warning } : {}),
       untrusted: UNTRUSTED,
     };
     // A host-checked quote must mean the site said it, which a script could have faked.
@@ -96,21 +190,14 @@ export class PublicBrowser {
     command: PublicBrowserCommand,
     signal?: AbortSignal,
   ) {
-    let reply: Record<string, unknown>;
-    try {
-      reply = await this.rpc.call(user, run, command, signal);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      // A plain error: the loop retries timeouts of read operations, and this may be a click.
-      throw new Error(
-        "The public browser did not answer; inspect the page before repeating",
-      );
-    }
-    if (reply.ok !== true)
-      throw new BrowserCommandError(
-        String(reply.error ?? "Browser command failed"),
-      );
-    return (reply.result ?? {}) as Record<string, unknown>;
+    return sendToBrowser(
+      this.rpc,
+      user,
+      run,
+      command,
+      "The public browser",
+      signal,
+    );
   }
   private async authorize(user: string, run: string) {
     const child = await this.db.query(

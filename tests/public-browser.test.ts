@@ -24,10 +24,15 @@ import {
   PublicBrowserBusy,
   PublicBrowserCleanupFailure,
   PublicBrowserEngine,
+  PublicBrowserNoPage,
+  PublicBrowserStopped,
   SESSION_IDLE_MS,
   SESSION_MAX_MS,
   sessionEnvironment,
+  watchChromium,
 } from "../src/public-browser/engine.js";
+import { BrowserGone, BrowserRpc } from "../src/gathering/browser-client.js";
+import { toolError } from "../src/tool-errors.js";
 import { PublicBrowser } from "../src/public-browser/client.js";
 import { contentHash, PluginRegistry, readBundle } from "../src/plugins.js";
 import { plugins } from "../src/plugin-registry.js";
@@ -42,12 +47,15 @@ import type { ModelAdapter } from "../src/model.js";
 const a = randomUUID(),
   b = randomUUID();
 const parse = (c: unknown) => publicBrowserCommand.parse(c);
+const PAGE = parse({ kind: "open", url: "https://example.com/" });
 
 function engine(
   overrides: {
     kill?: (pid: number) => void;
     alive?: (pid: number) => boolean;
     urls?: unknown[];
+    run?: (args: string[], signal?: AbortSignal) => Promise<string> | undefined;
+    kills?: () => number;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "pb-test-"));
@@ -55,10 +63,13 @@ function engine(
     launches: { args: string[]; env: Record<string, string> }[] = [],
     killed: number[] = [];
   let clock = 1000;
+  let crash = () => {};
   const instance = new PublicBrowserEngine(
     "http://proxy:3002",
-    async (args) => {
+    async (args, { signal }) => {
       calls.push(args);
+      const own = overrides.run?.(args, signal);
+      if (own) return own;
       if (args.includes("get") && args.includes("url"))
         return JSON.stringify({
           success: true,
@@ -85,6 +96,11 @@ function engine(
     () => clock,
     root,
     overrides.alive ?? (() => false),
+    (_endpoint, lost) => {
+      crash = lost;
+      return () => {};
+    },
+    overrides.kills ?? (() => 0),
   );
   return {
     instance,
@@ -93,6 +109,7 @@ function engine(
     launches,
     killed,
     advance: (ms: number) => void (clock += ms),
+    crash: () => crash(),
   };
 }
 
@@ -178,7 +195,7 @@ test("browser processes get a fixed environment without the control key", () => 
 
 test("agent-browser only attaches: every command names the session and our debug port", async () => {
   const e = engine();
-  await e.instance.call("u", a, parse({ kind: "snapshot" }));
+  await e.instance.call("u", a, PAGE);
   assert.equal(e.launches.length, 1);
   assert.deepEqual(e.calls[0]!.slice(0, 5), [
     "--session",
@@ -193,7 +210,7 @@ test("agent-browser only attaches: every command names the session and our debug
 
 test("one session at a time, and another run's call never reuses it", async () => {
   const e = engine();
-  await e.instance.call("u", a, parse({ kind: "back" }));
+  await e.instance.call("u", a, PAGE);
   await assert.rejects(
     e.instance.call("u", b, parse({ kind: "back" })),
     PublicBrowserBusy,
@@ -209,27 +226,31 @@ test("one session at a time, and another run's call never reuses it", async () =
 
 test("closing kills the process group and deletes everything the session wrote", async () => {
   const e = engine();
-  await e.instance.call("u", a, parse({ kind: "back" }));
+  await e.instance.call("u", a, PAGE);
   assert.equal(readdirSync(e.root).length, 1);
   await e.instance.call("u", a, parse({ kind: "close" }));
   assert.deepEqual(e.killed, [4242]);
   assert.equal(readdirSync(e.root).length, 0);
-  await e.instance.call("u", b, parse({ kind: "back" }));
+  await e.instance.call("u", b, PAGE);
   assert.equal(e.launches.length, 2, "the next run starts from a new browser");
 });
 
 test("idle and over-age sessions are closed, freeing the slot", async () => {
   const idle = engine();
-  await idle.instance.call("u", a, parse({ kind: "back" }));
+  await idle.instance.call("u", a, PAGE);
   idle.advance(SESSION_IDLE_MS + 1);
   await idle.instance.sweep();
   assert.deepEqual(idle.killed, [4242]);
 
   const old = engine();
-  await old.instance.call("u", a, parse({ kind: "back" }));
+  await old.instance.call("u", a, PAGE);
   for (let t = 0; t <= SESSION_MAX_MS; t += SESSION_IDLE_MS / 2) {
     old.advance(SESSION_IDLE_MS / 2);
-    await old.instance.call("u", a, parse({ kind: "wait", ms: 1 }));
+    const wait = old.instance.call("u", a, parse({ kind: "wait", ms: 1 }));
+    // Its page went with it, which the next command says instead of acting on a blank one.
+    if (t + SESSION_IDLE_MS / 2 > SESSION_MAX_MS)
+      await assert.rejects(wait, PublicBrowserNoPage);
+    else await wait;
   }
   assert.ok(
     old.killed.length >= 1,
@@ -243,7 +264,7 @@ test("a session that cannot be proven gone fails closed", async () => {
       throw Object.assign(new Error("denied"), { code: "EPERM" });
     },
   });
-  await e.instance.call("u", a, parse({ kind: "back" }));
+  await e.instance.call("u", a, PAGE);
   await assert.rejects(
     e.instance.call("u", a, parse({ kind: "close" })),
     PublicBrowserCleanupFailure,
@@ -253,7 +274,7 @@ test("a session that cannot be proven gone fails closed", async () => {
       throw Object.assign(new Error("gone"), { code: "ESRCH" });
     },
   });
-  await gone.instance.call("u", a, parse({ kind: "back" }));
+  await gone.instance.call("u", a, PAGE);
   await gone.instance.call("u", a, parse({ kind: "close" }));
 });
 
@@ -268,6 +289,138 @@ test("results drop launch bookkeeping and page errors are bounded", () => {
     (e: Error) => e.message.length === 500,
   );
   assert.throws(() => parseResult("not json"));
+});
+
+test("a page that dies mid-command ends the command at once, and nothing is run again", async () => {
+  let kills = 3;
+  let signalled = false;
+  const e = engine({
+    kills: () => kills,
+    // As agent-browser does with a dead page: no answer until it is stopped.
+    run: (args, signal) =>
+      args.includes("https://heavy.example/")
+        ? new Promise((_, reject) =>
+            signal!.addEventListener("abort", () => {
+              signalled = true;
+              reject(new Error("Browser command failed"));
+            }),
+          )
+        : undefined,
+  });
+  await e.instance.call("u", a, PAGE);
+  const opening = e.instance.call(
+    "u",
+    a,
+    parse({ kind: "open", url: "https://heavy.example/" }),
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  kills = 4;
+  e.crash();
+  await assert.rejects(
+    opening,
+    (error) =>
+      error instanceof PublicBrowserStopped && error.memory && error.ran,
+  );
+  assert.ok(signalled, "the waiting command is stopped");
+  assert.equal(e.calls.filter((c) => c.includes("open")).length, 2);
+  assert.ok(
+    !e.calls.some((c) => c.includes("close")),
+    "a dead page is not asked to close",
+  );
+  assert.deepEqual(e.killed, [4242]);
+  assert.equal(readdirSync(e.root).length, 0);
+});
+
+test("a page that died between commands is reported once, and an open starts a new browser", async () => {
+  const e = engine();
+  await e.instance.call("u", a, PAGE);
+  e.crash();
+  const before = e.calls.length;
+  await assert.rejects(
+    e.instance.call("u", a, parse({ kind: "read" })),
+    (error) =>
+      error instanceof PublicBrowserStopped && !error.memory && !error.ran,
+  );
+  // The blank page of a new browser must not be read as if it were the one that was lost.
+  await assert.rejects(
+    e.instance.call("u", a, parse({ kind: "read" })),
+    PublicBrowserNoPage,
+  );
+  assert.equal(e.calls.length, before, "neither read ran");
+  await e.instance.call("u", a, PAGE);
+  e.crash();
+  const again: any = await e.instance.call("u", a, PAGE);
+  assert.equal(again.restarted, true);
+  assert.equal(e.launches.length, 3);
+});
+
+test("a memory kill that spares the page is mentioned once with the result", async () => {
+  let kills = 0;
+  const e = engine({ kills: () => kills });
+  await e.instance.call("u", a, PAGE);
+  kills = 1;
+  const wait = parse({ kind: "wait", ms: 1 });
+  assert.equal(((await e.instance.call("u", a, wait)) as any).starved, true);
+  assert.equal(
+    ((await e.instance.call("u", a, wait)) as any).starved,
+    undefined,
+  );
+});
+
+test("the watcher reports a dead page or Chromium, and not another target", () => {
+  const sockets: FakeSocket[] = [];
+  class FakeSocket extends EventTarget {
+    sent: string[] = [];
+    constructor(readonly url: string) {
+      super();
+      sockets.push(this);
+    }
+    send(text: string) {
+      this.sent.push(text);
+    }
+    close() {
+      this.dispatchEvent(new Event("close"));
+    }
+    say(method: string, params: unknown) {
+      this.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({ method, params }),
+        }),
+      );
+    }
+  }
+  const real = globalThis.WebSocket;
+  globalThis.WebSocket = FakeSocket as any;
+  try {
+    let lost = 0;
+    const watch = () => {
+      const stop = watchChromium("ws://127.0.0.1:1/x", () => void lost++);
+      return { stop, socket: sockets.at(-1)! };
+    };
+    const { stop, socket } = watch();
+    socket.dispatchEvent(new Event("open"));
+    assert.match(socket.sent[0]!, /Target\.setDiscoverTargets/);
+    for (const [targetId, type] of [
+      ["p", "page"],
+      ["i", "iframe"],
+    ])
+      socket.say("Target.targetCreated", { targetInfo: { targetId, type } });
+    socket.say("Target.targetCrashed", { targetId: "i" });
+    assert.equal(lost, 0);
+    socket.say("Target.targetCrashed", { targetId: "p" });
+    assert.equal(lost, 1);
+    stop();
+    assert.equal(lost, 1, "our own close is not a death");
+    const chromium = watch().socket;
+    chromium.dispatchEvent(new Event("open"));
+    chromium.close();
+    assert.equal(lost, 2);
+    // A port that never answered says nothing about Chromium.
+    watch().socket.close();
+    assert.equal(lost, 2);
+  } finally {
+    globalThis.WebSocket = real;
+  }
 });
 
 async function database() {
@@ -316,6 +469,7 @@ test("the host refuses the browser on any run that is not the browser agent", as
 
 test("read takes its address on both sides of the text and refuses a page that moved", async () => {
   const steady = engine();
+  await steady.instance.call("u", a, PAGE);
   const page: any = await steady.instance.call("u", a, parse({ kind: "read" }));
   assert.deepEqual(page, {
     result: "page text",
@@ -323,11 +477,13 @@ test("read takes its address on both sides of the text and refuses a page that m
     scripted: false,
   });
   const moved = engine({ urls: ["https://evil.example/", "https://gov.sg/"] });
+  await moved.instance.call("u", a, PAGE);
   await assert.rejects(
     moved.instance.call("u", a, parse({ kind: "read" })),
     /changed while it was being read/,
   );
   const blank = engine({ urls: ["about:blank", "about:blank"] });
+  await blank.instance.call("u", a, PAGE);
   await assert.rejects(
     blank.instance.call("u", a, parse({ kind: "read" })),
     /no public address/,
@@ -336,6 +492,7 @@ test("read takes its address on both sides of the text and refuses a page that m
 
 test("after a script, the rest of the session's reads are marked scripted", async () => {
   const e = engine();
+  await e.instance.call("u", a, PAGE);
   await e.instance.call("u", a, parse({ kind: "eval", js: "1" }));
   const page: any = await e.instance.call("u", a, parse({ kind: "read" }));
   assert.equal(page.scripted, true);
@@ -350,15 +507,13 @@ test("after a script, the rest of the session's reads are marked scripted", asyn
 
 test("a cancelled call waiting in the queue starts no browser", async () => {
   const e = engine();
-  await assert.rejects(
-    e.instance.call("u", a, parse({ kind: "back" }), AbortSignal.abort()),
-  );
+  await assert.rejects(e.instance.call("u", a, PAGE, AbortSignal.abort()));
   assert.equal(e.launches.length, 0);
 });
 
 test("a browser process that will not die fails closed", async () => {
   const e = engine({ alive: () => true });
-  await e.instance.call("u", a, parse({ kind: "back" }));
+  await e.instance.call("u", a, PAGE);
   await assert.rejects(
     e.instance.call("u", a, parse({ kind: "close" })),
     PublicBrowserCleanupFailure,
@@ -367,7 +522,7 @@ test("a browser process that will not die fails closed", async () => {
 
 test("agent-browser's daemon is killed too, from its pid file", async () => {
   const e = engine();
-  await e.instance.call("u", a, parse({ kind: "back" }));
+  await e.instance.call("u", a, PAGE);
   const home = join(e.root, readdirSync(e.root)[0]!);
   mkdirSync(join(home, ".agent-browser"));
   writeFileSync(join(home, ".agent-browser", `${a}.pid`), "777\n");
@@ -484,6 +639,122 @@ test("a lost reply becomes a plain error so the loop cannot repeat a click", asy
     browser.act(user, run, parse({ kind: "click", ref: "e1" })),
     (e: Error) => e.name === "Error" && /inspect the page/.test(e.message),
   );
+});
+
+test("the client tells a refused connection from one cut off, and waits for the service", async () => {
+  const failed = (code: string) =>
+    Object.assign(new TypeError("fetch failed"), { cause: { code } });
+  const client = (request: () => Promise<Response>) =>
+    new BrowserRpc("http://browser.invalid", "key", request as typeof fetch);
+  for (const [code, sent] of [
+    ["ECONNREFUSED", false],
+    ["ENOTFOUND", false],
+    ["ECONNRESET", true],
+    ["UND_ERR_SOCKET", true],
+  ] as const)
+    await assert.rejects(
+      client(async () => {
+        throw failed(code);
+      }).call("u", a, { kind: "snapshot" }),
+      (error) => {
+        assert.ok(error instanceof BrowserGone);
+        assert.equal(error.sent, sent, code);
+        // The signed-in browser's calls keep their uncertain-write handling by this code.
+        assert.equal(toolError(error).code, "TOOL_FAILED");
+        assert.match(toolError(error).message, /The browser (stopped|is not)/);
+        return true;
+      },
+    );
+  const timeout = new DOMException("timed out", "TimeoutError");
+  await assert.rejects(
+    client(async () => {
+      throw timeout;
+    }).call("u", a, { kind: "snapshot" }),
+    (error) => error === timeout,
+  );
+  let asked = 0;
+  const waking = client(async () => {
+    if (++asked < 3) throw failed("ECONNREFUSED");
+    return new Response("{}");
+  });
+  assert.equal(await waking.ready(), true);
+  assert.equal(asked, 3);
+  await assert.rejects(waking.ready(AbortSignal.abort()));
+});
+
+test("a restarted browser is waited for and then opened; a lost page is said to be gone", async () => {
+  const { db, user } = await database();
+  const run = await childRun(db, user, BROWSER_AGENT);
+  const calls: string[] = [];
+  let up = false,
+    waits = 0;
+  const browser = new PublicBrowser(db, {
+    call: async (_u, _s, command) => {
+      calls.push(command.kind);
+      if (!up) throw new BrowserGone(false);
+      return { ok: true, result: { url: "https://example.com/" } };
+    },
+    ready: async () => {
+      waits++;
+      return (up = true);
+    },
+  });
+  const opened: any = await browser.act(user, run, PAGE);
+  assert.equal(opened.url, "https://example.com/");
+  assert.match(opened.warning, /stopped and restarted/);
+  assert.deepEqual(calls, ["open", "open"]);
+  up = false;
+  await assert.rejects(
+    browser.act(user, run, parse({ kind: "read" })),
+    (error) => {
+      const said = toolError(error);
+      assert.equal(said.code, "BROWSER_STOPPED");
+      assert.match(said.message, /This command was not run/);
+      assert.match(said.message, /Open the page again/);
+      assert.doesNotMatch(said.message, /snapshot|cover the element/);
+      return true;
+    },
+  );
+  assert.deepEqual(calls, ["open", "open", "read"]);
+  assert.equal(waits, 2);
+  const down = new PublicBrowser(db, {
+    call: async () => {
+      throw new BrowserGone(false);
+    },
+    ready: async () => false,
+  });
+  await assert.rejects(down.act(user, run, PAGE), /did not come back/);
+});
+
+test("a command the browser died under is reported as uncertain and never sent again", async () => {
+  const { db, user } = await database();
+  const run = await childRun(db, user, BROWSER_AGENT);
+  let calls = 0;
+  const cut = new PublicBrowser(db, {
+    call: async () => {
+      calls++;
+      throw new BrowserGone(true);
+    },
+    ready: async () => assert.fail("nothing to wait for"),
+  });
+  await assert.rejects(
+    cut.act(user, run, PAGE),
+    /may or may not have run, and it was not repeated/,
+  );
+  assert.equal(calls, 1);
+  // What the service saw itself, with the cause it could observe.
+  const said = async (reply: Record<string, unknown>) => {
+    const browser = new PublicBrowser(db, {
+      call: async () => ({ ok: false, error: "x", ...reply }),
+    });
+    return browser.act(user, run, PAGE).then(() => assert.fail(), toolError);
+  };
+  const memory = await said({ stopped: { memory: true, ran: true } });
+  assert.equal(memory.code, "BROWSER_STOPPED");
+  assert.match(memory.message, /ran out of memory and was stopped/);
+  const unknown = await said({ stopped: { memory: false, ran: false } });
+  assert.match(unknown.message, /did not see why/);
+  assert.match((await said({ noPage: true })).message, /No page is open/);
 });
 
 test("a refused command reaches the agent as its reason, and release never throws", async () => {
