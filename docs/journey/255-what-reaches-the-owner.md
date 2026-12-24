@@ -76,6 +76,8 @@ The self-test stores a synthetic secret and has a command notify, wake and print
   - A send that fails partway through a long reply still leaves the whole reply marked as sent.
 - **Closed separately.** The review also found that the arguments of a `chief tool` call were stored without redaction, which was so before this change. PR 616 fixed that ([journal 244](244-a-secret-store-in-chiefs-home.md)).
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: three answers, of 841, 1,215 and 1,674 characters, were each delivered as one message with no view buttons (n = 3). All three were under the old 1,800-character cut, so a reply that would have been cut before has not been seen yet. The sign-in button and the recording of script messages were not exercised. The points in [follow-up](#follow-up-and-next-iteration) remain.
+
 ## Follow-up and next iteration
 
 - **Whole replies:** in `telegram.delivered`, `messages` equals `legacyChunks` plus canvas messages. Watch whether questions at the end of long replies get answers.
