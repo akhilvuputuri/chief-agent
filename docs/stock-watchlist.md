@@ -48,6 +48,8 @@ change the watchlist, matching the routine-management boundary.
 
   > **Update, 23 December 2026 ([journal 256](journey/256-watches-that-could-not-fire.md)):** until now `/quote` was asked for one-minute bars, so its `previous_close` was the close one minute earlier, and only a fall within a single minute could have reached a threshold. The request now uses the provider's default daily interval, which makes `previous_close` the previous trading day's close. Pre-market prices are compared with the close of the last completed session. Not yet confirmed on live quotes.
 
+  > **Update, 25 December 2026 ([journal 263](journey/263-first-day-evidence.md)):** on the first day live, the first poll at the open very likely read the previous session's daily bar, so it compared yesterday's close with the close before it. A regular quote whose daily bar is dated before today at the exchange is now recorded as `stale` ("daily bar is the previous session's") and is not evaluated.
+
 - **Session gate**: trading sessions come from a built-in US market calendar
   (`src/market-calendar.ts`, America/New_York) — the provider's
   `/exchange_schedule` endpoint is Ultra-tier at 100 credits/call, which the
@@ -122,6 +124,9 @@ Singapore time" (migration 020, [journal 39](journey/39-watch-monitoring-window.
   which is logged as `stale`. On the first poll after a gate, that result is
   retried after 15 minutes instead of waiting the whole interval, once per
   opening.
+
+  > **Update, 25 December 2026 ([journal 263](journey/263-first-day-evidence.md)):** a fresh quote on the previous session's daily bar is retried every 15 minutes until the bar is today's. "Once per opening" still holds for a quote that is itself old.
+
 - Gated checks (market closed or outside the window) no longer consume the
   poll cursor, so with a 60-minute cadence the first check happens at the open
   rather than up to an hour later. The gate is logged once per transition and

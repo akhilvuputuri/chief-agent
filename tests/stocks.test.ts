@@ -130,7 +130,8 @@ async function fixture(now: Date) {
   const observations = async (itemId: string) =>
     (
       await db.query(
-        "SELECT * FROM stock_observations WHERE item_id=$1 ORDER BY observed_at",
+        // By id: PGlite's clock counts milliseconds, so two rows can share an observed_at.
+        "SELECT * FROM stock_observations WHERE item_id=$1 ORDER BY id",
         [itemId],
       )
     ).rows;
@@ -2059,6 +2060,103 @@ test("at the open a stale previous-session quote is retried after 15 minutes, no
     f.setNow(new Date("2026-01-15T16:00:00Z"));
     await f.monitor.tick();
     assert.equal(f.provider.calls.quotes, 3);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("at the open a fresh quote on the previous session's daily bar is not evaluated and is retried until the bar is today's", async () => {
+  const f = await fixture(new Date("2026-01-15T14:10:00Z")); // 09:10 ET, closed
+  try {
+    const itemId = await f.add(5);
+    await f.tools.call("a", f.run, {
+      operation: "watchlist_settings",
+      pollMinutes: 60,
+    });
+    await f.monitor.tick(); // gated: market closed
+    // /quote rows as the provider sends them: last_quote_at is the last one-minute candle,
+    // datetime the date of the daily bar that close and previous_close describe.
+    const row = (at: string, over: object) =>
+      f.provider.quotes_.set(
+        `${MIC}:ACME`,
+        rowToQuote({
+          symbol: "ACME",
+          currency: "USD",
+          is_market_open: true,
+          last_quote_at: Date.parse(at) / 1000,
+          ...over,
+        }),
+      );
+    // The stock fell 10% yesterday (100 to 90).
+    const yesterday = {
+      datetime: "2026-01-14",
+      close: "90",
+      previous_close: "100",
+      percent_change: "-10",
+    };
+    for (const [at, polls] of [
+      ["2026-01-15T14:30:00Z", 1], // 09:30 ET, the open
+      ["2026-01-15T14:45:00Z", 2],
+    ] as const) {
+      f.setNow(new Date(at));
+      row(at, yesterday);
+      await f.monitor.tick();
+      assert.equal(f.provider.calls.quotes, polls);
+      const last = (await f.observations(itemId)).at(-1)!;
+      assert.equal(last.decision, "stale");
+      assert.equal(last.detail.reason, "daily bar is the previous session's");
+      assert.equal(last.detail.barDate, "2026-01-14");
+      assert.equal(last.detail.ageMinutes, 0);
+      assert.equal((await f.alerts(itemId)).length, 0);
+    }
+    // Today's bar: 1% below yesterday's close. Yesterday's fall is not reported as today's.
+    f.setNow(new Date("2026-01-15T15:00:00Z"));
+    row("2026-01-15T15:00:00Z", {
+      datetime: "2026-01-15",
+      close: "89.1",
+      previous_close: "90",
+      percent_change: "-1",
+    });
+    await f.monitor.tick();
+    assert.equal(f.provider.calls.quotes, 3);
+    const last = (await f.observations(itemId)).at(-1)!;
+    assert.equal(last.decision, "below_threshold");
+    assert.equal(Number(last.prev_close), 90);
+    assert.equal((await f.alerts(itemId)).length, 0);
+    // Once evaluated, the ordinary interval applies again.
+    f.setNow(new Date("2026-01-15T15:15:00Z"));
+    await f.monitor.tick();
+    assert.equal(f.provider.calls.quotes, 3);
+    // A real fall today still alerts, for today.
+    f.setNow(new Date("2026-01-15T16:00:00Z"));
+    row("2026-01-15T16:00:00Z", {
+      datetime: "2026-01-15",
+      close: "80",
+      previous_close: "90",
+      percent_change: "-11.11",
+    });
+    await f.monitor.tick();
+    const alerts = await f.alerts(itemId);
+    assert.equal(alerts.length, 1);
+    assert.match(alerts[0].payload.reply, /down 11\.1% today/);
+  } finally {
+    await f.pg.close();
+  }
+});
+
+test("the latest observation is the last one written when two share a timestamp", async () => {
+  const f = await fixture(new Date("2026-01-15T14:10:00Z"));
+  try {
+    const itemId = await f.add(5);
+    for (const decision of ["market_closed", "stale"])
+      await f.db.query(
+        "INSERT INTO stock_observations(user_id,item_id,decision,observed_at) VALUES('a',$1,$2,'2026-01-15T14:30:00Z')",
+        [itemId, decision],
+      );
+    const list = await f.tools.call("a", f.run, {
+      operation: "watchlist_list",
+    });
+    assert.match(JSON.stringify(list), /"decision":"stale"/);
   } finally {
     await f.pg.close();
   }
