@@ -3,6 +3,8 @@
 Work date(s): 2026-12-24. Written/revised: 2026-12-24.
 Status: tested, not released. Nothing here has been seen on a real phone.
 
+> **Update, 25 December 2026 ([release closure](#release-closure--25-december-2026)):** released on 24 December (UTC) in `373dda24` (PR 622). Still not seen on a real phone.
+
 ## User-visible problem and preceding iteration
 
 Two gaps in the Telegram chat:
@@ -55,6 +57,17 @@ Tested with a scripted model and the stand-in Telegram:
 The interval runs on the test clock. The stand-in does not know how a Telegram app displays any of this.
 
 **Not measured:** whether the owner finds the wait better. The wait itself is unchanged, apart from no longer awaiting the first typing call.
+
+### Release closure — 25 December 2026
+
+- **Merge.** [PR 622](https://github.com/akhilvuputuri/chief-agent/pull/622) was merged as `373dda24`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave REQUEST CHANGES on an earlier head: a card whose outcome was not known yet could lose its only **Check status** button (described above), and one sentence of this entry did not belong in a public file. It then gave APPROVE on the merged head `92b9e754`, with no blocking finding.
+- **Release.** Run 51624137558 deployed `373dda24`; it finished at 16:25 UTC on 24 December.
+- **Host.** Reported by the operator session, which read the host shortly after the release finished: the release identifier was `373dda24`, the gateway was healthy, and there were no error-level log lines in the first minute.
+- **Not yet seen or measured.** Nothing here has been seen on a real phone: neither how Telegram shows the typing indicator nor the edited cards. To check later: the two points for the owner in [follow-up](#follow-up-and-next-iteration), and that `calendar.card_settle_failed` and `calendar.card_read_failed` lines are rare.
+- **Known, not built** (from the builder):
+  - A slow attachment in one topic, overtaken by a message in another, may briefly show typing in the wrong topic.
+  - Library, watch, IBKR and coding cards do not show their outcome the way calendar cards now do.
 
 ## Follow-up and next iteration
 

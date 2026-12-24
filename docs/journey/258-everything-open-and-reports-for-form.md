@@ -83,6 +83,8 @@ One report also cited an approval ID as a ref "not found". The review took it fo
 - **Known, not built** (from the review): a quote with no ID that is short enough to match several calls takes the earliest one, which may be the wrong one; a card that has expired can still be described as waiting for the owner on an `awaiting_approval` task.
 - **Known, not built:** `blockedWatches` does not compare revisions. Confirming a revision of a watch while its investigation is queued or running pauses that task, which then blocks the revised watch. The watch is shown with the offer to continue, which `/continue` refuses; cancelling works.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). `open_loops` was not exercised: no turn called it that day. One helper report was refused for the length of a field, a kind of refusal this entry did not cover; [journal 263](263-first-day-evidence.md) removes it. The comparison in [follow-up](#follow-up-and-next-iteration) remains.
+
 ## Follow-up and next iteration
 
 - After release, count failed `agent_report` calls per helper in `runtime_calls` (8 across 14 helpers before), and compare what `open_loops` returns with what the owner is told in the morning and evening turns.

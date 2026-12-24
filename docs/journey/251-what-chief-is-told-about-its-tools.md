@@ -73,6 +73,8 @@ Not measured: whether Chief describes itself correctly, how often it now saves o
 - **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So the direct calendar and reminder tools, saving to memory in the turn and Chief scheduling its own follow-ups have not been seen in production. To check later: the list in [follow-up](#follow-up-and-next-iteration). Expect one rewrite of the prompt cache, because the tool definitions changed.
 - **Known, not built:** the `calendar` helper has no work left but is still in the catalogue, so Chief could still delegate to it.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Not exercised: no turn that day used the direct calendar or reminder tools or saved to memory. Whether Chief scheduled a follow-up of its own was not part of the reading. All of it is still to be measured, from the list in [follow-up](#follow-up-and-next-iteration).
+
 ## Follow-up and next iteration
 
 Measure in the weekly review after release:

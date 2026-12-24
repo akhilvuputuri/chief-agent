@@ -3,6 +3,8 @@
 Work date(s): 2026-12-25. Written/revised: 2026-12-25.
 Status: tested; not yet reviewed, merged or released. No migration and no Compose change, so an ordinary release can deploy it.
 
+> **Update, 25 December 2026 ([release closure](#release-closure--25-december-2026)):** reviewed, merged and released on 24 December (UTC) in `c2edc261` (PR 624). No market open has been read on it yet.
+
 ## User-visible problem and preceding iteration
 
 Ten fixes from a review of use went live on 23 December 2026 (journals 251 to 260). The next day, the first real day of use after them, showed two faults:
@@ -72,6 +74,16 @@ Tested with invented fixtures; each new test fails on the previous code:
 - Two observations with the same time: the later one is the latest.
 
 Not measured: when the provider's daily bar changes after the open, whether helpers write longer reports without the limits, and whether the new wording makes a real helper correct its report.
+
+### Release closure — 25 December 2026
+
+- **Merge.** [PR 624](https://github.com/akhilvuputuri/chief-agent/pull/624) was merged as `c2edc261`. An ordinary release: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and running no tests) gave APPROVE on the merged head `80ef4bab`, with no blocking finding. This closes the "pending" above.
+- **Release.** Run 51625297150 deployed `c2edc261`; it finished at 16:32 UTC on 24 December.
+- **Host.** Reported by the operator session, which read the host shortly after the release finished: the release identifier was `c2edc261`, the gateway was healthy, and there were no error-level log lines in the first minute.
+- **Not yet measured.** No market open has been read on the new code, and no helper report either. To check later: the points in [follow-up](#follow-up-and-next-iteration).
+- **Still unproven.** The mechanism of the stock fault stays very likely, not proven. The fix assumes that the stale bar carries the previous session's date. No bar date was recorded on 24 December, and rows that are evaluated still do not record it. If the provider sends today's date with yesterday's values, the fault remains.
+- **Correction** (from the review). "Nothing downstream needs them" above was not quite true when written. Alignment prose and quotes are copied into a column with a 262,144-byte check (`db/015_preparation_chain.sql`), so many long linked reports could make a preparation save fail. The old limits allowed that in theory too. Not changed.
 
 ## Follow-up and next iteration
 

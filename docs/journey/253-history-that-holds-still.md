@@ -121,6 +121,8 @@ GROUP BY 1 ORDER BY 1;
 - **Not yet measured.** No owner conversation turn had happened on it by about 17:30 UTC on 23 December. So cache reads, the start of the history and `turn.redirect` have not been seen in production. To check later: [the queries above](#how-to-measure-it-after-release), with the release time set to 17:17 UTC on 23 December (01:17 on 24 December in Singapore), not the placeholder in the second query. Whether the provider's lookback reaches the earlier cache entry can only be seen there.
 - **Known, not built** (from the review): if a request is so large, near 1.08 million characters, that the headroom check forces older history out, those exchanges are in neither the window nor the index.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: the start of the history moved on each of the three turns (n = 3). All three began cold, and a cold turn is meant to cut back, so this is the designed behaviour. There was no warm turn, so nothing yet shows whether the start holds or the cache is read. [The queries above](#how-to-measure-it-after-release) remain to be run on warm turns.
+
 ## Follow-up and next iteration
 
 - The first turn after release writes the whole conversation once, because every earlier owner message gains its opening line.

@@ -69,6 +69,8 @@ Not measured: whether `last_quote_at` stays as fresh on the live plan at the dai
   - Extended-hours quotes are now sent with the daily interval, but the provider documents that option only for intervals of 1 to 30 minutes. Resolve this before extended hours, off in production, are turned on.
   - A one-time schedule slot that falls due while its watch is blocked is not saved. The only watch in production runs on an interval.
 
+> **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: all 11 checks of the blocked watch since the release recorded the blocked outcome. The stock fix was half achieved: the changes seen at the second poll looked right, but at the open the watch very likely still compared the previous session's figures. [Journal 263](263-first-day-evidence.md) has the evidence and the fix, live in `c2edc261` (PR 624). Still to come from [follow-up](#follow-up-and-next-iteration): a previous close that holds for a whole trading day, and what happens when the block is cleared.
+
 ## Follow-up and next iteration
 
 After release:
