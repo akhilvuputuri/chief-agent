@@ -46,6 +46,8 @@ Chief currently returns assembled generations. The facade provides compatible SS
 
 > **Update, 24 December 2026 ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the Pi 1.11.0 runtime is live on the gateway's side in `5bd1a7ed`, and the worker image built from it, `sha256:b6d3fa25…`, is pinned together with the 5.6 coding models by a change that is tested and not yet released.
 
+> **Update, 24 December 2026 ([journal 246](journey/246-pi-1-11-and-the-5-6-coding-models.md#update-24-december-2026-the-second-step-is-live)):** the pin and the 5.6 coding models are live in `9f29830c`; the selected worker image is `sha256:b6d3fa25…`. No job has run on it yet.
+
 The only worker credential is its attempt-scoped capability. No OpenRouter or Anthropic key, GitHub App token, Telegram token or database credential enters the worker. It must load its Linux guard before reading bootstrap secrets. Command/search children receive stripped environments; generated commands cannot read the runtime environment/memory through proc. The immutable library/bridge is root-owned outside source.
 
 > **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** no Gemini key enters the worker either; on the Gemini route the capability is what Pi sends as its Google API key, and Google sees only the host's key.

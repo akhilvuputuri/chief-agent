@@ -5,6 +5,8 @@
 - **Next:** review and release; then the first real job on the 5.6 models is the first evidence of any of this against the real API.
 - **Kept:** `previousImages` lists `5c55ed31`, `537f6c79` and `90cb1dcc`; open jobs were on each on 23 December. Drop one only when the host shows no open job on it.
 
+> **Update, 24 December 2026 (released):** live in `9f29830c` (PR 613); the host shows the new image and the 5.6 models in the gateway's configuration and a healthy start. No job has started on the new image yet. Do not roll back with a plain revert; the forward steps are under "Rolling back" in [journal 246](docs/journey/246-pi-1-11-and-the-5-6-coding-models.md#update-24-december-2026-the-pin-and-the-56-models-second-step-tested-not-yet-released).
+
 # Pi 1.11.0 and the 5.6 coding models — first step tested, not yet released, 23 December 2026
 
 - **What ([journal 246](docs/journey/246-pi-1-11-and-the-5-6-coding-models.md)):** the coding runtime pins Pi 1.11.0, whose catalogue lists `claude-opus-5-6`, `claude-sonnet-5-6` and `gemini-helium`. No host behaviour changes.

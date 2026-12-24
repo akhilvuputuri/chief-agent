@@ -5,6 +5,8 @@ Status: the first of two steps is tested and not yet released: the coding runtim
 
 > **Update, 24 December 2026:** the first step is live in `5bd1a7ed` (PR 601); see the [release closure](#release-closure--2026-12-24). The second step is built and tested, not yet released: the worker image `sha256:b6d3fa25…` built from that commit is pinned, and the coding configuration names Claude Sonnet 5.6 and Opus 5.6. Until it is released, new jobs still start on `sha256:5c55ed31…` with the 5.5 models. No coding job has called a 5.6 model.
 
+> **Update, 24 December 2026:** the second step is live in `9f29830c` (PR 613): new coding jobs start on the worker image `sha256:b6d3fa25…` with Claude Sonnet 5.6 as coder and Opus 5.6 as reviewer. No job has started on it yet, so no coding job has called a 5.6 model, run on Pi 1.11.0 or written a 1-hour cache breakpoint.
+
 ## User-visible problem and preceding iteration
 
 Anthropic released Claude Opus 5.6 and Claude Sonnet 5.6 on 21 December 2026, and Google released Gemini Helium on 18 December. On 23 December the owner asked for Chief's models to move to the latest releases. The gateway's side (the model policy, the main model and the stand-ins) is a separate change; this entry is the coding side.
@@ -109,7 +111,21 @@ Run on 23 December 2026 on a Mac with Node 22.23.4, with the project's Python en
 - **Independent review (a separate Claude Opus session that reported its model as Claude Opus 5.6, 24 December 2026).** The first head, `771e46e9`, was approved with no required fix; on the next, `3a05cbe8`, it asked for one correction to this paragraph, which had claimed more than it confirmed. The reviewer confirmed the build run, the digest in its log and the image's registry metadata, that both configuration files agree and `previousImages` is the earlier image followed by the two listed before, that the set of accepted images only grows so no job state that passed the startup check before can fail it now, that both 5.6 slugs resolve, fit the price ceilings and the output limits, and that with this configuration a new job gets the new image and the configured models together, and that `upgradeWorker` and the retired-image move keep a job's models, whose 5.5 ids the new image still lists. It ran no test suite and did not reach the host. It had four low findings. Three were taken: the test's comment claimed more than the test checks; this entry had no rollback note; and it left out the five jobs on older images, the two exceptions to a job keeping its image, and that the whole check ran before a rebase. The fourth predates this change and is left as a follow-up: `coding_job_update` accepts a 5.6 model for a job on an older image when `upgradeWorker` is not passed with it, and the worker then refuses the model.
 - **Not verified by anyone:** the host's job states and the absence of a stored model choice are this session's read; the contents of the image were not inspected.
 
+#### Update, 24 December 2026: the second step is live
+
+[PR 613](https://github.com/akhilvuputuri/chief-agent/pull/613) merged as `9f29830c` on 23 December 2026 at 17:10 UTC, at the head the independent reviewer approved, `5f51cf54`, with CI green on that head (run 51389546948). As with PR 601, the owner approved the merge in another session, which carried it out. Main's `checks` run 51390888611 and `release` run 51391984055 succeeded, and `kite run release:status` reports the exact commit deployed with startup health passing at 17:17 UTC. An ordinary release: no database or Compose change.
+
+- **Review, in full.** The reviewer approved `771e46e9`, asked for one correction to this entry on `3a05cbe8`, approved `f921a0f6`, and approved the two rebased heads `ec8a98f4` and `5f51cf54` after main moved under the change twice more.
+- **Read on the host, 23 December between 17:17 and 17:24 UTC, without changing anything:**
+  - The release file names `9f29830c`, and the gateway container was healthy about a minute after its restart, with no error-level line in its log since the start. It started, so the coding sandbox's startup check passed with the new configuration.
+  - In the gateway container, `config/coding-pi.json` names `sha256:b6d3fa25…`, `anthropic/claude-sonnet-5.6` and `anthropic/claude-opus-5.6`, and `config/boxes.json` names that image with `5c55ed31`, `537f6c79` and `90cb1dcc` as previous images.
+  - There is still no stored model choice.
+  - One coding job, created at 16:09 UTC on `5c55ed31` with the 5.5 models, was running during the release. Its model calls stopped between 17:16 and 17:19 UTC, the minutes around the gateway's restart, and resumed at 17:20 with no refused request recorded; at 17:24 it was running in its review stage, on its own image and models, with the gateway healthy and still no error line.
+- **Not established by this release:** anything about a 5.6 coding call. No job has started since the release, so the new image, Pi 1.11.0 in a box, the 5.6 models and the 1-hour cache are all untried. The list under "Not verified" stands, and the first job's record is the first evidence.
+
 ## Deployment status
+
+> **Update, 24 December 2026:** all three steps below are done. The first is live in `5bd1a7ed`, the image is `sha256:b6d3fa25…`, and the pin and the models are live in `9f29830c`; see the release closure above.
 
 Not released. In order:
 
