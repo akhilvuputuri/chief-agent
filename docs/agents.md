@@ -114,6 +114,8 @@ A package chooses one of the host's contracts. It cannot add its own validation 
 
 > **Update, 24 December 2026 ([journal 260](journey/260-small-faults-the-reviews-left.md)):** a quote with a wrong `sourceId` that is in what a `public_browser` call returned is still refused, but the message now says it is there and needs the `sourceId` that read returned. Before, it said the quote was in no other call.
 
+> **Update, 25 December 2026 ([journal 263](journey/263-first-day-evidence.md)):** report fields and lists have no length limits, so "up to 12 findings" above and "the quote limit" under [report checks](#report-checks) no longer apply; the 300 and 600 character rules for quotes with left-out words do. An `agent_run` result reaches the coordinator whole, where it was cut above 12,000 characters. A report refused by its schema, or by the media or alignment checks, is now also `retryable: true` and says that it was not recorded and must be sent again.
+
 - **`public-research/v1`**. One result per target with source-quoted evidence ([research specialist](research-specialist.md)).
 - **`media/v1`**. Facts per image or document with page or region references; image extractions are stored and reused ([media specialist](media-specialist.md)). Media agents may only read stored sources.
 

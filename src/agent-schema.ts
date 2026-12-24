@@ -27,30 +27,32 @@ const citedId = z.preprocess((value) => {
   return ids?.length === 1 ? ids[0]!.toLowerCase() : value;
 }, z.string().uuid());
 
-/** findings/v1: the general report contract any plugin agent can use. */
+/**
+ * findings/v1: the general report contract any plugin agent can use. It sets no length limits:
+ * they refuse a correct report, and nothing downstream needs one (journal 263).
+ */
 export const agentReport = z
   .object({
     operation: z.literal("agent_report"),
     status: z.enum(["complete", "partial", "blocked"]),
-    summary: z.string().min(1).max(3000),
+    summary: z.string().min(1),
     findings: z
       .array(
         z
           .object({
-            text: z.string().min(1).max(600),
+            text: z.string().min(1),
             sourceId: citedId.optional(),
-            quote: z.string().min(1).max(300).optional(),
+            quote: z.string().min(1).optional(),
             observationId: citedId.optional(),
           })
           .strict(),
       )
-      .max(12)
       // A summary with nothing to list under it is a whole report.
       .default([]),
     /** IDs of records this agent created, changed or relied on, exactly as its tools returned them. */
-    refs: z.array(z.string().min(1).max(2000)).max(12),
+    refs: z.array(z.string().min(1)),
     /** A question only the owner can answer; the coordinator asks it. */
-    needsOwner: z.string().max(600).optional(),
+    needsOwner: z.string().optional(),
   })
   .strict();
 export type AgentReport = z.infer<typeof agentReport>;

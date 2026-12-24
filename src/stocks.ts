@@ -129,7 +129,7 @@ export class WatchlistTools {
              FROM stock_alerts al WHERE al.item_id=i.id ORDER BY al.created_at DESC LIMIT 1) AS alert,
           (SELECT jsonb_build_object('decision',o.decision,'at',o.observed_at,'price',o.price,'prevClose',o.prev_close,
               'changePct',o.change_pct,'marketState',o.market_state,'detail',o.detail)
-             FROM stock_observations o WHERE o.item_id=i.id ORDER BY o.observed_at DESC LIMIT 1) AS last_observation
+             FROM stock_observations o WHERE o.item_id=i.id ORDER BY o.observed_at DESC,o.id DESC LIMIT 1) AS last_observation
          FROM watchlist_items i WHERE i.user_id=$1 ORDER BY i.symbol LIMIT 50`,
         [user],
       )
@@ -520,7 +520,7 @@ export class StockMonitor {
     );
     await this.db.query(
       `DELETE FROM stock_observations WHERE item_id=$1 AND id NOT IN
-       (SELECT id FROM stock_observations WHERE item_id=$1 ORDER BY observed_at DESC LIMIT ${OBSERVATION_KEEP})`,
+       (SELECT id FROM stock_observations WHERE item_id=$1 ORDER BY observed_at DESC,id DESC LIMIT ${OBSERVATION_KEEP})`,
       [item.id],
     );
   }
@@ -535,7 +535,7 @@ export class StockMonitor {
     if (this.gated.get(item.id) === decision) return;
     const last = (
       await this.db.query(
-        "SELECT decision FROM stock_observations WHERE item_id=$1 ORDER BY observed_at DESC LIMIT 1",
+        "SELECT decision FROM stock_observations WHERE item_id=$1 ORDER BY observed_at DESC,id DESC LIMIT 1",
         [item.id],
       )
     ).rows[0];
@@ -837,7 +837,13 @@ export class StockMonitor {
                 continue;
               }
               const age = now.getTime() - basisTime.getTime();
-              if (age > freshnessMs || age < -5 * 60000) {
+              const outOfDate = age > freshnessMs || age < -5 * 60000;
+              // `quoteTime` is the last one-minute candle's, so it is fresh at the open while
+              // the daily bar, which gives the price and the previous close, can still be the
+              // previous session's: yesterday's move, not today's (journal 263).
+              const previousSession =
+                !wantExtendedQuote && !!q.tradingDate && q.tradingDate < date;
+              if (outOfDate || previousSession) {
                 await this.observe(item, "stale", {
                   quote: q,
                   marketState: basisLabel,
@@ -845,13 +851,19 @@ export class StockMonitor {
                     ageMinutes: Math.round(age / 60000),
                     ...(wantExtendedQuote
                       ? { reason: "extended quote stale" }
-                      : {}),
+                      : previousSession
+                        ? {
+                            reason: "daily bar is the previous session's",
+                            barDate: q.tradingDate,
+                          }
+                        : {}),
                   },
                 });
                 // At the open a delayed feed can still return the previous
                 // session's quote: check again in 15 minutes instead of
-                // spending the whole interval (once per opening).
-                if (item.firstAfterGate && item.eff_poll > 15)
+                // spending the whole interval. An old quote gets this once per opening; a
+                // fresh one on the previous session's bar gets it until the bar is today's.
+                if ((item.firstAfterGate || !outOfDate) && item.eff_poll > 15)
                   await this.db.query(
                     "UPDATE watchlist_items SET last_polled_at=$2 WHERE id=$1",
                     [
