@@ -1,3 +1,7 @@
+# A PR waiting for the owner no longer stops on one failed read — released, 24 December 2026
+
+[Journal 264](journey/264-park-on-failing-reads.md). [PR 623](https://github.com/akhilvuputuri/chief-agent/pull/623) merged as `39da00fd` after an independent review of its exact head and green checks, and the automatic release finished at 16:38 UTC on 24 December. Checked on the host: the release file names `39da00fd`, the gateway is healthy, and the running code has the new failure log line. Not yet seen in use: no PR job has had a failed read since the release. The job behind PR 620 was parked before the fix and stays parked until the owner asks Chief to continue it; the fix does not move it.
+
 # A PR waiting for the owner no longer stops on one failed read — built, not yet released, 24 December 2026
 
 [Journal 264](journey/264-park-on-failing-reads.md). On 24 December a coding job that had waited overnight at the owner's Merge card (PR 620) was moved to `manual_review` with "GitHub evidence is incomplete…", with nothing changed on GitHub. Read in the code: the read-failure stop counted from when the wait began, not from when reads began to fail, so the first error after an hour of waiting parked the job. Which error it was is unknown, because it was not logged.

@@ -52,3 +52,10 @@ Revert the commit; there is no migration. The record's schema is strict, so the 
 ## Follow-up
 
 - After release, the next `coding.automation_failed` line on the host says what kind of error a PR job meets while it waits; the job's `failing.error` gives the message.
+
+## Update, 24 December 2026: released
+
+- **Measured.** [PR 623](https://github.com/akhilvuputuri/chief-agent/pull/623) merged as `39da00fd`; an independent reviewer approved the exact merged head with no blocking finding and the checks were green. The automatic release finished at 16:38 UTC. On the host the release file names `39da00fd`, the gateway is healthy and the running code contains the `coding.automation_failed` line.
+- **Not measured.** No PR job has had a failed read since the release, so neither the new log line nor the new one-hour count has been seen in production.
+- **Unchanged by this.** The job that was parked on 24 December was parked before the fix. It stays parked until the owner asks Chief to continue it; a parked job does not read new comments on its PR.
+- **Why 264.** Two other entries took 262 and 263 on main while this one was in review, and an open PR holds 261.
