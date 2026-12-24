@@ -38,7 +38,7 @@ const record = z
     /** When a Pi PR's current wait for CI, mergeability or threads began (one notice per wait). */
     waitingFor: z.string().optional(),
     /**
-     * When the current run of failed ticks began, and the latest error, scrubbed (journal 262).
+     * When the current run of failed ticks began, and the latest error, scrubbed (journal 263).
      * Cleared when a tick finishes without an error. The read-failure stop measures this, not
      * `waitingSince`, which is when the wait for CI or for the owner's tap began.
      */
@@ -816,7 +816,7 @@ export class CodingAutomation {
         }
         // A Pi PR waits, polling, however long it takes (journal 193); the summary says what for.
         // Its wait time restarts with each successful reading. The read-error stop measures its
-        // own failure time, `failing.since` (journal 262). The legacy squad keeps its one-hour stop.
+        // own failure time, `failing.since` (journal 263). The legacy squad keeps its one-hour stop.
         if (
           !ownerMerge &&
           this.now().getTime() - Date.parse(d.waitingSince) > 3600000
@@ -997,7 +997,7 @@ export class CodingAutomation {
         const reading = !refused && j.stage !== "merging";
         // An hour of failed ticks parks the job, counted from the first failure since the last
         // tick that finished. `waitingSince` is when the current wait began, so it once parked
-        // a job on its first failed read after an hour at the Merge card (journal 262).
+        // a job on its first failed read after an hour at the Merge card (journal 263).
         if (reading && data)
           data.failing = {
             since: data.failing?.since ?? this.now().toISOString(),
