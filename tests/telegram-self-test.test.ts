@@ -620,7 +620,87 @@ test("self-test: Chief drafts a calendar event itself, and only the owner's tap 
       w.created.map((e) => e.title),
       ["Synthetic day off"],
     );
-    assert.match(tg.owner.sees().at(-1)!.text, /Calendar event created/);
+    assert.match(
+      tg.owner.sees().at(-1)!.text,
+      /^Calendar event created\.\n\nSynthetic day off\nTue, 4 Mar 2031, all day/,
+    );
+    assert.deepEqual(tg.fake.unknown, []);
+  } finally {
+    await w.close();
+  }
+});
+
+test("self-test: a decided calendar card says what was decided and can no longer be tapped", async () => {
+  const titles = ["Synthetic lunch", "Synthetic call", "Synthetic walk"];
+  const w = await world(
+    scripted([
+      ...titles.map((title) =>
+        call("calendar_draft", {
+          title,
+          start: "2031-03-04T12:00:00+08:00",
+          end: "2031-03-04T13:00:00+08:00",
+        }),
+      ),
+      say("Three drafts are waiting for your approval."),
+    ]) as any,
+    undefined,
+    { telegram: true, calendar: true },
+  );
+  try {
+    const tg = w.telegram!;
+    await w.ask("Draft lunch, a call and a walk on 4 March 2031.");
+    const card = (title: string) =>
+      tg.owner
+        .sees()
+        .find((s) => s.text.includes(title) && /Timezone:/.test(s.text))!;
+    for (const [title, button, outcome, confirmation] of [
+      [
+        titles[0]!,
+        "Approve event",
+        /^Approved\. Event created\.\n\nSynthetic lunch\nStart: /,
+        /^Calendar event created\./,
+      ],
+      [
+        titles[1]!,
+        "Decline",
+        /^Declined\. No event was created\.\n\nSynthetic call\nStart: /,
+        /^Draft declined\. No event was created\./,
+      ],
+      [
+        titles[2]!,
+        "Approve event",
+        /^Expired\. No event was created\.\n\nSynthetic walk\nStart: /,
+        /^This card expired before you decided, so no event was created\./,
+      ],
+    ] as const) {
+      if (title === titles[2])
+        await w.db.query(
+          "UPDATE approvals SET expires_at=now()-interval '1 minute' WHERE payload->'draft'->>'title'=$1",
+          [title],
+        );
+      const before = { ...card(title) };
+      assert.match(before.text, /^Create calendar event\?/);
+      await tg.tap(before, button);
+      const after = { ...card(title) };
+      assert.equal(after.messageId, before.messageId);
+      assert.match(after.text, outcome);
+      assert.doesNotMatch(after.text, /\?|Approve these exact details/);
+      assert.deepEqual(after.buttons, []);
+      const said = tg.owner.sees().at(-1)!.text;
+      assert.match(said, confirmation);
+      assert.ok(said.includes(`\n\n${title}\nTue, 4 Mar 2031, 12:00`), said);
+      // A tap from a phone still showing the old card changes nothing.
+      const created = w.created.length;
+      for (const label of ["Approve event", "Decline"])
+        await tg.tap(before, label);
+      assert.deepEqual(card(title).text, after.text);
+      assert.deepEqual(card(title).buttons, []);
+      assert.equal(w.created.length, created);
+    }
+    assert.deepEqual(
+      w.created.map((e) => e.title),
+      [titles[0]],
+    );
     assert.deepEqual(tg.fake.unknown, []);
   } finally {
     await w.close();
