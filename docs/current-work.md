@@ -5,8 +5,8 @@
 
 First readings of the December fixes (measured by the operator session at about 16:10 UTC on 24 December, three owner turns that day):
 
-- As intended: effort was `medium` on 16 of 16 model calls ([252](journey/252-one-effort-reads-together-steps-finish.md)); no `decision.shadow` events ([259](journey/259-remove-shadow-and-picker.md)); three answers each arrived as one message ([255](journey/255-what-reaches-the-owner.md)); all 11 checks of the blocked watch were recorded as blocked ([256](journey/256-watches-that-could-not-fire.md)).
-- Nothing to read yet: warm cache reads, because all three turns began cold ([253](journey/253-history-that-holds-still.md)).
+- As intended: effort was `medium` on 16 of 16 model calls ([252](journey/252-one-effort-reads-together-steps-finish.md)); no `decision.shadow` events ([259](journey/259-remove-shadow-and-picker.md)); all 11 checks of the blocked watch were recorded as blocked ([256](journey/256-watches-that-could-not-fire.md)).
+- Nothing to read yet: warm cache reads, because all three turns began cold ([253](journey/253-history-that-holds-still.md)); and a long reply sent whole. The three answers each arrived as one message, but all were shorter than the old 1,800-character cut and would have arrived whole before it too ([255](journey/255-what-reaches-the-owner.md)).
 - Not exercised: direct calendar and reminder tools and saving to memory ([251](journey/251-what-chief-is-told-about-its-tools.md)), `open_loops` ([258](journey/258-everything-open-and-reports-for-form.md)), the sign-in button and recorded script messages.
 
 Next: the owner looks at typing and a calendar card on the phone; at the next market open, a `stale` row and then an evaluated one, with one previous close for the day; then warm turns for the cache.
@@ -14,12 +14,13 @@ Next: the owner looks at typing and a calendar card on the phone; at the next ma
 Waiting for the owner:
 
 - **PR 579** is being revived in slices, and slice 1 is live (PR 622). The order of the remaining slices, and whether to hold some features, are the owner's to decide.
-- **The public browser's memory** (measured on 24 December). The container was stopped by its own memory limit while loading one page and restarted; the turn then got "The browser did not answer" four times within one second. The limit is 640 MB with no swap, set on purpose so that it cannot slow the gateway or Postgres. The gathering browser has the same memory limit but may use up to 1,280 MB with swap. The fix is a Compose setting, so it needs the owner's decision.
-- **Photos** (observed on 24 December). The three turns that carried a photo each began with a helper that took 10 to 15 seconds to read it. Whether to change that is the owner's decision.
+- **The public browser's memory** (measured on 24 December by the operator session, from the host's kernel log and the container settings). The container was stopped by its own memory limit while loading one page, and restarted. The limit is 640 MB with no swap. The absence of swap is set on purpose, so that the browser goes first under memory pressure and does not slow the gateway or Postgres. The gathering browser has the same memory limit but may use up to 1,280 MB with swap. Any change to the limit would be a Compose change, which the normal release cannot deploy, so it needs the owner's decision.
+- **Photos** (observed on 24 December by the operator session, from read-only queries). The three turns that carried a photo each began with a helper that took 10 to 15 seconds to read it. Whether to change that is the owner's decision.
 
 Known and not built:
 
 - Alignment prose and quotes are copied into a column with a 262,144-byte check, so many long linked reports could make a preparation save fail (review of PR 624).
+- When the public browser was stopped for memory and restarted, the turn received "The browser did not answer" four times within one second, and nothing said what had happened. Telling the model that plainly is a code-side change that needs no Compose change.
 - Evaluated stock rows do not record the date of the daily bar (review of PR 624).
 - A slow attachment in one topic, overtaken by a message in another, may briefly show typing in the wrong topic (PR 622).
 - Library, watch, IBKR and coding cards do not yet show their outcome the way calendar cards do (PR 622).

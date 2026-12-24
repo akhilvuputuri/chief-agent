@@ -47,7 +47,7 @@ A review of two weeks of use (9–23 December 2026) produced a ranked list of fa
 - **Measured after release.** One thing, by a read-only query: the first check of the blocked watch recorded `blocked_by:<task id>`, where earlier checks had recorded `success` (n = 1).
 - **Not measured.** By about 17:30 UTC no owner conversation turn had happened since PR 608 went live, so fixed effort, cache reads, reads that run together, whole replies, the sign-in button, direct calendar tools and saving to memory in the turn have not been seen in production. The stock watch has only observations from outside its window. Each journal says what to check.
 - **To go back.** Revert the commit concerned; there is no migration to undo.
-- **Update, 25 December 2026.** First readings from a day with three owner turns are in journals 251, 252, 253, 255, 256, 258 and 259. The stock fix of PR 605 was half achieved; PR 624 above completes it, not yet confirmed at a market open.
+- **Update, 25 December 2026.** First readings from a day with three owner turns are in journals 251, 252, 253, 255, 256, 258 and 259. The stock fix of PR 605 was half achieved; PR 624 above is meant to complete it, not yet confirmed at a market open.
 
 ## Coding jobs on Claude Sonnet 5.6 and Opus 5.6, with the Pi 1.11.0 worker image (24 December 2026)
 

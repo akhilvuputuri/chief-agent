@@ -65,7 +65,7 @@ The interval runs on the test clock. The stand-in does not know how a Telegram a
 - **Release.** Run 51624137558 deployed `373dda24`; it finished at 16:25 UTC on 24 December.
 - **Host.** Reported by the operator session, which read the host shortly after the release finished: the release identifier was `373dda24`, the gateway was healthy, and there were no error-level log lines in the first minute.
 - **Not yet seen or measured.** Nothing here has been seen on a real phone: neither how Telegram shows the typing indicator nor the edited cards. To check later: the two points for the owner in [follow-up](#follow-up-and-next-iteration), and that `calendar.card_settle_failed` and `calendar.card_read_failed` lines are rare.
-- **Known, not built** (from the review and the builder):
+- **Known, not built** (from the builder):
   - A slow attachment in one topic, overtaken by a message in another, may briefly show typing in the wrong topic.
   - Library, watch, IBKR and coding cards do not show their outcome the way calendar cards now do.
 
