@@ -71,6 +71,8 @@ Not measured: whether `last_quote_at` stays as fresh on the live plan at the dai
 
 > **Update, 25 December 2026: first day in use.** Read by the operator session with read-only queries at about 16:10 UTC on 24 December, after a day with three owner turns (14:46 to 15:09 UTC). Measured: all 11 checks of the blocked watch since the release recorded the blocked outcome. The stock fix was half achieved: the changes seen at the second poll looked right, but at the open the watch very likely still compared the previous session's figures. [Journal 263](263-first-day-evidence.md) has the evidence and the fix, live in `c2edc261` (PR 624). Still to come from [follow-up](#follow-up-and-next-iteration): a previous close that holds for a whole trading day, and what happens when the block is cleared.
 
+> **Update, 25 December 2026: later reading.** Measured by the operator session with read-only queries: three more checks of the blocked watch recorded the blocked outcome. The market was closed on 25 December, so the change of [journal 263](263-first-day-evidence.md) has no reading yet.
+
 ## Follow-up and next iteration
 
 After release:

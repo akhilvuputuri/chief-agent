@@ -1,3 +1,22 @@
+# The browser says when it was stopped — gateway half live, browser image waiting, 25 December 2026
+
+[Journal 265](journey/265-the-browser-says-when-it-was-stopped.md), PR 627, live in `a3487724` since 17:05 UTC on 24 December. When the public browser is down, Chief now waits for it and is told that it was stopped. The other half is in the browser image, which the release does not update.
+
+Waiting for the owner:
+
+- **The operator refresh of the public browser image** (`scripts/refresh-public-browser.py` on the host). It needs the owner's go-ahead and has not been run. Until then a dead page still costs the 30-second timeout, a command with no page still runs on a blank one, and pages already left are still kept in memory. The daily timer refreshes by age (28 days), not by what changed. The running image is from 20 December at 21:18 UTC, so left alone it would be refreshed on 17 or 18 January 2027 at the earliest.
+- **The browser's memory headroom.** The options and their costs are in [journal 265](journey/265-the-browser-says-when-it-was-stopped.md#left-to-the-owner); none is done.
+
+Known and not built (review of PR 627):
+
+- `/cancel` does not interrupt the new wait for `file_merge`: up to about 33 seconds, where a refused connection used to fail at once.
+- `download` with a URL starts its own page, but after a restart it is not run and the model is told to open the page again.
+- The new error drops the original error's cause, and its "Memory is the usual reason" also reaches the signed-in gathering browser, where nothing supports it.
+
+Other readings of 25 December: the learner's first two nights ([journal 257](journey/257-the-learner-reads-what-was-said.md#release-closure--24-december-2026)) and three more blocked checks of the watch ([journal 256](journey/256-watches-that-could-not-fire.md#release-closure--24-december-2026)). The market was closed that day, so PR 624's stock change has no reading yet.
+
+Next: after the refresh, the checks in [journal 265](journey/265-the-browser-says-when-it-was-stopped.md#verification) at the next memory kill.
+
 # A PR waiting for the owner no longer stops on one failed read — released, 24 December 2026
 
 [Journal 264](journey/264-park-on-failing-reads.md). [PR 623](https://github.com/akhilvuputuri/chief-agent/pull/623) merged as `39da00fd` after an independent review of its exact head and green checks, and the automatic release finished at 16:38 UTC on 24 December. Checked on the host: the release file names `39da00fd`, the gateway is healthy, and the running code has the new failure log line. Not yet seen in use: no PR job has had a failed read since the release. The job behind PR 620 was parked before the fix and stays parked until the owner asks Chief to continue it; the fix does not move it.
@@ -25,6 +44,7 @@ Known and not built:
 
 - Alignment prose and quotes are copied into a column with a 262,144-byte check, so many long linked reports could make a preparation save fail (review of PR 624).
 - When the public browser was stopped for memory and restarted, the turn received "The browser did not answer" four times within one second, and nothing said what had happened. Telling the model that plainly is a code-side change that needs no Compose change.
+  > **Update, 25 December 2026 ([journal 265](journey/265-the-browser-says-when-it-was-stopped.md)):** built in PR 627. The gateway half is live; the rest waits for the browser image refresh.
 - Evaluated stock rows do not record the date of the daily bar (review of PR 624).
 - A slow attachment in one topic, overtaken by a message in another, may briefly show typing in the wrong topic (PR 622).
 - Library, watch, IBKR and coding cards do not yet show their outcome the way calendar cards do (PR 622).

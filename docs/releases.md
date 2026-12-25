@@ -1,3 +1,14 @@
+## The browser says when it was stopped: gateway half (24 December 2026)
+
+- **Change, live.** A browser call that cannot connect waits up to 30 seconds for the browser to be ready, and the result says that the browser was stopped and its open pages are gone. A command that may have run is never sent again. See [journal 265](journey/265-the-browser-says-when-it-was-stopped.md).
+- **Change, not live.** The browser service notices a dead page at once, refuses a command in a session with no page, and starts Chromium without the back-forward cache. These are in the browser image, which an ordinary release does not update.
+- **Why.** On 24 December the browser was stopped at its memory limit during a turn, and the model was told only that the page did not answer.
+- **Review.** Independent review (Claude Opus) gave APPROVE on the merged head `3b8e590e`. Hosted CI passed.
+- **Release.** [PR 627](https://github.com/akhilvuputuri/chief-agent/pull/627) merged as `a3487724`; an ordinary release, with no database or Compose change. Run 51630674376 deployed it and finished at 17:05 UTC. Reported by the operator session at about 22:08 UTC: the host's release identifier was `a3487724`, and the gateway and the public browser were healthy.
+- **Owed.** An operator run of `scripts/refresh-public-browser.py` on the host, with the owner's go-ahead. The scheduled refresh goes by the image's age, 28 days, and not by what changed. For the image of 20 December that means 17 or 18 January 2027 at the earliest.
+- **Not measured.** How the live half behaves in a real stop.
+- **To go back.** Revert the commit; there is no migration to undo.
+
 ## The stock watch at the open, and helper reports of any length (24 December 2026)
 
 - **Change.** A regular stock quote whose daily bar is from an earlier session is recorded as `stale` and not evaluated, and the watch asks again every 15 minutes until the bar is today's. The length and list limits are gone from helper reports, except those [journal 263](journey/263-first-day-evidence.md) names as kept, and the coordinator receives an `agent_run` result whole. A refused report tells the helper to send it again.

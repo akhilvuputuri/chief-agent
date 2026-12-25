@@ -3,6 +3,8 @@
 Work date: 2026-12-25. Written: 2026-12-25.
 Status: tested, not released. The gateway half ships with an ordinary release; the browser half is live only after the browser image is refreshed on the host.
 
+> **Update, 25 December 2026 ([release closure](#release-closure--25-december-2026)):** the gateway half is live since 24 December (UTC) in `a3487724` (PR 627). The browser-image half is not live: it waits for an operator to refresh the image on the host.
+
 ## User-visible problem
 
 On 24 December 2026, in one owner turn, Chief's own `browser` tool ([journal 204](204-email-search-redesign.md)) lost its browser and Chief was never told. It made six failing calls, one of them 30 seconds long, and answered without the pages. The limits involved were set in [journal 148](148-public-browser-agent.md).
@@ -73,3 +75,22 @@ One tab and one browser per run was already the rule, and sessions already close
 - If the container restarts, its log should say whether a failed cleanup was the reason.
 
 **Not measured:** whether production pages use less memory, how often kills happen, and how Chief acts on the new message.
+
+### Release closure — 25 December 2026
+
+- **Merge.** [PR 627](https://github.com/akhilvuputuri/chief-agent/pull/627) was merged as `a3487724`. An ordinary release for the gateway: no database or Compose change.
+- **Review.** Independent review (a Claude Opus subagent that did not write the change, reading by SHA and the hosted CI results and running no tests) gave APPROVE on the merged head `3b8e590e`, with no blocking finding. Hosted CI passed, and the review read in its log that the new probe step passed on its first run against the built image.
+- **Release.** Run 51630674376 deployed `a3487724`; it finished at 17:05 UTC on 24 December.
+- **Host.** Reported by the operator session, which read the host with read-only commands at about 22:08 UTC on 24 December: the release identifier was `a3487724`, and the gateway and the public browser container were healthy. The running browser image was created on 20 December 2026 at 21:18 UTC, before this change. The scheduled refresh ran at 21:17:32 UTC on 24 December and logged `not due`, at 4.0 days old.
+- **Live: the gateway half.** A call that cannot connect to the browser waits for it to be ready, and the result then says that the browser was stopped. By the code, a connection cut during a command also gets the truthful result.
+- **Not live: the browser-image half.** Until the image is refreshed:
+  - a dead page still costs the 30-second timeout;
+  - a command in a session with no page still runs on a blank one;
+  - pages already left are still kept in memory.
+- **What would bring it live.** An operator runs `scripts/refresh-public-browser.py` on the host, as [the public browser's guide](../public-browser.md#keeping-it-current) asks after any change to `src/public-browser/`. That needs the owner's go-ahead and has not been done. The daily timer does not look at what changed: it refreshes only an image that is at least 28 days old (`DUE_DAYS`). The image turns 28 days old at 21:18 UTC on 17 January 2027, and the daily run starts at a random time between 21:00 and 21:30 UTC, so the first run that could refresh it is that of 17 or 18 January 2027, or a later one if the host is busy.
+- **Not yet measured.** How the live half behaves in a real stop, and what is listed under "Not measured" [above](#verification). To check later: the points under "After release" there.
+- **Unresolved** (from the review): the back-forward cache flag was not checked against Chromium's source; a real memory kill by the kernel is untested; the cause of the restart after 58 seconds is unknown.
+- **Known, not built** (from the review):
+  - `/cancel` does not interrupt the new wait when the call is `file_merge`, which passes no cancel signal. It can last up to about 33 seconds, where a refused connection used to fail at once.
+  - `download` with a URL starts its own page, but it is not among the commands that run after a restart, so the model is told to open the page again.
+  - The new error drops the original error's cause. Its "Memory is the usual reason" also reaches the signed-in gathering browser, where nothing supports it.
