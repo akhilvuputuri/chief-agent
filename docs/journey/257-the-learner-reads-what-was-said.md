@@ -72,6 +72,14 @@ Not released. Pending: independent review, merge and the first nights under `lea
   - A next message that belongs to a task is bound under its own input and day. If that task is reviewed later, the same message could count as a second day toward a note becoming standing. In the export this shape occurred for 1 of 75 items, and that task was never reviewed.
   - No test covers a reversal that leaves out `changed`.
 
+> **Update, 25 December 2026: first two nights.** Measured by the operator session with read-only queries over the two nightly runs since the release (23 and 24 December, each at about 19:35 UTC):
+>
+> - No judged turn (0 of 12) and no learner input carried the "[Saved answer details:" pointer.
+> - No proposal was refused in either run.
+> - The judge returned "unclear" for 1 of 12 turns. The review of 9 to 23 December counted 9 of 63, 6 of them from the pointer. Twelve turns are too few to compare the rates.
+>
+> Still not measured: no note has been promoted yet, and no real reversal has been seen, so whether `changed` is set correctly is unknown.
+
 ## Follow-up and next iteration
 
 Facts already turned into notes stay notes until the learner next touches their key; no data was changed. A repaired note keeps only the messages its last revision held, so evidence dropped earlier is in the key's history but does not return by itself. The owner can restore a fact now by telling Chief to remember it, which saves it as the owner's own and puts it in every turn.
