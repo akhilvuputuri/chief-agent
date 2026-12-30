@@ -2,7 +2,7 @@
 
 One real Pi coder session ran through the host's Gemini route to Gemini 4 Neon ([journal 241, live check](journey/241-pi-coding-on-gemini.md#live-check--2026-12-30)): five calls, all accepted, tool calls and thought signatures intact over four tool turns, $0.04 by Chief's record. It ran from a development Mac with the owner's key, not in a worker box.
 
-Still not run: compaction, a change of provider in a session, error replies, a long thinking phase, a reviewer call, and a whole coding job on the pinned image. Still owed by the owner before a switch to Gemini: the reviewer's model when the coder is Neon.
+Still not run: Hydrogen and Helium, an output cap above 32,000 tokens (a real coder on Neon asks for 65,536), compaction, a change of provider in a session, error replies, a long thinking phase, a reviewer call, and a whole coding job on the pinned image. Still owed by the owner before a switch to Gemini: the reviewer's model when the coder is Neon.
 
 # The browser says when it was stopped — gateway half live, browser image waiting, 25 December 2026
 

@@ -142,13 +142,13 @@ One real Pi coder session ran through the host's Gemini route to the real Gemini
 How it was run:
 
 - From a development Mac at `802fa0e2`. `main` was eight commits ahead. None of them changes the Pi call path, the Gemini gateway, the model policy, the Pi runtime or a lockfile; their one change to `src/coding/controller.ts` is in the statements that return a parked pull request to its checks.
-- A test of the same shape as the stand-in test "a real Pi session runs through the host to Gemini" in `tests/coding-pi-gemini.test.ts`, with two differences: `GeminiGenerateGateway` called `generativelanguage.googleapis.com` with the real key, and the route came from `resolveGeminiModel("google/gemini-4-neon")` on the reviewed policy. The host route, its checks, the shared call path and the recording were the real ones; Pi was 1.11.0; effort was medium and the output cap 32,000 tokens.
-- The workspace was a synthetic repository of two files, `sum.js` with a subtraction where an addition belongs and `check.js` that fails because of it. The prompt asked the coder to find the cause, fix it, run `node check.js` and report.
-- The worker was a local process on the Mac running the model's commands with the local executor, not the pinned worker image in a box. The test file was not committed; the key was read from its file inside the test process and appears in no output or recorded call (the test asserts it).
+- A test of the same shape as the stand-in test "a real Pi session runs through the host to Gemini" in `tests/coding-pi-gemini.test.ts`, with two main differences: `GeminiGenerateGateway` called `generativelanguage.googleapis.com` with the real key, and the route came from `resolveGeminiModel("google/gemini-4-neon")` on the reviewed policy. The host route, its checks, the shared call path and the recording were the real ones; Pi was 1.11.0; effort was medium and the output cap 32,000 tokens.
+- The workspace was a synthetic repository of two files, `sum.js` with a subtraction where an addition belongs and `check.js` that fails because of it. The prompt said that `node check.js` fails, named `sum.js` as where to find the cause, and asked the coder to fix it, run `node check.js` and report. The test would have stopped itself after 15 calls to Google.
+- The worker was a local process on the Mac running the model's commands with the local executor, not the pinned worker image in a box. The test file was not committed; the key was read from its file inside the test process and appears in neither the run's summary nor any recorded call (the test asserts both).
 
 Measured:
 
-- **Accepted.** Five requests, five HTTP 200 replies, each in 2.1 to 4.6 seconds; the session took 17.9 seconds and ended `completed`. The host refused nothing (no `worker_request_rejected` event) and recorded all five calls as `complete`.
+- **Accepted.** Five requests, five HTTP 200 replies, whose response headers arrived after 2.1 to 4.6 seconds (the time to the end of each stream was not measured); the session took 17.9 seconds and ended `completed`. The host refused nothing (no `worker_request_rejected` event) and recorded all five calls as `complete`.
 - **What Google accepted, as the host relays it:** Pi's eight tool declarations (`read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `report`), `functionCallingConfig.mode` `VALIDATED`, `thinkingConfig` with `thinkingLevel` `MEDIUM` and `includeThoughts: true`, and `maxOutputTokens` 32,000.
 - **Served by** `modelVersion` `gemini-4-neon` on every response, `serviceTier` `standard`.
 - **Tool calls over five steps:** `ls`; two `read` calls in one response; `edit` of the one line; `bash` with `node check.js`, which printed `ok`; `report` with kind `done`. Every function call carried an id (`call_` and digits). Optional parameters the model did not use arrived as `null` (`limit`, `offset`, `timeout`), and Pi's tools ran with them.
@@ -160,10 +160,10 @@ Measured:
 
 What this covers of the list under "Verification and outcome", and what it does not:
 
-- **Covered, on Neon at 32,000 output tokens:** Google accepting Pi's request as relayed; the real stream through the relay, read to its end by the host's reader and by Pi's; where signatures arrive and that function calls carry ids; signature replay over four tool turns.
-- **Still not run:** Hydrogen and Helium, and an output cap above 32,000; replay after Pi compacts a session; a session that changes provider, in either direction; real error replies and Pi's retry of them; a long thinking phase; a reviewer call; a whole coding job in a worker box on the pinned image, with its quality, time and cost.
+- **Covered, on Neon at 32,000 output tokens:** Google accepting Pi's request as relayed; the real stream through the relay, read to its end by the host's reader and by Pi's; where signatures arrive, that function calls carry ids, and the last frame's usage, which came on all five calls; signature replay over four tool turns.
+- **Still not run:** Hydrogen and Helium; an output cap above 32,000, where a real coder on Neon asks for 65,536 (the configured 128,000, lowered to the model's limit); replay after Pi compacts a session; a session that changes provider, in either direction; real error replies and Pi's retry of them; a long thinking phase; a reviewer call; a whole coding job in a worker box on the pinned image, with its quality, time and cost.
 
-The summary of the run and the test file are in the session's notes folder, not in the repository.
+The summary of the run, the raw recorded rows and the test file are in the session's notes folder, not in the repository. The summary's request fields are empty, because the test read the wrong field of a recorded row. What is said above about the requests (the tool declarations, the function calling mode, the thinking and output settings, the replayed signatures), the function call ids, the empty text part not being sent back and the `ok` that `node check.js` printed was read from the raw rows.
 
 ## Deployment status
 
