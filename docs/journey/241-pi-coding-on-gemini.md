@@ -3,6 +3,8 @@
 Work date: 13 December 2026. Written: 13 December 2026.
 Status: built and tested against stand-in servers on branch `feat/pi-coding-on-gemini`, begun from `e191b88e` and rebased onto `1ae5b7d9`; not released. No coding request has reached the real Gemini API. The adapter that serves Chief's other calls was verified live the same day (journal 239's [live verification](239-gemini-direct-provider.md#live-verification--2026-12-13)), which covers part of what the two share. A Gemini coding call needs four things that have not happened: this change released on the gateway, a worker image built from it and pinned, a Gemini key on the host (draft PR 590), and either `MODEL_PROVIDER` set to `gemini` or no Anthropic key.
 
+> **Update, 30 December 2026:** one real Pi coder session has now run through this route to the real Gemini API, on Gemini 4 Neon: five calls, all accepted. See the [live check](#live-check--2026-12-30) for what it covers and what is still not run.
+
 ## User-visible problem and preceding iteration
 
 Since [journal 190](190-pi-native-anthropic-protocol.md) a Pi coding job reaches its model in one way: the worker runs Pi's own Anthropic Messages client against the host, and the host adds the Anthropic key and relays Anthropic's stream. A job whose model has no direct Anthropic route is refused. [Journal 239](239-gemini-direct-provider.md) added Gemini as a direct provider for everything else Chief does and listed the gap: with `MODEL_PROVIDER=gemini`, or without the Anthropic key, Pi coding stops. The Anthropic account stops being funded in mid January 2027, so coding would stop with it.
@@ -110,6 +112,8 @@ Run on 13 December 2026 on a Mac with Node 22.23.4, before the branch was rebase
 - One whole coding job on Neon: its quality, time and cost are unmeasured.
 - A reviewer on Neon is the same model as the coder. The owner chose the stand-ins in journal 239 for Chief's own calls; whether a Neon coder reviewed by Neon is acceptable for owner-merge jobs is a decision this change does not make.
 
+> **Update, 30 December 2026:** the first three items were run once, on Neon only, at 32,000 output tokens and without compaction; the rest were not. See the [live check](#live-check--2026-12-30).
+
 Known limitations:
 
 - A job opened on a worker image built before this change cannot run on Gemini: its worker knows only the Anthropic client and stops with "Pi's catalogue has no Anthropic model gemini-4-neon". Such a job must be moved to the new image (`upgradeWorker`, or by dropping the old image from `previousImages`, [boxes](../boxes.md#phase-6-codebuild-removed)) before the provider changes.
@@ -130,6 +134,36 @@ Known limitations:
   > **Update, 24 December 2026 ([journal 246](246-pi-1-11-and-the-5-6-coding-models.md#update-24-december-2026-the-second-step-is-live)):** the pin is live in `9f29830c`. A new job's worker can now run Pi's Google client, so the image no longer stands between a Pi job and the Gemini route; `MODEL_PROVIDER` is still `anthropic`, and the live checks of that route are still not run.
 
 - **Not read:** the host, in the session that wrote this closure. No coding job has used the new call path's Gemini half, and none of the live checks above has been run.
+
+### Live check — 2026-12-30
+
+One real Pi coder session ran through the host's Gemini route to the real Gemini API on 30 December 2026 at 16:13 UTC, with the owner's AI Studio key and on the owner's approval. It is one session of five model calls, so every statement below has n = 1.
+
+How it was run:
+
+- From a development Mac at `802fa0e2`. `main` was eight commits ahead. None of them changes the Pi call path, the Gemini gateway, the model policy, the Pi runtime or a lockfile; their one change to `src/coding/controller.ts` is in the statements that return a parked pull request to its checks.
+- A test of the same shape as the stand-in test "a real Pi session runs through the host to Gemini" in `tests/coding-pi-gemini.test.ts`, with two differences: `GeminiGenerateGateway` called `generativelanguage.googleapis.com` with the real key, and the route came from `resolveGeminiModel("google/gemini-4-neon")` on the reviewed policy. The host route, its checks, the shared call path and the recording were the real ones; Pi was 1.11.0; effort was medium and the output cap 32,000 tokens.
+- The workspace was a synthetic repository of two files, `sum.js` with a subtraction where an addition belongs and `check.js` that fails because of it. The prompt asked the coder to find the cause, fix it, run `node check.js` and report.
+- The worker was a local process on the Mac running the model's commands with the local executor, not the pinned worker image in a box. The test file was not committed; the key was read from its file inside the test process and appears in no output or recorded call (the test asserts it).
+
+Measured:
+
+- **Accepted.** Five requests, five HTTP 200 replies, each in 2.1 to 4.6 seconds; the session took 17.9 seconds and ended `completed`. The host refused nothing (no `worker_request_rejected` event) and recorded all five calls as `complete`.
+- **What Google accepted, as the host relays it:** Pi's eight tool declarations (`read`, `grep`, `find`, `ls`, `edit`, `write`, `bash`, `report`), `functionCallingConfig.mode` `VALIDATED`, `thinkingConfig` with `thinkingLevel` `MEDIUM` and `includeThoughts: true`, and `maxOutputTokens` 32,000.
+- **Served by** `modelVersion` `gemini-4-neon` on every response, `serviceTier` `standard`.
+- **Tool calls over five steps:** `ls`; two `read` calls in one response; `edit` of the one line; `bash` with `node check.js`, which printed `ok`; `report` with kind `done`. Every function call carried an id (`call_` and digits). Optional parameters the model did not use arrived as `null` (`limit`, `offset`, `timeout`), and Pi's tools ran with them.
+- **Thought signatures:** each response carried one, 340 to 444 characters, on its first function call; the second of the two parallel `read` calls had none. Every later request replayed the earlier signatures unchanged and in order, four of them by the fifth request, and Google accepted each.
+- **No thought summary came back**, although `includeThoughts` was true. Thinking was 15 to 35 tokens a call, so this says nothing about a long thinking phase. Each response ended with an empty text part, which Pi does not send back.
+- **Usage:** the prompt grew from 2,923 to 3,364 tokens. From the second call Google reported cached prompt tokens (824, 945, 1,139 and 1,251) with no cache request from Chief or Pi. Output with thinking was 44 to 121 tokens a call.
+- **Cost by Chief's own record:** $0.0408 for the five calls (`model_usage` events, route `gemini-direct`, provider `Gemini`, at the policy's $3, $15 and $0.15 per million tokens). Not compared with Google's bill.
+- **Result:** the workspace's diff is the one-line fix, `return a + b;`.
+
+What this covers of the list under "Verification and outcome", and what it does not:
+
+- **Covered, on Neon at 32,000 output tokens:** Google accepting Pi's request as relayed; the real stream through the relay, read to its end by the host's reader and by Pi's; where signatures arrive and that function calls carry ids; signature replay over four tool turns.
+- **Still not run:** Hydrogen and Helium, and an output cap above 32,000; replay after Pi compacts a session; a session that changes provider, in either direction; real error replies and Pi's retry of them; a long thinking phase; a reviewer call; a whole coding job in a worker box on the pinned image, with its quality, time and cost.
+
+The summary of the run and the test file are in the session's notes folder, not in the repository.
 
 ## Deployment status
 

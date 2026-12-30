@@ -1,3 +1,9 @@
+# Pi coding on Gemini — one live session passed, 30 December 2026
+
+One real Pi coder session ran through the host's Gemini route to Gemini 4 Neon ([journal 241, live check](journey/241-pi-coding-on-gemini.md#live-check--2026-12-30)): five calls, all accepted, tool calls and thought signatures intact over four tool turns, $0.04 by Chief's record. It ran from a development Mac with the owner's key, not in a worker box.
+
+Still not run: compaction, a change of provider in a session, error replies, a long thinking phase, a reviewer call, and a whole coding job on the pinned image. Still owed by the owner before a switch to Gemini: the reviewer's model when the coder is Neon.
+
 # The browser says when it was stopped — gateway half live, browser image waiting, 25 December 2026
 
 [Journal 265](journey/265-the-browser-says-when-it-was-stopped.md), PR 627, live in `a3487724` since 17:05 UTC on 24 December. When the public browser is down, Chief now waits for it and is told that it was stopped. The other half is in the browser image, which the release does not update.
