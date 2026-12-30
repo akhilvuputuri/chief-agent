@@ -18,6 +18,8 @@ Every model the gateway builds goes through `ModelRouter.modelFor(slug)` in [`sr
 
 > **Update, 13 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md)):** a Pi coding job's model may also be served by Gemini. The host relays Pi's own Google `generateContent` requests with the Gemini key when Gemini is the first direct step for the job's model, still without `modelFor` and without a fallback. See [Pi coding on Gemini](#pi-coding-on-gemini-13-december-2026). Tested against stand-in servers; not released and not verified against the real API.
 
+> **Update, 30 December 2026 ([journal 241](journey/241-pi-coding-on-gemini.md#live-check--2026-12-30)):** one real Pi coder session ran through this route to Gemini 4 Neon. Google accepted all five calls as the host relays them, thought signatures were replayed over four tool turns, and the calls cost $0.04 by Chief's record. Still not verified: Hydrogen and Helium, an output cap above 32,000 tokens (a real coder on Neon asks for 65,536), compaction, a change of provider in a session, error replies, a long thinking phase, a reviewer call and a whole job in a worker box.
+
 > **Update, 13 December 2026 ([journal 239](journey/239-gemini-direct-provider.md)):** there are three pathways, not two. After the Anthropic step a model may have a Gemini direct step (a mapped `google/` model, or a slug with a Gemini stand-in, with `GEMINI_API_KEY` set), then OpenRouter. `MODEL_PROVIDER` also accepts `gemini`. The conditions below still decide the Anthropic step; the Gemini step's are in [Gemini direct and the provider chain](#gemini-direct-and-the-provider-chain-13-december-2026). Not released.
 
 A slug goes **direct** only when all of these hold:
